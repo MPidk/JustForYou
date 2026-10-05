@@ -1,0 +1,163 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<ui version="4.0">
+ <class>Hauptfenster</class>
+ <widget class="QMainWindow" name="Hauptfenster">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>974</width>
+    <height>730</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>JustForYou</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QGridLayout" name="mainLayout">
+    <property name="leftMargin">
+     <number>10</number>
+    </property>
+    <property name="topMargin">
+     <number>10</number>
+    </property>
+    <property name="rightMargin">
+     <number>10</number>
+    </property>
+    <property name="bottomMargin">
+     <number>10</number>
+    </property>
+    <property name="spacing">
+     <number>10</number>
+    </property>
+    <item row="0" column="0">
+     <widget class="QTabWidget" name="reiter">
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="minimumSize">
+       <size>
+        <width>0</width>
+        <height>200</height>
+       </size>
+      </property>
+     </widget>
+    </item>
+    <item row="1" column="0">
+     <widget class="QWidget" name="grundrechnerBereich" />
+    </item>
+   </layout>
+  </widget>
+  <widget class="QMenuBar" name="menubar">
+   <property name="geometry">
+    <rect>
+     <x>0</x>
+     <y>0</y>
+     <width>974</width>
+     <height>21</height>
+    </rect>
+   </property>
+   <widget class="QMenu" name="menu_datei">
+    <property name="title">
+     <string>Datei</string>
+    </property>
+    <widget class="QMenu" name="menu_neu">
+     <property name="title">
+      <string>Neue Berechnung</string>
+     </property>
+     <widget class="QMenu" name="menumathematische_Berechnung">
+      <property name="title">
+       <string>mathematische Berechnung</string>
+      </property>
+      <addaction name="actionPotenz" />
+      <addaction name="actionQuadratwurzel" />
+      <addaction name="actionPrimzahlen_zwischen_Grenzwerten" />
+      <addaction name="actionUmwandlung_Dezimalbruch" />
+      <addaction name="actionFakult_t_n" />
+     </widget>
+     <widget class="QMenu" name="menuKreditberechnung">
+      <property name="title">
+       <string>Kreditberechnung</string>
+      </property>
+      <addaction name="actionKredit_mit_einmaliger_R_ckzahlung" />
+     </widget>
+     <addaction name="action_prozent" />
+     <addaction name="menuKreditberechnung" />
+     <addaction name="menumathematische_Berechnung" />
+     <addaction name="action_noten" />
+     <addaction name="action_it" />
+     <addaction name="action_finanz" />
+    </widget>
+    <addaction name="menu_neu" />
+    <addaction name="action_speichern" />
+   </widget>
+   <addaction name="menu_datei" />
+  </widget>
+  <widget class="QStatusBar" name="statusbar" />
+  <action name="action_speichern">
+   <property name="text">
+    <string>Berechnung speichern</string>
+   </property>
+  </action>
+  <action name="action_prozent">
+   <property name="text">
+    <string>Prozentrechnung</string>
+   </property>
+  </action>
+  <action name="action_noten">
+   <property name="text">
+    <string>Notenberechnung</string>
+   </property>
+  </action>
+  <action name="action_it">
+   <property name="text">
+    <string>IT-Berechnung</string>
+   </property>
+  </action>
+  <action name="action_finanz">
+   <property name="text">
+    <string>Finanzberechnung</string>
+   </property>
+  </action>
+  <action name="actionFakult_t_n">
+   <property name="text">
+    <string>Fakultät (n!)</string>
+   </property>
+  </action>
+  <action name="actionPotenz">
+   <property name="text">
+    <string>Potenz</string>
+   </property>
+  </action>
+  <action name="actionQuadratwurzel">
+   <property name="text">
+    <string>Quadratwurzel</string>
+   </property>
+  </action>
+  <action name="actionPrimzahlen_zwischen_Grenzwerten">
+   <property name="text">
+    <string>Primzahlen zwischen Grenzwerten</string>
+   </property>
+  </action>
+  <action name="actionUmwandlung_Dezimalbruch">
+   <property name="text">
+    <string>Umwandlung Dezimalbruch</string>
+   </property>
+  </action>
+  <action name="actionKredit_mit_einmaliger_R_ckzahlung">
+   <property name="text">
+    <string>Kredit mit einmaliger Rückzahlung</string>
+   </property>
+  </action>
+  <action name="actionEinstellungen">
+   <property name="text">
+    <string>Einstellungen</string>
+   </property>
+  </action>
+ </widget>
+ <resources />
+ <connections />
+</ui>

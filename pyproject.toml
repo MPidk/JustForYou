@@ -1,5 +1,16 @@
+[build-system]
+requires = ["hatchling >= 1.26"]
+build-backend = "hatchling.build"
+
 [project]
 name = "JustForYou"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["PyQt6 >= 6.7"]
 
-[tool.pyside6-project]
-files = ["JustForYou/ui/startmodul.ui", "main.py"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/startmodul", "src/grundrechner", "src/eingabemodul", "src/branchenmodule"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
