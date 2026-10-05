@@ -1,0 +1,5 @@
+[project]
+name = "JustForYou"
+
+[tool.pyside6-project]
+files = ["JustForYou/ui/startmodul.ui", "main.py"]
