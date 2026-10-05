@@ -1,2 +1,5 @@
 # JustForYou
 WINDOWS - Rechnermodul
+• Mergen nur in den development-Branch: Feature-Branches dürfen ausschließlich in den development-Branch zusammengeführt werden.
+• Bei Merge-Konflikten Max fragen: Er managt alle Merge-Konflikte.
+• Mergen auf den main-Branch: Das Mergen auf den main-Branch wird ebenfalls komplett von Max übernommen.
