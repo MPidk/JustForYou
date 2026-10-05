@@ -27,7 +27,7 @@ class Startmodul(QtWidgets.QMainWindow):
         self.showMaximized()
 
         self.calc_count = 153
-        self.is_saved = False   # True = keine ungespeicherten Änderungen
+        self.is_saved = True   # True = keine ungespeicherten Änderungen
 
         self.status_bar = self.statusBar()
         self.status_calc_count = QtWidgets.QLabel(
