@@ -1,3 +1,4 @@
+from pathlib import Path
 from PyQt6 import QtWidgets, uic
 import sys
 
@@ -11,10 +12,16 @@ def make_palette(colors):
         p.setColor(role, QColor(c))
     return p
 
+
+# Ordner dieser Datei (src/mainwindow/)
+BASE_DIR = Path(__file__).resolve().parent
+UI_FILE = BASE_DIR / "ui" / "mainwindow.ui"   # an tatsächlichen Ort anpassen!
+
+
 class Mainwindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        uic.loadUiType("./ui/mainwindow.ui")
+        uic.loadUi(str(UI_FILE), self)   # statt uic.loadUiType(...)
         self.showMaximized()
 
         self.calc_count = 153
