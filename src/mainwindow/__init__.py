@@ -3,27 +3,18 @@ import sys
 
 from PyQt6.QtCore import QSettings
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
+from config import PALETTE_DARK, PALETTE_LIGHT
 
-LIGHT = {
-    QPalette.ColorRole.Window: "#F0F0F0", QPalette.ColorRole.WindowText: "#000000",
-    QPalette.ColorRole.Base: "#FFFFFF", QPalette.ColorRole.Text: "#000000",
-    QPalette.ColorRole.Button: "#F0F0F0", QPalette.ColorRole.ButtonText: "#000000",
-}
-DARK = {
-    QPalette.ColorRole.Window: "#2B2B2B", QPalette.ColorRole.WindowText: "#EEEEEE",
-    QPalette.ColorRole.Base: "#1E1E1E", QPalette.ColorRole.Text: "#EEEEEE",
-    QPalette.ColorRole.Button: "#3C3F41", QPalette.ColorRole.ButtonText: "#EEEEEE",
-}
 def make_palette(colors):
     p = QPalette()
     for role, c in colors.items():
         p.setColor(role, QColor(c))
     return p
 
-class Startmodul(QtWidgets.QMainWindow):
+class Mainwindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        uic.loadUi("./src/startmodul/ui/mainwindow.ui", self)
+        uic.loadUiType("./ui/mainwindow.ui")
         self.showMaximized()
 
         self.calc_count = 153
@@ -72,9 +63,9 @@ class Startmodul(QtWidgets.QMainWindow):
         app = QtWidgets.QApplication.instance()
         app.setStyle(QtWidgets.QStyleFactory.create("Fusion"))
         if name == "Hell":
-            app.setPalette(make_palette(LIGHT))
+            app.setPalette(make_palette(PALETTE_LIGHT))
         elif name == "Dunkel":
-            app.setPalette(make_palette(DARK))
+            app.setPalette(make_palette(PALETTE_DARK))
         else:
             app.setPalette(app.style().standardPalette())
         self.settings.setValue("theme", name)
@@ -136,6 +127,6 @@ class Startmodul(QtWidgets.QMainWindow):
 
 if __name__ == '__main__':
     app = QtWidgets.QApplication(sys.argv)
-    start = Startmodul()
+    start = Mainwindow()
     start.show()
     sys.exit(app.exec())
