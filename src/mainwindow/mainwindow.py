@@ -4,7 +4,7 @@ import sys
 
 from PyQt6.QtCore import QSettings
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
-from config import PALETTE_DARK, PALETTE_LIGHT
+from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
 
 def make_palette(colors):
     p = QPalette()
@@ -105,7 +105,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             return False
 
     def closeEvent(self, event):
-        if self.is_saved:
+        if CHECK_IF_UNSAVED == False or self.is_saved:
             event.accept()
             return
 

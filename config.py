@@ -10,3 +10,5 @@ PALETTE_DARK = {
     QPalette.ColorRole.Base: "#1E1E1E", QPalette.ColorRole.Text: "#EEEEEE",
     QPalette.ColorRole.Button: "#3C3F41", QPalette.ColorRole.ButtonText: "#EEEEEE",
 }
+
+CHECK_IF_UNSAVED=True
