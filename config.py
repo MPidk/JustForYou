@@ -1,4 +1,4 @@
-from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
+from PyQt6.QtGui import QPalette
 
 PALETTE_LIGHT = {
     QPalette.ColorRole.Window: "#F0F0F0", QPalette.ColorRole.WindowText: "#000000",

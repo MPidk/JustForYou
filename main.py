@@ -1,5 +1,5 @@
 from src.mainwindow.mainwindow import Mainwindow
-from PyQt6 import QtWidgets, uic
+from PyQt6 import QtWidgets
 import sys
 
 if __name__ == '__main__':

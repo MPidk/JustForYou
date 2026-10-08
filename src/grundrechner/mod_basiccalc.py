@@ -1,5 +1,4 @@
 import ast
-import operator
 
 from grundrechner.mod_calcbase import (
     CalculatorModule,
@@ -370,4 +369,3 @@ class BasicCalculator(CalculatorModule):
         raise ValidationError(
             "Ungültiger mathematischer Ausdruck."
         )
-
