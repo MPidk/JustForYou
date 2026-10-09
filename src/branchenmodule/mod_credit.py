@@ -1,8 +1,8 @@
 from grundrechner.mod_calcbase import (
-    CalculatorModule,
-    CalculationResult,
-    ValidationError,
     CalculationError,
+    CalculationResult,
+    CalculatorModule,
+    ValidationError,
 )
 
 
@@ -132,6 +132,11 @@ class CreditCalculator(CalculatorModule):
                 raise ValidationError(
                     "Eine Zielrate ist nur relevant, wenn "
                     "is_zielrate=True gesetzt wurde."
+                )
+
+            if kreditbetrag is None or zinssatz is None or laufzeit is None or ratenhoehe is None:
+                raise ValidationError(
+                    "Kreditbetrag, Zinssatz, Laufzeit und Ratenhöhe werden benötigt."
                 )
 
             value = (

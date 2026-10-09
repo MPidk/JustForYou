@@ -12,4 +12,6 @@ WINDOWS - Rechnermodul
     python -m venv .venv
     .venv\Scripts\Activate.ps1
     python -m pip install -e ".[dev]"
-starten via: python -m ruff check.
+starten via: python -m ruff check;
+typprüfung via: python -m mypy, vorher sollte: pip install mypy ausgeführt werden
+

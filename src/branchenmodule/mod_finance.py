@@ -1,12 +1,12 @@
 import json
-from urllib.request import urlopen
 from urllib.error import URLError
+from urllib.request import urlopen
 
 from grundrechner.mod_calcbase import (
-    CalculatorModule,
-    CalculationResult,
-    ValidationError,
     CalculationError,
+    CalculationResult,
+    CalculatorModule,
+    ValidationError,
 )
 
 
