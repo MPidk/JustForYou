@@ -13,11 +13,5 @@ cur.execute(f"PRAGMA key = '{PASSWORD}';")
 cur.execute("SELECT count(*) FROM sqlite_master;")
 print("DB geöffnet, Tabellen:", cur.fetchone()[0])
 
-# --- LESEN ---
-cur.execute("INSERT INTO CALCULATIONS (calculation, branches_id, result) VALUES ('2+4', 1, 6);")
-cur.execute("SELECT * FROM CALCULATIONS;")
-rows = cur.fetchall()
-print("Daten:", rows)
-
 conn.commit()
 conn.close()

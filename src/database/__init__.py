@@ -1,10 +1,10 @@
 from sqlcipher3 import dbapi2 as sqlite
 
-from config import DATABASE_PASSWORD
+from config import INIT_DB_PASSWORD
 
 source_db = "database_unsec.db"
 target_db = "database_encr.db"
-password = DATABASE_PASSWORD
+password = INIT_DB_PASSWORD
 
 conn = sqlite.connect(source_db)
 cur = conn.cursor()

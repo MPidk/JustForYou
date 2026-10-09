@@ -5,7 +5,7 @@ from sqlcipher3 import dbapi2 as sqlite
 
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
-from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED, DATABASE_PASSWORD
+from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED, INIT_DB_PASSWORD
 
 from grundrechner.mod_basiccalc import BasicCalculator
 
@@ -21,9 +21,10 @@ UI_FILE = BASE_DIR / "ui" / "mainwindow.ui"
 
 
 class Mainwindow(QtWidgets.QMainWindow):
-    def __init__(self):
+    def __init__(self, connection):
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
+        self.connection = connection
         self.showMaximized()
         self.refreshList()
 
@@ -162,8 +163,10 @@ class Mainwindow(QtWidgets.QMainWindow):
         def rowCount(self, index):
             return len(self._data)
 
-        def columnCount(self, index):
-            return len(self._data[0])
+        def columnCount(self, index=QtCore.QModelIndex()):
+            if self._data:
+                return len(self._data[0])
+            return len(self._headers)
 
         def insertRows(self, position, rows, parent=QtCore.QModelIndex()):
             self.beginInsertRows(parent, position, position + rows - 1)
@@ -182,21 +185,17 @@ class Mainwindow(QtWidgets.QMainWindow):
             self.layoutChanged.emit()
             return True
 
-
     def refreshList(self):
-        conn = sqlite.connect("../database/database_encr.db")
-        cur = conn.cursor()
-        cur.execute(f"PRAGMA key = '{DATABASE_PASSWORD}';")
+        cur = self.connection.cursor()
 
-        cur.execute("SELECT c.calculation, c.result, c.created_on, b.branch FROM CALCULATIONS c join REF_BRANCHES b ON c.branch_id = b.id;")
+        cur.execute(
+            "SELECT c.calculation, c.result, c.created_on, b.branch "
+            "FROM CALCULATIONS c JOIN REF_BRANCHES b ON c.branch_id = b.id;"
+        )
         rows = cur.fetchall()
-        print("Daten:", rows)
         headers = ["Berechnung", "Ergebnis", "Erstellt am", "Branch"]
         table = self.TableModel(rows, headers)
         self.tv_log.setModel(table)
-
-        conn.commit()
-        conn.close()
 
 
 ########### DESIGN-ANPASSUNG ##############
@@ -267,6 +266,7 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     def closeEvent(self, event):
         if CHECK_IF_UNSAVED == False or self.is_saved:
+            self._close_db()
             event.accept()
             return
 
@@ -284,13 +284,20 @@ class Mainwindow(QtWidgets.QMainWindow):
 
         if result == QtWidgets.QMessageBox.StandardButton.Save:
             if self.save():
+                self._close_db()
                 event.accept()
             else:
                 event.ignore()
         elif result == QtWidgets.QMessageBox.StandardButton.Discard:
+            self._close_db()
             event.accept()
         else:
             event.ignore()
+
+    def _close_db(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
 
 
 if __name__ == '__main__':

@@ -1,9 +1,23 @@
-from decrypt_message.decrypt_message import DecryptMessage
-from PyQt6 import QtWidgets
 import sys
+from PyQt6 import QtWidgets
 
-if __name__ == '__main__':
+from decrypt_message.decrypt_message import DecryptMessage
+from mainwindow.mainwindow import Mainwindow
+
+
+def main():
     app = QtWidgets.QApplication(sys.argv)
-    start = DecryptMessage()
-    start.show()
+
+    dialog = DecryptMessage()
+    if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+        sys.exit(0)
+
+    # Erst nach erfolgreicher Entschlüsselung öffnen
+    window = Mainwindow(dialog.connection)  # oder MainWindow(dialog.password), siehe unten
+    window.show()
+
     sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
