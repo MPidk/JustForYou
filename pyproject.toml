@@ -15,7 +15,7 @@ packages = ["src/startmodul", "src/grundrechner", "src/eingabemodul", "src/branc
 testpaths = ["tests"]
 pythonpath = ["src"]
 
-# Statische Codeanalyse
+# Statische Codeanalyse + Typprüfung
 [project.optional-dependencies]
 dev = ["ruff >= 0.6"]
 
@@ -27,3 +27,9 @@ src = ["src"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "SIM"]
 ignore = ["N818"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["src"]
+mypy_path = "src"
+explicit_package_bases = true

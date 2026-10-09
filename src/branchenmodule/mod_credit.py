@@ -134,6 +134,11 @@ class CreditCalculator(CalculatorModule):
                     "is_zielrate=True gesetzt wurde."
                 )
 
+            if kreditbetrag is None or zinssatz is None or laufzeit is None or ratenhoehe is None:
+                raise ValidationError(
+                    "Kreditbetrag, Zinssatz, Laufzeit und Ratenhöhe werden benötigt."
+                )
+
             value = (
                 kreditbetrag
                 - self._present_value_of_rates(
