@@ -1,7 +1,7 @@
-from grundrechner.mod_basiccalc import BasicCalculator
 from branchenmodule.mod_credit import CreditCalculator
-from branchenmodule.mod_it import ITCalculator
 from branchenmodule.mod_finance import FinanceCalculator
+from branchenmodule.mod_it import ITCalculator
+from grundrechner.mod_basiccalc import BasicCalculator
 
 
 def main():

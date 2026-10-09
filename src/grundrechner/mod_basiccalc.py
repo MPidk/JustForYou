@@ -1,13 +1,12 @@
 import ast
 
-from grundrechner.mod_calcbase import (
-    CalculatorModule,
-    CalculationResult,
-    ValidationError,
-    CalculationError,
-)
-
 from branchenmodule.mod_mathfunctions import MathFunctions
+from grundrechner.mod_calcbase import (
+    CalculationError,
+    CalculationResult,
+    CalculatorModule,
+    ValidationError,
+)
 
 
 class BasicCalculator(CalculatorModule):
@@ -132,7 +131,7 @@ class BasicCalculator(CalculatorModule):
                     "Nach √ muss ein Wert folgen."
                 )
 
-            # √(...) 
+            # √(...)
             if expression[position + 1] == "(":
 
                 depth = 0

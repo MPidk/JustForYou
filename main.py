@@ -1,6 +1,7 @@
-from src.mainwindow.mainwindow import Mainwindow
-from PyQt6 import QtWidgets
 import sys
+
+from PyQt6 import QtWidgets
+from src.mainwindow.mainwindow import Mainwindow
 
 if __name__ == '__main__':
     app = QtWidgets.QApplication(sys.argv)

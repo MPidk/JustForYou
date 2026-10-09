@@ -1,6 +1,6 @@
 from grundrechner.mod_calcbase import (
-    CalculatorModule,
     CalculationResult,
+    CalculatorModule,
     ValidationError,
 )
 

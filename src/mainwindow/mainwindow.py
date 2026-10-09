@@ -1,10 +1,12 @@
-from pathlib import Path
-from PyQt6 import QtWidgets, uic
 import sys
+from pathlib import Path
+from typing import override
 
+from config import CHECK_IF_UNSAVED, PALETTE_DARK, PALETTE_LIGHT
+from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import QSettings
-from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
-from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QFont, QPalette
+
 
 def make_palette(colors):
     p = QPalette()
@@ -104,8 +106,9 @@ class Mainwindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, "Fehler", f"Speichern fehlgeschlagen:\n{e}")
             return False
 
+    @override
     def closeEvent(self, event):
-        if CHECK_IF_UNSAVED == False or self.is_saved:
+        if not CHECK_IF_UNSAVED or self.is_saved:
             event.accept()
             return
 
