@@ -2,7 +2,7 @@ from pathlib import Path
 from PyQt6 import QtWidgets, uic
 import sys
 
-from PyQt6.QtCore import QSettings
+from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
 from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
 
@@ -13,19 +13,18 @@ def make_palette(colors):
     return p
 
 
-# Ordner dieser Datei (src/mainwindow/)
 BASE_DIR = Path(__file__).resolve().parent
-UI_FILE = BASE_DIR / "ui" / "mainwindow.ui"   # an tatsächlichen Ort anpassen!
+UI_FILE = BASE_DIR / "ui" / "mainwindow.ui"
 
 
 class Mainwindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        uic.loadUi(str(UI_FILE), self)   # statt uic.loadUiType(...)
+        uic.loadUi(str(UI_FILE), self)
         self.showMaximized()
 
         self.calc_count = 153
-        self.is_saved = True   # True = keine ungespeicherten Änderungen
+        self.is_saved = None
 
         self.status_bar = self.statusBar()
         self.status_calc_count = QtWidgets.QLabel(
@@ -39,10 +38,105 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.apply_theme(self.settings.value("theme", "Hell"))
         self.apply_scale(int(self.settings.value("scale", 100)))
 
+    @pyqtSlot()
+    def on_np_0_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "0"))
+
+    @pyqtSlot()
+    def on_np_1_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "1"))
+
+    @pyqtSlot()
+    def on_np_2_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "2"))
+
+    @pyqtSlot()
+    def on_np_3_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "3"))
+
+    @pyqtSlot()
+    def on_np_4_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "4"))
+
+    @pyqtSlot()
+    def on_np_5_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "5"))
+
+    @pyqtSlot()
+    def on_np_6_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "6"))
+
+    @pyqtSlot()
+    def on_np_7_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "7"))
+
+    @pyqtSlot()
+    def on_np_8_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "8"))
+
+    @pyqtSlot()
+    def on_np_9_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "9"))
+
+    @pyqtSlot()
+    def on_np_comma_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + ","))
+
+    @pyqtSlot()
+    def on_np_plus_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "+"))
+
+    @pyqtSlot()
+    def on_np_minus_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "-"))
+
+    @pyqtSlot()
+    def on_np_multi_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "*"))
+
+    @pyqtSlot()
+    def on_np_divide_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "/"))
+
+    @pyqtSlot()
+    def on_np_bracket_open_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "("))
+
+    @pyqtSlot()
+    def on_np_bracket_close_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + ")"))
+
+    @pyqtSlot()
+    def on_np_ans_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "Ans"))
+
+    @pyqtSlot()
+    def on_np_clear_clicked(self):
+        self.te_eingabe.clear()
+
+    @pyqtSlot()
+    def on_np_minus_bracket_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "(-)"))
+
+    @pyqtSlot()
+    def on_np_back_clicked(self):
+        self.te_eingabe.setText(str(self.te_eingabe.toPlainText())[:-1])
+
+    @pyqtSlot()
+    def on_np_inherit_clicked(self):
+        pass
+
+    @pyqtSlot()
+    def on_np_fraction_clicked(self):
+        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "[/]"))
+
+
+
+########### DESIGN-ANPASSUNG ##############
     def _strip_fixed_styles(self):
         # feste Hintergrundfarben der Buttons entfernen, damit Themes greifen
         for b in self.findChildren(type(self.np_0)):
-            if b is not self.np_exec:  # "=" bleibt Akzentfarbe
+            if b is not self.np_exec:
                 b.setStyleSheet("")
             b.setMinimumSize(24, 24)
 
@@ -125,11 +219,11 @@ class Mainwindow(QtWidgets.QMainWindow):
             if self.save():
                 event.accept()
             else:
-                event.ignore()      # Speichern fehlgeschlagen -> offen lassen
+                event.ignore()
         elif result == QtWidgets.QMessageBox.StandardButton.Discard:
             event.accept()
         else:
-            event.ignore()          # Abbrechen -> Fenster bleibt offen
+            event.ignore()
 
 
 if __name__ == '__main__':
