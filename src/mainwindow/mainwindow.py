@@ -6,6 +6,8 @@ from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
 from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
 
+from grundrechner.mod_basiccalc import BasicCalculator
+
 def make_palette(colors):
     p = QPalette()
     for role, c in colors.items():
@@ -125,6 +127,11 @@ class Mainwindow(QtWidgets.QMainWindow):
     @pyqtSlot()
     def on_np_inherit_clicked(self):
         pass
+
+    @pyqtSlot()
+    def on_np_exec_clicked(self):
+        result = self.te_eingabe.toPlainText()
+        self.te_eingabe.append("= " + self.te_eingabe.toPlainText())
 
     @pyqtSlot()
     def on_np_fraction_clicked(self):
