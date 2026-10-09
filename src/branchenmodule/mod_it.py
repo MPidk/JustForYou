@@ -40,16 +40,6 @@ class ITCalculator(CalculatorModule):
             dateigroesse
         )
 
-        values = {
-            "farbtiefe": farbtiefe,
-            "breite": breite,
-            "hoehe": hoehe,
-            "fps": fps,
-            "zeit": zeit,
-            "speicherbedarf": speicherbedarf,
-            "dateigroesse": dateigroesse,
-        }
-
         if target_name == "speicherbedarf":
             result = self._calculate_memory(
                 farbtiefe,

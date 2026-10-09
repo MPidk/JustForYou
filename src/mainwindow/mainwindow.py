@@ -1,13 +1,11 @@
 from pathlib import Path
 from PyQt6 import QtWidgets, uic, QtCore
 import sys
-from sqlcipher3 import dbapi2 as sqlite
 
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
-from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED, INIT_DB_PASSWORD
+from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
 
-from grundrechner.mod_basiccalc import BasicCalculator
 
 def make_palette(colors):
     p = QPalette()
