@@ -1,10 +1,11 @@
 from pathlib import Path
-from PyQt6 import QtWidgets, uic
+from PyQt6 import QtWidgets, uic, QtCore
 import sys
+from sqlcipher3 import dbapi2 as sqlite
 
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
-from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
+from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED, DATABASE_PASSWORD
 
 from grundrechner.mod_basiccalc import BasicCalculator
 
@@ -24,8 +25,9 @@ class Mainwindow(QtWidgets.QMainWindow):
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
         self.showMaximized()
+        self.refreshList()
 
-        self.calc_count = 153
+        self.calc_count = 1
         self.is_saved = None
 
         self.status_bar = self.statusBar()
@@ -137,6 +139,64 @@ class Mainwindow(QtWidgets.QMainWindow):
     def on_np_fraction_clicked(self):
         self.te_eingabe.setText((self.te_eingabe.toPlainText() + "[/]"))
 
+    class TableModel(QtCore.QAbstractTableModel):
+
+        def __init__(self, data, headers=None):
+            super().__init__()
+            self._data = data
+            self._headers = headers or []
+
+        def data(self, index, role):
+            if role == QtCore.Qt.ItemDataRole.DisplayRole:
+                value = self._data[index.row()][index.column()]
+                return str(value)
+
+        def headerData(self, section, orientation, role=QtCore.Qt.ItemDataRole.DisplayRole):
+            if role != QtCore.Qt.ItemDataRole.DisplayRole:
+                return None
+            if orientation == QtCore.Qt.Orientation.Horizontal:
+                if section < len(self._headers):
+                    return self._headers[section]
+            return None
+
+        def rowCount(self, index):
+            return len(self._data)
+
+        def columnCount(self, index):
+            return len(self._data[0])
+
+        def insertRows(self, position, rows, parent=QtCore.QModelIndex()):
+            self.beginInsertRows(parent, position, position + rows - 1)
+            for i in range(rows):
+                default_row = [""] * self.columnCount(None)
+                self._data.insert(position, default_row)
+            self.endInsertRows()
+            self.layoutChanged.emit()
+            return True
+
+        def removeRows(self, position, rows, parent=QtCore.QModelIndex()):
+            self.beginRemoveRows(parent, position, position + rows - 1)
+            for i in range(rows):
+                del self._data[position]
+            self.endRemoveRows()
+            self.layoutChanged.emit()
+            return True
+
+
+    def refreshList(self):
+        conn = sqlite.connect("../database/database_encr.db")
+        cur = conn.cursor()
+        cur.execute(f"PRAGMA key = '{DATABASE_PASSWORD}';")
+
+        cur.execute("SELECT c.calculation, c.result, c.created_on, b.branch FROM CALCULATIONS c join REF_BRANCHES b ON c.branch_id = b.id;")
+        rows = cur.fetchall()
+        print("Daten:", rows)
+        headers = ["Berechnung", "Ergebnis", "Erstellt am", "Branch"]
+        table = self.TableModel(rows, headers)
+        self.tv_log.setModel(table)
+
+        conn.commit()
+        conn.close()
 
 
 ########### DESIGN-ANPASSUNG ##############

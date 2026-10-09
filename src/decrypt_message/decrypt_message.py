@@ -24,7 +24,13 @@ class DecryptMessage(QtWidgets.QDialog):
         else:
             self.le_password.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
 
+    @pyqtSlot()
+    def on_bb_decrypt_accepted(self):
+        pass
 
+    @pyqtSlot()
+    def on_bb_decrypt_rejected(self):
+        sys.exit(0)
 
 
 if __name__ == '__main__':
