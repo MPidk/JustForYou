@@ -12,8 +12,7 @@ def main():
     if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
         sys.exit(0)
 
-    # Erst nach erfolgreicher Entschlüsselung öffnen
-    window = Mainwindow(dialog.connection)  # oder MainWindow(dialog.password), siehe unten
+    window = Mainwindow(dialog.connection)
     window.show()
 
     sys.exit(app.exec())

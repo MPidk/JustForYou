@@ -5,6 +5,8 @@ import sys
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
 from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
+from grundrechner.mod_basiccalc import BasicCalculator
+from grundrechner.mod_calcbase import ValidationError, CalculationError
 
 
 def make_palette(colors):
@@ -26,12 +28,14 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.showMaximized()
         self.refreshList()
 
-        self.calc_count = 1
         self.is_saved = None
+        self.last_result = None
+        self.just_calculated = False
+        self.branch_id = 1
 
         self.status_bar = self.statusBar()
         self.status_calc_count = QtWidgets.QLabel(
-            "gespeicherte Berechnungen: " + str(self.calc_count)
+            "gespeicherte Berechnungen: " + str(self.get_calculation_count())
         )
         self.status_bar.addPermanentWidget(self.status_calc_count)
         self.settings = QSettings("JustForYou", "Rechner")
@@ -41,89 +45,86 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.apply_theme(self.settings.value("theme", "Hell"))
         self.apply_scale(int(self.settings.value("scale", 100)))
 
-    @pyqtSlot()
-    def on_np_0_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "0"))
+        self.te_eingabe.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if (
+            obj is self.te_eingabe
+            and event.type() == QtCore.QEvent.Type.KeyPress
+            and self.just_calculated
+        ):
+            text = event.text()
+            # Nur druckbare Zeichen betrachten, keine Navigation/Strg-Kombinationen
+            if text and text.isprintable():
+                self.just_calculated = False
+                if text in "+-*/^×" and self.last_result is not None:
+                    self.te_eingabe.setText("Ans" + text)
+                else:
+                    self.te_eingabe.setText(text)
+                cursor = self.te_eingabe.textCursor()
+                cursor.movePosition(cursor.MoveOperation.End)
+                self.te_eingabe.setTextCursor(cursor)
+                return True  # Event wurde verarbeitet
+        return super().eventFilter(obj, event)
 
     @pyqtSlot()
-    def on_np_1_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "1"))
+    def on_np_0_clicked(self): self._insert("0")
+    @pyqtSlot()
+    def on_np_1_clicked(self): self._insert("1")
+    @pyqtSlot()
+    def on_np_2_clicked(self): self._insert("2")
+    @pyqtSlot()
+    def on_np_3_clicked(self): self._insert("3")
+    @pyqtSlot()
+    def on_np_4_clicked(self): self._insert("4")
+    @pyqtSlot()
+    def on_np_5_clicked(self): self._insert("5")
+    @pyqtSlot()
+    def on_np_6_clicked(self): self._insert("6")
+    @pyqtSlot()
+    def on_np_7_clicked(self): self._insert("7")
+    @pyqtSlot()
+    def on_np_8_clicked(self): self._insert("8")
+    @pyqtSlot()
+    def on_np_9_clicked(self): self._insert("9")
 
     @pyqtSlot()
-    def on_np_2_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "2"))
-
+    def on_np_comma_clicked(self): self._insert(",")
     @pyqtSlot()
-    def on_np_3_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "3"))
-
+    def on_np_plus_clicked(self): self._insert("+", True)
     @pyqtSlot()
-    def on_np_4_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "4"))
-
+    def on_np_minus_clicked(self): self._insert("-", True)
     @pyqtSlot()
-    def on_np_5_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "5"))
-
+    def on_np_multi_clicked(self): self._insert("*", True)
     @pyqtSlot()
-    def on_np_6_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "6"))
-
+    def on_np_divide_clicked(self): self._insert("/", True)
     @pyqtSlot()
-    def on_np_7_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "7"))
-
+    def on_np_bracket_open_clicked(self): self._insert("(")
     @pyqtSlot()
-    def on_np_8_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "8"))
-
+    def on_np_bracket_close_clicked(self): self._insert(")")
     @pyqtSlot()
-    def on_np_9_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "9"))
-
+    def on_np_ans_clicked(self): self._insert("Ans")
     @pyqtSlot()
-    def on_np_comma_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + ","))
-
+    def on_np_minus_bracket_clicked(self): self._insert("(-)")
     @pyqtSlot()
-    def on_np_plus_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "+"))
-
+    def on_btn_potence_clicked(self): self._insert("^")
     @pyqtSlot()
-    def on_np_minus_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "-"))
-
+    def on_btn_sqroot_clicked(self): self._insert("√")
     @pyqtSlot()
-    def on_np_multi_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "*"))
-
+    def on_btn_faculty_clicked(self): self._insert("!")
     @pyqtSlot()
-    def on_np_divide_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "/"))
+    def on_btn_dec_frac_clicked(self): pass
 
-    @pyqtSlot()
-    def on_np_bracket_open_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "("))
-
-    @pyqtSlot()
-    def on_np_bracket_close_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + ")"))
-
-    @pyqtSlot()
-    def on_np_ans_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "Ans"))
 
     @pyqtSlot()
     def on_np_clear_clicked(self):
+        self.just_calculated = False
         self.te_eingabe.clear()
 
     @pyqtSlot()
-    def on_np_minus_bracket_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "(-)"))
-
-    @pyqtSlot()
     def on_np_back_clicked(self):
-        self.te_eingabe.setText(str(self.te_eingabe.toPlainText())[:-1])
+        self.just_calculated = False
+        self.te_eingabe.setText(self.te_eingabe.toPlainText()[:-1])
 
     @pyqtSlot()
     def on_np_inherit_clicked(self):
@@ -131,12 +132,83 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     @pyqtSlot()
     def on_np_exec_clicked(self):
-        result = self.te_eingabe.toPlainText()
-        self.te_eingabe.append("= " + self.te_eingabe.toPlainText())
+        text = self.te_eingabe.toPlainText().strip()
+        if not text:
+            return
+
+        # Nur die letzte Zeile berechnen
+        expression = text.splitlines()[-1].strip()
+
+        # Ans ersetzen (in Klammern, damit negative Werte korrekt bleiben)
+        if "Ans" in expression:
+            if self.last_result is None:
+                QtWidgets.QMessageBox.warning(
+                    self, "Hinweis", "Es gibt noch kein vorheriges Ergebnis (Ans)."
+                )
+                return
+            expression_calc = expression.replace("Ans", f"({self.last_result})")
+        else:
+            expression_calc = expression
+
+        # Klammer-Minus-Taste "(-)" -> "-"
+        expression_calc = expression_calc.replace("(-)", "-")
+
+        rechner = BasicCalculator()
+        try:
+            result = rechner.calculate(expression_calc)
+        except (ValidationError, CalculationError) as e:
+            QtWidgets.QMessageBox.warning(self, "Fehler", str(e))
+            return
+
+        self.te_eingabe.append("= " + str(result.value))
+        self.last_result = result.value
+        self.just_calculated = True
+
+        self._save_calculation(expression, result.value)
 
     @pyqtSlot()
     def on_np_fraction_clicked(self):
         self.te_eingabe.setText((self.te_eingabe.toPlainText() + "[/]"))
+
+
+    def _save_calculation(self, expression: str, value: float):
+        try:
+            cur = self.connection.cursor()
+            cur.execute(
+                "INSERT INTO CALCULATIONS (calculation, result, branch_id) "
+                "VALUES (?, ?, ?);",
+                (expression, value, self.branch_id),
+            )
+            self.connection.commit()
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self, "Fehler", f"Speichern in der Datenbank fehlgeschlagen:\n{e}"
+            )
+            return
+
+        self.refreshList()
+        self.is_saved = True
+
+    def _insert(self, text: str, is_operator: bool = False):
+        """
+        Hängt Text an die Eingabe an.
+        Nach einer Berechnung beginnt eine neue Rechnung:
+        - Operator (+ - * / ^ ...): mit Ans starten, z. B. "Ans+5"
+        - Zahl/Klammer/Funktion: alles löschen und neu beginnen
+        """
+        if self.just_calculated:
+            self.just_calculated = False
+            if is_operator and self.last_result is not None:
+                self.te_eingabe.setText("Ans" + text)
+            else:
+                self.te_eingabe.setText(text)
+        else:
+            self.te_eingabe.setText(self.te_eingabe.toPlainText() + text)
+
+        # Cursor ans Ende setzen
+        cursor = self.te_eingabe.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        self.te_eingabe.setTextCursor(cursor)
 
     class TableModel(QtCore.QAbstractTableModel):
 
@@ -188,7 +260,7 @@ class Mainwindow(QtWidgets.QMainWindow):
 
         cur.execute(
             "SELECT c.calculation, c.result, c.created_on, b.branch "
-            "FROM CALCULATIONS c JOIN REF_BRANCHES b ON c.branch_id = b.id;"
+            "FROM CALCULATIONS c JOIN REF_BRANCHES b ON c.branch_id = b.id order by c.id desc;"
         )
         rows = cur.fetchall()
         headers = ["Berechnung", "Ergebnis", "Erstellt am", "Branch"]
@@ -296,6 +368,11 @@ class Mainwindow(QtWidgets.QMainWindow):
         if self.connection is not None:
             self.connection.close()
             self.connection = None
+
+    def get_calculation_count(self) -> int:
+        cur = self.connection.cursor()
+        cur.execute("SELECT COUNT(*) FROM CALCULATIONS;")
+        return cur.fetchone()[0]
 
 
 if __name__ == '__main__':
