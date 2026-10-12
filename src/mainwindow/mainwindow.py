@@ -4,6 +4,9 @@ import sys
 
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import QPalette, QColor, QFont, QAction, QActionGroup
+
+from branchenmodule.mod_grades import GradeCalculator
+from branchenmodule.mod_mathfunctions import MathFunctions
 from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
 from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import ValidationError, CalculationError
@@ -31,7 +34,6 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.is_saved = None
         self.last_result = None
         self.just_calculated = False
-        self.branch_id = 1
 
         self.status_bar = self.statusBar()
         self.status_calc_count = QtWidgets.QLabel(
@@ -67,6 +69,7 @@ class Mainwindow(QtWidgets.QMainWindow):
                 return True  # Event wurde verarbeitet
         return super().eventFilter(obj, event)
 
+#######     NUMPAD    ##########
     @pyqtSlot()
     def on_np_0_clicked(self): self._insert("0")
     @pyqtSlot()
@@ -114,7 +117,6 @@ class Mainwindow(QtWidgets.QMainWindow):
     def on_btn_faculty_clicked(self): self._insert("!")
     @pyqtSlot()
     def on_btn_dec_frac_clicked(self): pass
-
 
     @pyqtSlot()
     def on_np_clear_clicked(self):
@@ -164,20 +166,53 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.last_result = result.value
         self.just_calculated = True
 
-        self._save_calculation(expression, result.value)
+        self._save_calculation(expression, result.value, 1)
 
     @pyqtSlot()
     def on_np_fraction_clicked(self):
         self.te_eingabe.setText((self.te_eingabe.toPlainText() + "[/]"))
 
+    @pyqtSlot()
+    def on_btn_dec_frac_clicked(self):
+        if self.last_result is None:
+            QtWidgets.QMessageBox.warning(
+                self, "Hinweis", "Es gibt noch kein Ergebnis zum Umwandeln."
+            )
+            return
 
-    def _save_calculation(self, expression: str, value: float):
+        rechner = MathFunctions()
+
+        try:
+            # Wenn aktuell ein Dezimalwert vorliegt -> Bruch
+            result = rechner.decimal_to_fraction(self.last_result)
+        except ValidationError as e:
+            QtWidgets.QMessageBox.warning(self, "Fehler", str(e))
+            return
+
+        self.te_eingabe.setText(str(result.expression))
+        self.last_result = result.value
+        self.just_calculated = True
+
+
+######### Notenberechnung #########
+    @pyqtSlot()
+    def on_btn_grades_clicked(self):
+        calculator = GradeCalculator()
+        expression = self.te_grades.toPlainText()
+        calculator.read_grades_from_string(expression)
+        result = calculator.get_average()
+        self.sb_grades_count.setValue(calculator.get_count())
+        self.dsb_grades_avg.setValue(result)
+        self._save_calculation(expression, result, 3)
+
+
+    def _save_calculation(self, expression: str, value: str, branch_id : int):
         try:
             cur = self.connection.cursor()
             cur.execute(
                 "INSERT INTO CALCULATIONS (calculation, result, branch_id) "
                 "VALUES (?, ?, ?);",
-                (expression, value, self.branch_id),
+                (expression, value, branch_id),
             )
             self.connection.commit()
         except Exception as e:
