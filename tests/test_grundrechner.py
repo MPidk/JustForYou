@@ -154,3 +154,26 @@ def test_calculate_value_and_module_result():
     calculator = BasicCalculator()
     assert calculator.calculate_value("1+1") == 2
     assert calculator.use_module_result(calculator.calculate("2+2")) == 4
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("8/1+2", 10),
+        ("3÷1/8", 24),
+        ("2^1/2", 1.41421),
+        ("3/8^2", 0.140625),
+        ("1/2+1/2", 1),
+        ("−1/8", -0.125),
+        ("1/2.5", 0.4),
+        ("5!/2", 60),
+        ("24÷4÷2", 3),
+    ],
+)
+def test_fraction_is_one_number(expression, expected):
+    assert BasicCalculator().calculate(expression).value == expected
+
+
+def test_fraction_with_zero_denominator():
+    with pytest.raises(CalculationError, match="Division durch 0"):
+        BasicCalculator().calculate("1/0")

@@ -9,7 +9,7 @@ from grundrechner.mod_calcbase import (
     round_significant,
 )
 
-NUMBER_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+)?|\.[0-9]+")
+NUMBER_PATTERN = re.compile(r"[0-9]+/[0-9]+(?![.0-9])|[0-9]+(?:\.[0-9]+)?|\.[0-9]+")
 OPERATOR_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2, "^": 4}
 UNARY_PRECEDENCE = 3
 PREFIX_PRECEDENCE = 5
@@ -101,7 +101,6 @@ class BasicCalculator(CalculatorModule):
             expression.strip()
             .replace(",", ".")
             .replace("×", "*")
-            .replace("÷", "/")
             .replace("−", "-")
         )
 
@@ -119,6 +118,8 @@ class BasicCalculator(CalculatorModule):
 
             if character in OPERATOR_PRECEDENCE:
                 tokens.append(("operator", character))
+            elif character == "÷":
+                tokens.append(("operator", "/"))
             elif character == "√":
                 tokens.append(("prefix", character))
             elif character == "!":
@@ -274,12 +275,25 @@ class BasicCalculator(CalculatorModule):
         output.extend(reversed(stack))
         return output
 
+    @staticmethod
+    def _number_value(text: str) -> float:
+        if "/" not in text:
+            return float(text)
+
+        numerator, denominator = text.split("/")
+        if float(denominator) == 0:
+            raise CalculationError(
+                "Division durch 0 ist nicht möglich."
+            )
+
+        return float(numerator) / float(denominator)
+
     def _evaluate(self, postfix: list[tuple[str, str]]) -> float:
         stack: list[float] = []
 
         for kind, text in postfix:
             if kind == "number":
-                stack.append(float(text))
+                stack.append(self._number_value(text))
             elif kind == "unary":
                 stack[-1] = -stack[-1] if text == "-" else stack[-1]
             elif kind == "prefix":

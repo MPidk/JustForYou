@@ -713,7 +713,7 @@
          <rect>
           <x>10</x>
           <y>98</y>
-          <width>225</width>
+          <width>460</width>
           <height>70</height>
          </rect>
         </property>
@@ -725,25 +725,6 @@
         </property>
         <property name="text">
          <string>n!</string>
-        </property>
-       </widget>
-       <widget class="QPushButton" name="btn_dec_frac">
-        <property name="geometry">
-         <rect>
-          <x>245</x>
-          <y>98</y>
-          <width>225</width>
-          <height>70</height>
-         </rect>
-        </property>
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Minimum" vsizetype="Expanding">
-          <horstretch>0</horstretch>
-          <verstretch>0</verstretch>
-         </sizepolicy>
-        </property>
-        <property name="text">
-         <string>Dec. / Bruch</string>
         </property>
        </widget>
       </widget>

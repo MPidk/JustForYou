@@ -6,7 +6,7 @@ import pytest
 from config import PALETTE_DARK
 from PyQt6 import QtCore
 from PyQt6.QtCore import QPoint, QThreadPool
-from PyQt6.QtGui import QKeyEvent, QPalette
+from PyQt6.QtGui import QKeyEvent, QPalette, QTextDocument
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox
 
@@ -47,6 +47,13 @@ KEYS = {
 }
 
 
+OBJECT_CHAR = "\ufffc"
+
+
+def shown_text(window):
+    return window.te_eingabe.toPlainText()
+
+
 def press(window, keys):
     for key in keys:
         getattr(window, KEYS[key]).click()
@@ -68,7 +75,7 @@ def warnings(monkeypatch):
 def test_basic_calculation_is_saved(window):
     press(window, "2+3=")
     assert history(window) == [("2+3", "5", 1)]
-    assert "= 5" in window.te_eingabe.toPlainText()
+    assert "= 5" in window.input_text
     assert "1" in window.status_calc_count.text()
 
 
@@ -627,10 +634,10 @@ def test_click_outside_a_field_keeps_inherit_running(window):
 
 def test_escape_cancels_inherit_without_clearing_input(window):
     start_inherit(window)
-    text = window.te_eingabe.toPlainText()
+    text = window.input_text
     QTest.keyClick(window, QtCore.Qt.Key.Key_Escape)
     assert window.inherit_active is False
-    assert window.te_eingabe.toPlainText() == text
+    assert window.input_text == text
 
 
 def test_other_keys_pass_during_inherit(window):
@@ -699,7 +706,7 @@ def test_numpad_dec_frac_key_replaces_square(window):
     assert not hasattr(window, "np_square")
     press(window, "1/8=")
     window.np_dec_frac.click()
-    assert "<table" in window.te_eingabe.toHtml()
+    assert OBJECT_CHAR in shown_text(window)
     assert history(window)[-1] == ("0,125", "1/8", 1)
 
 
@@ -727,7 +734,7 @@ def test_operator_keys_show_math_signs(window):
         "÷",
     )
     press(window, "8-2*3/4")
-    assert window.te_eingabe.toPlainText() == "8−2×3÷4"
+    assert window.input_text == "8−2×3÷4"
     press(window, "=")
     assert history(window)[0][1] == "6,5"
 
@@ -735,15 +742,15 @@ def test_operator_keys_show_math_signs(window):
 def test_sign_key_toggles_number(window):
     press(window, "5")
     window.np_minus_bracket.click()
-    assert window.te_eingabe.toPlainText() == "−5"
+    assert window.input_text == "−5"
     window.np_minus_bracket.click()
-    assert window.te_eingabe.toPlainText() == "5"
+    assert window.input_text == "5"
 
 
 def test_sign_key_after_minus_operator(window):
     press(window, "2-5")
     window.np_minus_bracket.click()
-    assert window.te_eingabe.toPlainText() == "2−−5"
+    assert window.input_text == "2−−5"
     press(window, "=")
     assert history(window)[0][1] == "7"
 
@@ -757,7 +764,7 @@ def test_sign_key_before_number(window):
 def test_sign_key_after_result(window):
     press(window, "2+3=")
     window.np_minus_bracket.click()
-    assert window.te_eingabe.toPlainText() == "−Ans"
+    assert window.input_text == "−Ans"
     press(window, "=")
     assert history(window)[-1][1] == "-5"
 
@@ -765,7 +772,7 @@ def test_sign_key_after_result(window):
 def test_sign_key_ignores_closing_bracket(window):
     press(window, "(2)")
     window.np_minus_bracket.click()
-    assert window.te_eingabe.toPlainText() == "(2)"
+    assert window.input_text == "(2)"
 
 
 def test_old_sign_notation_still_calculates(window):
@@ -782,30 +789,30 @@ def test_numpad_keys_have_symbol_and_caption(window):
 
 
 def test_decimal_fraction_needs_result(window, warnings):
-    window.btn_dec_frac.click()
+    window.np_dec_frac.click()
     assert warnings
 
 
 def test_decimal_fraction_is_stacked_and_saved(window):
     press(window, "1/8=")
-    window.btn_dec_frac.click()
-    html = window.te_eingabe.toHtml()
-    assert "<table" in html
-    assert "1/8" not in window.te_eingabe.toPlainText()
+    window.np_dec_frac.click()
+    assert window.input_text == "0,125 = 1/8"
+    assert "1/8" not in shown_text(window)
+    assert OBJECT_CHAR in shown_text(window)
     assert history(window)[-1] == ("0,125", "1/8", 1)
 
 
 def test_decimal_fraction_toggles_back(window):
     press(window, "1/8=")
-    window.btn_dec_frac.click()
-    window.btn_dec_frac.click()
-    assert window.te_eingabe.toPlainText() == "= 0,125"
+    window.np_dec_frac.click()
+    window.np_dec_frac.click()
+    assert window.input_text == "= 0,125"
     assert len(history(window)) == 2
 
 
 def test_mixed_number_is_saved(window):
     press(window, "3/2=")
-    window.btn_dec_frac.click()
+    window.np_dec_frac.click()
     assert history(window)[-1][1] == "1 1/2"
 
 
@@ -829,7 +836,7 @@ def entry_index(window, day_row, row):
 
 def test_fraction_entry_is_taller_and_painted(window):
     press(window, "1/8=")
-    window.btn_dec_frac.click()
+    window.np_dec_frac.click()
     press(window, "1+1=")
     window.tv_log.grab()
     QApplication.processEvents()
@@ -883,7 +890,7 @@ def test_click_on_entry_loads_calculation_without_touching_days(window):
     press(window, "2+3=")
     window.on_np_clear_clicked()
     window._history_clicked(entry_index(window, 0, 0))
-    assert window.te_eingabe.toPlainText() == "2+3"
+    assert window.input_text == "2+3"
     assert window.just_calculated is False
     assert window.day_states == {}
 
@@ -894,7 +901,7 @@ def test_real_mouse_click_loads_entry(window):
     QApplication.processEvents()
     rect = window.tv_log.visualRect(entry_index(window, 0, 0))
     QTest.mouseClick(window.tv_log.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=rect.center())
-    assert window.te_eingabe.toPlainText() == "2+3"
+    assert window.input_text == "2+3"
 
 
 def test_click_on_day_header_toggles(window):
@@ -923,7 +930,7 @@ def test_click_loads_percent_calculation(window):
     press(window, "19=")
     window.on_np_clear_clicked()
     window._history_clicked(entry_index(window, 0, 0))
-    assert window.te_eingabe.toPlainText() == "200 %dazu 19"
+    assert window.input_text == "200 %dazu 19"
     press(window, "=")
     assert history(window)[-1][1] == "238"
 
@@ -933,14 +940,14 @@ def test_click_removes_side_calculation_prefix(window):
     window.np_inherit.click()
     window._inherit_into(window.dsb_kreditbetrag_2)
     window._history_clicked(entry_index(window, 0, 0))
-    assert window.te_eingabe.toPlainText() == "6×7"
+    assert window.input_text == "6×7"
 
 
 def test_click_replaces_stacked_fraction_display(window):
     press(window, "1/8=")
-    window.btn_dec_frac.click()
+    window.np_dec_frac.click()
     window._history_clicked(entry_index(window, 0, 1))
-    assert window.te_eingabe.toPlainText() == "1÷8"
+    assert window.input_text == "1÷8"
     assert window.showing_fraction is False
 
 
@@ -949,7 +956,7 @@ def test_click_on_other_module_entry_only_shows_hint(window):
     window.btn_grades.click()
     press(window, "9")
     window._history_clicked(entry_index(window, 0, 0))
-    assert window.te_eingabe.toPlainText() == "9"
+    assert window.input_text == "9"
     assert "nicht ins Rechenfeld" in window.status_bar.currentMessage()
 
 
@@ -958,7 +965,7 @@ def test_click_on_primes_entry_only_shows_hint(window, monkeypatch):
     monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: (next(values), True))
     window._ask_primes()
     window._history_clicked(entry_index(window, 0, 0))
-    assert "Primzahlen" in window.te_eingabe.toPlainText()
+    assert "Primzahlen" in window.input_text
     assert "nicht ins Rechenfeld" in window.status_bar.currentMessage()
 
 
@@ -966,7 +973,7 @@ def test_answer_is_saved_as_number(window):
     press(window, "2-5=*2=")
     assert history(window)[-1] == ("(-3)×2", "-6", 1)
     window._history_clicked(entry_index(window, 0, 0))
-    assert window.te_eingabe.toPlainText() == "(-3)×2"
+    assert window.input_text == "(-3)×2"
 
 
 def test_history_paints_in_dark_palette_with_closed_days(window):
@@ -1037,12 +1044,12 @@ def test_menu_inserts_math_symbols(window):
     press(window, "2")
     window.actionPotenz.trigger()
     press(window, "3")
-    assert window.te_eingabe.toPlainText() == "2^3"
+    assert window.input_text == "2^3"
     window.on_np_clear_clicked()
     window.actionQuadratwurzel.trigger()
     press(window, "9")
     window.actionFakult_t_n.trigger()
-    assert window.te_eingabe.toPlainText() == "√9!"
+    assert window.input_text == "√9!"
 
 
 def test_f40_clear_history_asks_first(window, monkeypatch):
@@ -1270,7 +1277,7 @@ def test_primes_display_is_limited(window, monkeypatch):
     values = iter([0, 1000000])
     monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: (next(values), True))
     window._ask_primes()
-    text = window.te_eingabe.toPlainText()
+    text = window.input_text
     assert len(text) < 2100
     assert text.endswith("…")
     assert "78498" in text
@@ -1280,7 +1287,7 @@ def test_short_primes_list_is_shown_in_full(window, monkeypatch):
     values = iter([10, 30])
     monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: (next(values), True))
     window._ask_primes()
-    assert window.te_eingabe.toPlainText().endswith("11, 13, 17, 19, 23, 29")
+    assert window.input_text.endswith("11, 13, 17, 19, 23, 29")
 
 
 def test_credit_overflow_shows_message_instead_of_crash(window, warnings):
@@ -1300,3 +1307,187 @@ def test_credit_rejects_meaningless_negative_result(window, warnings):
 def test_unexpected_error_is_reported_without_crash(window):
     window._report_unexpected_error(ValueError, ValueError("x"), None)
     assert "ValueError: x" in window.status_bar.currentMessage()
+
+
+def test_dec_frac_key_turns_number_into_fraction(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    assert window.input_text == "8/1"
+
+
+def test_calculation_continues_with_fraction(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    press(window, "+2=")
+    assert history(window)[0] == ("8/1+2", "10", 1)
+
+
+def test_dec_frac_key_reduces_decimal_and_converts_back(window):
+    press(window, "0,125")
+    window.np_dec_frac.click()
+    assert window.input_text == "1/8"
+    window.np_dec_frac.click()
+    assert window.input_text == "0,125"
+
+
+def test_dec_frac_key_changes_only_the_last_number(window):
+    press(window, "2+8")
+    window.np_dec_frac.click()
+    assert window.input_text == "2+8/1"
+
+
+def test_fraction_counts_as_one_number_after_division(window):
+    press(window, "3/0,125")
+    window.np_dec_frac.click()
+    assert window.input_text == "3÷1/8"
+    press(window, "=")
+    assert history(window)[0][1] == "24"
+
+
+def test_sign_key_applies_to_whole_fraction(window):
+    press(window, "0,5")
+    window.np_dec_frac.click()
+    window.np_minus_bracket.click()
+    assert window.input_text == "−1/2"
+    press(window, "=")
+    assert history(window)[0][1] == "-0,5"
+
+
+def test_dec_frac_key_without_number_warns(window, warnings):
+    press(window, "2+")
+    window.np_dec_frac.click()
+    assert warnings
+    assert window.input_text == "2+"
+
+
+def test_dec_frac_key_rejects_zero_denominator(window, warnings):
+    window._set_input("1/0")
+    window.np_dec_frac.click()
+    assert warnings
+
+
+def test_dec_frac_key_converts_answer(window):
+    press(window, "1/8=+")
+    window.np_ans.click()
+    window.np_dec_frac.click()
+    assert window.input_text == "Ans+1/8"
+    press(window, "=")
+    assert history(window)[-1][1] == "0,25"
+
+
+def test_dec_frac_key_needs_answer_for_ans(window, warnings):
+    window.np_ans.click()
+    window.np_dec_frac.click()
+    assert warnings
+
+
+def test_dec_frac_key_converts_negative_answer(window):
+    press(window, "2-5=+")
+    window.np_ans.click()
+    window.np_dec_frac.click()
+    assert window.input_text == "Ans+−3/1"
+
+
+def test_menu_entry_uses_dec_frac_key(window):
+    press(window, "8")
+    window.actionUmwandlung_Dezimalbruch.trigger()
+    assert window.input_text == "8/1"
+
+
+def test_math_tab_has_no_dec_frac_tile(window):
+    assert not hasattr(window, "btn_dec_frac")
+    assert "btn_dec_frac" not in [name for name, *_rest in TAB_TILES]
+
+
+def test_fraction_is_drawn_stacked_while_typing(window):
+    press(window, "2+8")
+    window.np_dec_frac.click()
+    assert window.input_text == "2+8/1"
+    assert shown_text(window) == f"2+{OBJECT_CHAR}"
+
+
+def test_stacked_fraction_stays_functional(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    press(window, "+2=")
+    assert history(window)[0] == ("8/1+2", "10", 1)
+    assert OBJECT_CHAR in shown_text(window)
+    assert window.input_text == "8/1+2\n= 10"
+
+
+def test_digits_extend_stacked_denominator(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    press(window, "5")
+    assert window.input_text == "8/15"
+    assert shown_text(window) == OBJECT_CHAR
+
+
+def test_back_key_edits_stacked_fraction(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    window.np_back.click()
+    assert window.input_text == "8/"
+    assert shown_text(window) == OBJECT_CHAR
+    window.np_back.click()
+    assert window.input_text == "8"
+    assert shown_text(window) == "8"
+
+
+def test_mixed_number_result_is_stacked(window):
+    press(window, "3/2=")
+    window.np_dec_frac.click()
+    assert window.input_text == "1,5 = 1 1/2"
+    assert shown_text(window) == f"1,5 = 1 {OBJECT_CHAR}"
+
+
+def test_operator_after_stacked_result_continues(window):
+    press(window, "1/8=")
+    window.np_dec_frac.click()
+    press(window, "+1=")
+    assert history(window)[-1] == ("0,125+1", "1,125", 1)
+
+
+def test_theme_change_keeps_stacked_fraction(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    window.apply_theme(window.settings.value("theme", "Hell"))
+    assert window.input_text == "8/1"
+    assert shown_text(window) == OBJECT_CHAR
+    assert not window.te_eingabe.grab().isNull()
+
+
+def test_clicked_history_entry_is_stacked_again(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    press(window, "+2=")
+    window.on_np_clear_clicked()
+    window._history_clicked(entry_index(window, 0, 0))
+    assert window.input_text == "8/1+2"
+    assert shown_text(window) == f"{OBJECT_CHAR}+2"
+
+
+def test_history_calculation_with_fraction_is_taller(window):
+    press(window, "8")
+    window.np_dec_frac.click()
+    press(window, "+2=")
+    window.on_np_clear_clicked()
+    press(window, "1+1=")
+    window.tv_log.grab()
+    QApplication.processEvents()
+    plain = window.tv_log.visualRect(entry_index(window, 0, 0)).height()
+    with_fraction = window.tv_log.visualRect(entry_index(window, 0, 1)).height()
+    assert with_fraction > plain
+
+
+def test_stacked_fraction_image_is_not_scaled_and_has_a_bar(window):
+    image_format = window._fraction_image("1", "8")
+    document = window.te_eingabe.document()
+    image = document.resource(
+        QTextDocument.ResourceType.ImageResource.value, QtCore.QUrl(image_format.name())
+    )
+    ratio = window.te_eingabe.devicePixelRatioF()
+    assert image.width() / ratio == image_format.width()
+    assert image.height() / ratio == image_format.height()
+    middle = window.te_eingabe.fontMetrics().height() + 2
+    assert image.pixelColor(5, int(middle * ratio)).alpha() > 0

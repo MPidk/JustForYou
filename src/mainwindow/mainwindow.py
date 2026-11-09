@@ -15,6 +15,7 @@ from PyQt6.QtGui import (
     QColor,
     QFont,
     QFontMetrics,
+    QImage,
     QPainter,
     QPalette,
     QPen,
@@ -22,6 +23,9 @@ from PyQt6.QtGui import (
     QPolygonF,
     QStandardItem,
     QStandardItemModel,
+    QTextCharFormat,
+    QTextDocument,
+    QTextImageFormat,
 )
 
 from branchenmodule.mod_credit import CreditCalculator
@@ -93,6 +97,7 @@ MUTED_SHARE = 0.6
 TOOLTIP_FROM_LENGTH = 50
 MAX_DISPLAY_LENGTH = 300
 FRACTION_TEXT = re.compile(r"(-?)(?:([0-9]+) )?([0-9]+)/([0-9]+)")
+FRACTION_IN_INPUT = re.compile(r"(?<![0-9,.])([0-9]+)/([0-9]*)")
 NR_PREFIX = "NR: "
 REUSABLE_BRANCHES = ("Grundrechner", "Prozentrechner")
 CREDIT_BRANCH = "Kreditrechner"
@@ -109,7 +114,7 @@ BADGE_SIZE = 38
 NUMPAD_KEY_SCALE = 1.5
 NUMPAD_CAPTION_SCALE = 0.85
 SIGN_CONTEXT = "(+−-×*÷/^√ "
-TRAILING_NUMBER = re.compile(r"(?:[0-9]+(?:,[0-9]*)?|Ans)$")
+TRAILING_NUMBER = re.compile(r"(?:[0-9]+/[0-9]+|[0-9]+(?:,[0-9]*)?|Ans)$")
 NUMPAD_KEYS = (
     ("np_clear", "C", "Löschen"),
     ("np_inherit", "⇥", "Übernehmen"),
@@ -122,7 +127,6 @@ TAB_TILES = (
     ("btn_potence", "xⁿ", "Potenz", "2 ^ 10 = 1024"),
     ("btn_sqroot", "√", "Quadratwurzel", "√ 81 = 9"),
     ("btn_faculty", "n!", "Fakultät", "5 ! = 120"),
-    ("btn_dec_frac", "½", "Dezimal / Bruch", "Ergebnis umwandeln"),
     ("btn_prc_dazu", "+%", "Prozent dazu", "200 %dazu 19 = 238"),
     ("btn_prc_weg", "−%", "Prozent weg", "200 %weg 15 = 170"),
     ("btn_prc_davon", "%", "Prozent davon", "250 %davon 12 = 30"),
@@ -150,6 +154,28 @@ def blend(first, second, share):
     )
 
 
+def stacked_fraction_width(metrics, numerator, denominator):
+    widest = max(metrics.horizontalAdvance(numerator), metrics.horizontalAdvance(denominator))
+    return widest + 6
+
+
+def draw_stacked_fraction(painter, metrics, left, middle, numerator, denominator):
+    width = stacked_fraction_width(metrics, numerator, denominator)
+    height = metrics.height()
+    painter.drawText(
+        QtCore.QRect(left, middle - height - 1, width, height),
+        QtCore.Qt.AlignmentFlag.AlignCenter,
+        numerator,
+    )
+    painter.drawLine(left, middle, left + width, middle)
+    painter.drawText(
+        QtCore.QRect(left, middle + 2, width, height),
+        QtCore.Qt.AlignmentFlag.AlignCenter,
+        denominator,
+    )
+    return width
+
+
 class HistoryDelegate(QtWidgets.QStyledItemDelegate):
     @staticmethod
     def _result_font(font):
@@ -163,6 +189,8 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
         line_height = option.fontMetrics.height()
         if not index.parent().isValid():
             return QtCore.QSize(0, line_height + 2 * ROW_PADDING)
+
+        line_height = self._top_height(option.fontMetrics, index.data())
 
         result_height = QFontMetrics(self._result_font(option.font)).height()
         if FRACTION_TEXT.fullmatch(index.data(RESULT_ROLE)):
@@ -218,15 +246,19 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
 
         painter.setFont(option.font)
         painter.setPen(blend(text_color, base_color, MUTED_SHARE))
-        top = QtCore.QRect(rect.left(), rect.top(), rect.width(), metrics.height())
+        calculation = index.data()
+        top_height = self._top_height(metrics, calculation)
+        top = QtCore.QRect(rect.left(), rect.top(), rect.width(), top_height)
         time_text = index.data(TIME_ROLE)
         painter.drawText(top, ALIGN_RIGHT, time_text)
-        calculation = metrics.elidedText(
-            index.data(),
-            QtCore.Qt.TextElideMode.ElideRight,
-            rect.width() - metrics.horizontalAdvance(time_text) - 16,
-        )
-        painter.drawText(top, ALIGN_LEFT, calculation)
+        available = rect.width() - metrics.horizontalAdvance(time_text) - 16
+        if FRACTION_IN_INPUT.search(calculation):
+            self._draw_expression(painter, metrics, top, available, calculation)
+        else:
+            elided = metrics.elidedText(
+                calculation, QtCore.Qt.TextElideMode.ElideRight, available
+            )
+            painter.drawText(top, ALIGN_LEFT, elided)
 
         bottom = QtCore.QRect(rect)
         bottom.setTop(top.bottom() + LINE_GAP + 1)
@@ -278,10 +310,9 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
     def _draw_fraction(painter, rect, parts):
         sign, whole, numerator, denominator = parts
         metrics = painter.fontMetrics()
-        widest = max(metrics.horizontalAdvance(numerator), metrics.horizontalAdvance(denominator))
-        width = widest + 6
         prefix = f"{sign}{whole or ''}"
         prefix_width = metrics.horizontalAdvance(prefix) + 3 if prefix else 0
+        width = stacked_fraction_width(metrics, numerator, denominator)
         left = rect.right() - width - prefix_width
         if prefix:
             painter.drawText(
@@ -291,19 +322,29 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
             )
             left += prefix_width
 
-        middle = rect.center().y()
-        height = metrics.height()
-        painter.drawText(
-            QtCore.QRect(left, middle - height - 1, width, height),
-            QtCore.Qt.AlignmentFlag.AlignCenter,
-            numerator,
-        )
-        painter.drawLine(left, middle, left + width, middle)
-        painter.drawText(
-            QtCore.QRect(left, middle + 2, width, height),
-            QtCore.Qt.AlignmentFlag.AlignCenter,
-            denominator,
-        )
+        draw_stacked_fraction(painter, metrics, left, rect.center().y(), numerator, denominator)
+
+    @staticmethod
+    def _top_height(metrics, calculation):
+        if FRACTION_IN_INPUT.search(calculation):
+            return 2 * metrics.height() + 3
+        return metrics.height()
+
+    @staticmethod
+    def _draw_expression(painter, metrics, area, available, text):
+        painter.setClipRect(QtCore.QRect(area.left(), area.top(), available, area.height()))
+        left = area.left()
+        parts = FRACTION_IN_INPUT.split(text)
+        for index in range(0, len(parts), 3):
+            width = metrics.horizontalAdvance(parts[index])
+            segment = QtCore.QRect(left, area.top(), width, area.height())
+            painter.drawText(segment, ALIGN_LEFT, parts[index])
+            left += width
+            if index + 2 < len(parts):
+                left += draw_stacked_fraction(
+                    painter, metrics, left, area.center().y(), parts[index + 1], parts[index + 2]
+                )
+        painter.setClipping(False)
 
 
 class BackgroundSignals(QtCore.QObject):
@@ -538,6 +579,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.last_result = None
         self.last_calculation_id = None
         self.inherit_active = False
+        self.input_text = ""
         self.background_tasks = set()
         sys.excepthook = self._report_unexpected_error
         self.credit_computed_field = None
@@ -585,12 +627,9 @@ class Mainwindow(QtWidgets.QMainWindow):
             if text and text.isprintable():
                 self.just_calculated = False
                 if text in "+-*/^×" and self.last_result is not None:
-                    self.te_eingabe.setText("Ans" + text)
+                    self._set_input("Ans" + text)
                 else:
-                    self.te_eingabe.setText(text)
-                cursor = self.te_eingabe.textCursor()
-                cursor.movePosition(cursor.MoveOperation.End)
-                self.te_eingabe.setTextCursor(cursor)
+                    self._set_input(text)
                 return True
         return super().eventFilter(obj, event)
 
@@ -638,10 +677,38 @@ class Mainwindow(QtWidgets.QMainWindow):
             self.just_calculated = False
             self._set_input("−Ans" if self.last_result is not None else "−")
             return
-        self._set_input(self._toggled_sign(self.te_eingabe.toPlainText()))
+        self._set_input(self._toggled_sign(self.input_text))
 
     @pyqtSlot()
-    def on_np_dec_frac_clicked(self): self.on_btn_dec_frac_clicked()
+    def on_np_dec_frac_clicked(self):
+        if self.just_calculated or self.showing_fraction:
+            self._toggle_result_fraction()
+            return
+
+        converted = self._toggled_fraction(self.input_text)
+        if converted is None:
+            QtWidgets.QMessageBox.warning(
+                self, "Hinweis", "Es gibt noch keine Zahl zum Umwandeln."
+            )
+            return
+        self._set_input(converted)
+
+    def _toggled_fraction(self, text):
+        match = TRAILING_NUMBER.search(text)
+        if match is None or (match.group() == "Ans" and self.last_result is None):
+            return None
+
+        before = text[: match.start()]
+        token = match.group()
+        if "/" in token:
+            numerator, denominator = token.split("/")
+            if int(denominator) == 0:
+                return None
+            return before + format_number(round_significant(int(numerator) / int(denominator)))
+
+        value = self.last_result if token == "Ans" else float(token.replace(",", "."))
+        negative, numerator, denominator = MathFunctions().fraction_parts(value)
+        return f"{before}{'−' if negative else ''}{numerator}/{denominator}"
 
     @staticmethod
     def _toggled_sign(text):
@@ -655,10 +722,44 @@ class Mainwindow(QtWidgets.QMainWindow):
         return before + "−" + text[start:]
 
     def _set_input(self, text):
-        self.te_eingabe.setPlainText(text)
+        self.input_text = text
+        self.te_eingabe.clear()
         cursor = self.te_eingabe.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
+        parts = FRACTION_IN_INPUT.split(text)
+        for index in range(0, len(parts), 3):
+            cursor.insertText(parts[index], QTextCharFormat())
+            if index + 2 < len(parts):
+                cursor.insertImage(self._fraction_image(parts[index + 1], parts[index + 2]))
         self.te_eingabe.setTextCursor(cursor)
+
+    def _fraction_image(self, numerator, denominator):
+        font = self.te_eingabe.font()
+        metrics = QFontMetrics(font)
+        color = self.te_eingabe.palette().color(QPalette.ColorRole.Text)
+        width = stacked_fraction_width(metrics, numerator, denominator) + 1
+        height = 2 * metrics.height() + 4
+        ratio = self.te_eingabe.devicePixelRatioF()
+        pixel_width = int(width * ratio) + 1
+        pixel_height = int(height * ratio) + 1
+        image = QImage(pixel_width, pixel_height, QImage.Format.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(ratio)
+        image.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setFont(font)
+        painter.setPen(color)
+        draw_stacked_fraction(painter, metrics, 0, height // 2, numerator, denominator)
+        painter.end()
+
+        name = f"fraction_{numerator}_{denominator}_{color.name()[1:]}"
+        self.te_eingabe.document().addResource(
+            QTextDocument.ResourceType.ImageResource.value, QtCore.QUrl(name), image
+        )
+        image_format = QTextImageFormat()
+        image_format.setName(name)
+        image_format.setWidth(pixel_width / ratio)
+        image_format.setHeight(pixel_height / ratio)
+        image_format.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignMiddle)
+        return image_format
     @pyqtSlot()
     def on_btn_potence_clicked(self): self._insert("^")
     @pyqtSlot()
@@ -682,13 +783,13 @@ class Mainwindow(QtWidgets.QMainWindow):
     def on_np_clear_clicked(self):
         self.just_calculated = False
         self.showing_fraction = False
-        self.te_eingabe.clear()
+        self._set_input("")
 
     @pyqtSlot()
     def on_np_back_clicked(self):
         self.just_calculated = False
         self.showing_fraction = False
-        self.te_eingabe.setText(self.te_eingabe.toPlainText()[:-1])
+        self._set_input(self.input_text[:-1])
 
     @pyqtSlot()
     def on_np_inherit_clicked(self):
@@ -824,7 +925,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         if self.just_calculated:
             return
 
-        text = self.te_eingabe.toPlainText().strip()
+        text = self.input_text.strip()
         if not text:
             return
 
@@ -852,7 +953,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             return
 
         result_text = self._result_text(result)
-        self.te_eingabe.append("= " + result_text)
+        self._set_input(f"{self.input_text}\n= {result_text}")
         self.last_result = result.value
         self.just_calculated = True
         self.showing_fraction = False
@@ -861,10 +962,9 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     @pyqtSlot()
     def on_np_fraction_clicked(self):
-        self.te_eingabe.setText(self.te_eingabe.toPlainText() + "[/]")
+        self._set_input(self.input_text + "[/]")
 
-    @pyqtSlot()
-    def on_btn_dec_frac_clicked(self):
+    def _toggle_result_fraction(self):
         if self.last_result is None:
             QtWidgets.QMessageBox.warning(
                 self, "Hinweis", "Es gibt noch kein Ergebnis zum Umwandeln."
@@ -872,7 +972,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             return
 
         if self.showing_fraction:
-            self.te_eingabe.setPlainText("= " + format_number(self.last_result))
+            self._set_input("= " + format_number(self.last_result))
             self.showing_fraction = False
             self.just_calculated = True
             return
@@ -890,24 +990,13 @@ class Mainwindow(QtWidgets.QMainWindow):
 
         if remainder == 0 or whole == 0:
             fraction_text = f"{sign}{numerator}/{denominator}"
-            html = self._fraction_html(decimal_text, sign, numerator, denominator)
         else:
             fraction_text = f"{sign}{whole} {remainder}/{denominator}"
-            html = self._fraction_html(decimal_text, f"{sign}{whole}", remainder, denominator)
 
-        self.te_eingabe.setHtml(html)
+        self._set_input(f"{decimal_text} = {fraction_text}")
         self.showing_fraction = True
         self.just_calculated = True
         self._save_calculation(decimal_text, fraction_text, BRANCH_BASIC)
-
-    def _fraction_html(self, decimal_text, prefix, numerator, denominator):
-        color = self.te_eingabe.palette().text().color().name()
-        return (
-            '<table cellspacing="0" cellpadding="2"><tr>'
-            f'<td rowspan="2" valign="middle">{decimal_text} =&nbsp;{prefix}</td>'
-            f'<td align="center" style="border-bottom: 1px solid {color};">{numerator}</td></tr>'
-            f'<tr><td align="center">{denominator}</td></tr></table>'
-        )
 
 
     @pyqtSlot()
@@ -1405,7 +1494,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         if len(shown) > MAX_INPUT_DISPLAY:
             shown = shown[:MAX_INPUT_DISPLAY].rsplit(", ", 1)[0] + " …"
         count = format_number(result.value)
-        self.te_eingabe.setPlainText(f"{result.expression} ({count} Treffer):\n{shown}")
+        self._set_input(f"{result.expression} ({count} Treffer):\n{shown}")
         self.just_calculated = True
         self.showing_fraction = False
         self._save_calculation(result.expression, result.detail, BRANCH_BASIC)
@@ -1450,7 +1539,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.actionPotenz.triggered.connect(lambda: self._insert("^"))
         self.actionQuadratwurzel.triggered.connect(lambda: self._insert("√"))
         self.actionFakult_t_n.triggered.connect(lambda: self._insert("!"))
-        self.actionUmwandlung_Dezimalbruch.triggered.connect(self.on_btn_dec_frac_clicked)
+        self.actionUmwandlung_Dezimalbruch.triggered.connect(self.on_np_dec_frac_clicked)
         self.actionPrimzahlen_zwischen_Grenzwerten.triggered.connect(self._ask_primes)
         self.actionKredit_mit_einmaliger_R_ckzahlung.triggered.connect(
             lambda: self._ask_single_repayment()
@@ -1506,15 +1595,12 @@ class Mainwindow(QtWidgets.QMainWindow):
         if self.just_calculated:
             self.just_calculated = False
             if is_operator and self.last_result is not None:
-                self.te_eingabe.setText("Ans" + text)
+                self._set_input("Ans" + text)
             else:
-                self.te_eingabe.setText(text)
+                self._set_input(text)
         else:
-            self.te_eingabe.setText(self.te_eingabe.toPlainText() + text)
+            self._set_input(self.input_text + text)
 
-        cursor = self.te_eingabe.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        self.te_eingabe.setTextCursor(cursor)
 
     def refresh_list(self):
         cur = self.connection.cursor()
@@ -1614,10 +1700,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             )
             return
 
-        self.te_eingabe.setPlainText(calculation)
-        cursor = self.te_eingabe.textCursor()
-        cursor.movePosition(cursor.MoveOperation.End)
-        self.te_eingabe.setTextCursor(cursor)
+        self._set_input(calculation)
         self.just_calculated = False
         self.showing_fraction = False
 
@@ -1696,6 +1779,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         else:
             app.setPalette(app.style().standardPalette())
         self.settings.setValue("theme", name)
+        self._set_input(self.input_text)
         self._update_credit_state()
         self._style_tiles()
 
