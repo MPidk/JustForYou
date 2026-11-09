@@ -1,11 +1,11 @@
 import os
 import sys
 from pathlib import Path
+
+from config import MAX_DECRYPT_TRYS, NOTIFY_MAX_DECRYPT_TRY
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSlot
 from sqlcipher3 import dbapi2 as sqlite
-
-from config import MAX_DECRYPT_TRYS, NOTIFY_MAX_DECRYPT_TRY
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "decrypt_message.ui"
@@ -89,14 +89,20 @@ class DecryptMessage(QtWidgets.QDialog):
             if self.pw_trys == NOTIFY_MAX_DECRYPT_TRY:
                 self.pb_decrypt.setValue(0)
                 QtWidgets.QMessageBox.critical(
-                    self, "Fehler", "Passwort falsch.\nACHTUNG : Bei der nächsten falschen Eingabe wird die Datenbank gelöscht."
+                    self,
+                    "Fehler",
+                    "Passwort falsch.\n"
+                    "ACHTUNG : Bei der nächsten falschen Eingabe wird die Datenbank gelöscht.",
                 )
                 return
             if self.pw_trys >= MAX_DECRYPT_TRYS:
                 os.remove(str(DB_PATH))
                 self.pb_decrypt.setValue(100)
                 QtWidgets.QMessageBox.critical(
-                    self, "Fehler", "Sie haben das Passwort zu oft falsch eingegeben. \nDie Datenbank wurde gelöscht."
+                    self,
+                    "Fehler",
+                    "Sie haben das Passwort zu oft falsch eingegeben. \n"
+                    "Die Datenbank wurde gelöscht.",
                 )
                 self.reject()
                 return

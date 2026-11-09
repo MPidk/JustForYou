@@ -192,9 +192,7 @@ class MathFunctions(CalculatorModule):
         sign = "-" if negative else ""
         numerator = -numerator if negative else numerator
 
-        if remainder == 0:
-            expression = f"{value} = {numerator}/{denominator}"
-        elif whole == 0:
+        if remainder == 0 or whole == 0:
             expression = f"{value} = {numerator}/{denominator}"
         else:
             expression = f"{value} = {sign}{whole}[{remainder}/{denominator}]"
@@ -213,16 +211,13 @@ class MathFunctions(CalculatorModule):
         """
         text = str(text).strip().replace(",", ".")
 
-        if "[" in text and "]" in text:
-            return self.fraction_to_decimal(text)
-
-        if "/" in text:
+        if ("[" in text and "]" in text) or "/" in text:
             return self.fraction_to_decimal(text)
 
         try:
             value = float(text)
-        except ValueError:
-            raise ValidationError("Die Eingabe ist weder Zahl noch Bruch.")
+        except ValueError as error:
+            raise ValidationError("Die Eingabe ist weder Zahl noch Bruch.") from error
 
         return self.decimal_to_fraction(value)
 
@@ -234,7 +229,9 @@ class MathFunctions(CalculatorModule):
             and value != float("-inf")
         )
 
-    def calculate(self, function: str, value: float, second_value: float | None = None) -> CalculationResult:
+    def calculate(
+        self, function: str, value: float, second_value: float | None = None
+    ) -> CalculationResult:
         if function == "power":
             if second_value is None:
                 raise ValidationError("Für eine Potenz wird ein Exponent benötigt.")

@@ -816,7 +816,7 @@ def add_entry(window, moment, calculation="1+1", result="2"):
         (calculation, result, moment.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")),
     )
     window.connection.commit()
-    window.refreshList()
+    window.refresh_list()
 
 
 def day_index(window, row):
@@ -874,7 +874,7 @@ def test_click_toggles_day_and_state_survives_refresh(window):
     add_entry(window, now)
     window._toggle_day(day_index(window, 1))
     window._toggle_day(day_index(window, 0))
-    window.refreshList()
+    window.refresh_list()
     assert window.tv_log.isExpanded(day_index(window, 0)) is False
     assert window.tv_log.isExpanded(day_index(window, 1)) is True
 
@@ -985,7 +985,7 @@ def test_l60_ten_thousand_entries_stay_fast(window):
     )
     window.connection.commit()
     start = time.perf_counter()
-    window.refreshList()
+    window.refresh_list()
     window.tv_log.grab()
     assert time.perf_counter() - start < 0.5
 
@@ -1241,7 +1241,7 @@ def test_failure_after_closing_shows_no_message(window, monkeypatch, warnings):
 
 
 def test_new_calculation_does_not_rebuild_history(window, monkeypatch):
-    monkeypatch.setattr(window, "refreshList", lambda: pytest.fail("rebuild"))
+    monkeypatch.setattr(window, "refresh_list", lambda: pytest.fail("rebuild"))
     press(window, "2+3=")
     press(window, "*2=")
     assert day_index(window, 0).data(COUNT_ROLE) == 2

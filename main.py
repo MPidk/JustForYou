@@ -1,4 +1,5 @@
 import sys
+
 from PyQt6 import QtWidgets
 
 from db_encryption.decrypt_message import DecryptMessage

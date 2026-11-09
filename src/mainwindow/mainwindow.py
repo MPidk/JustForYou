@@ -1,11 +1,13 @@
-from datetime import date, datetime
-from html import escape
-from pathlib import Path
-from PyQt6 import QtWidgets, uic, QtCore
 import re
 import sys
 import traceback
+from datetime import date, datetime
+from html import escape
+from pathlib import Path
+from typing import override
 
+from config import CHECK_IF_UNSAVED, PALETTE_DARK, PALETTE_LIGHT
+from PyQt6 import QtCore, QtWidgets, uic
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import (
     QAction,
@@ -37,7 +39,7 @@ from branchenmodule.mod_percent import (
     PERCENT_SUBTRACT,
     PercentCalculator,
 )
-from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
+from db_encryption.change_password import ChangePassword
 from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import (
     CalculatorError,
@@ -46,7 +48,6 @@ from grundrechner.mod_calcbase import (
     format_number,
     round_significant,
 )
-from db_encryption.change_password import ChangePassword
 
 
 def make_palette(colors):
@@ -157,6 +158,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
         result_font.setPointSizeF(font.pointSizeF() * RESULT_FONT_SCALE)
         return result_font
 
+    @override
     def sizeHint(self, option, index):
         line_height = option.fontMetrics.height()
         if not index.parent().isValid():
@@ -379,6 +381,7 @@ class StockChart(QtWidgets.QWidget):
         y = plot.bottom() - plot.height() * (price - ticks[0]) / (ticks[-1] - ticks[0])
         return QtCore.QPointF(x, y)
 
+    @override
     def mouseMoveEvent(self, event):
         if not self.history:
             return
@@ -389,10 +392,12 @@ class StockChart(QtWidgets.QWidget):
             self.hover_index = index
             self.update()
 
+    @override
     def leaveEvent(self, _event):
         self.hover_index = None
         self.update()
 
+    @override
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -550,7 +555,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._setup_numpad()
         self._setup_it_tab()
         self._setup_finance_tab()
-        self.refreshList()
+        self.refresh_list()
         self.settings = QSettings("JustForYou", "Rechner")
         self.base_size = 10
         self._strip_fixed_styles()
@@ -567,6 +572,7 @@ class Mainwindow(QtWidgets.QMainWindow):
 
         self.te_eingabe.installEventFilter(self)
 
+    @override
     def eventFilter(self, obj, event):
         if self.inherit_active and self._handle_inherit_event(obj, event):
             return True
@@ -789,7 +795,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             (NR_PREFIX, self.last_calculation_id, NR_PREFIX + "%"),
         )
         self.connection.commit()
-        self.refreshList()
+        self.refresh_list()
 
     def _calculate_expression(self, expression):
         rechner = BasicCalculator()
@@ -855,7 +861,7 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     @pyqtSlot()
     def on_np_fraction_clicked(self):
-        self.te_eingabe.setText((self.te_eingabe.toPlainText() + "[/]"))
+        self.te_eingabe.setText(self.te_eingabe.toPlainText() + "[/]")
 
     @pyqtSlot()
     def on_btn_dec_frac_clicked(self):
@@ -1467,7 +1473,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         cur.execute("DELETE FROM CALCULATIONS;")
         self.connection.commit()
         self.last_calculation_id = None
-        self.refreshList()
+        self.refresh_list()
 
 
     def _save_calculation(self, expression: str, value: str, branch_id : int):
@@ -1510,7 +1516,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         cursor.movePosition(cursor.MoveOperation.End)
         self.te_eingabe.setTextCursor(cursor)
 
-    def refreshList(self):
+    def refresh_list(self):
         cur = self.connection.cursor()
 
         cur.execute(
@@ -1720,11 +1726,12 @@ class Mainwindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, "Fehler", f"Speichern fehlgeschlagen:\n{e}")
             return False
 
+    @override
     def closeEvent(self, event):
         if self.inherit_active:
             self._end_inherit("")
 
-        if CHECK_IF_UNSAVED == False or self.is_saved:
+        if not CHECK_IF_UNSAVED or self.is_saved:
             self._close_db()
             event.accept()
             return
@@ -1762,10 +1769,3 @@ class Mainwindow(QtWidgets.QMainWindow):
         cur = self.connection.cursor()
         cur.execute("SELECT COUNT(*) FROM CALCULATIONS;")
         return cur.fetchone()[0]
-
-
-if __name__ == '__main__':
-    app = QtWidgets.QApplication(sys.argv)
-    start = Mainwindow()
-    start.show()
-    sys.exit(app.exec())

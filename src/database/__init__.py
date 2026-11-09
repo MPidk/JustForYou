@@ -1,6 +1,5 @@
-from sqlcipher3 import dbapi2 as sqlite
-
 from config import INIT_DB_PASSWORD
+from sqlcipher3 import dbapi2 as sqlite
 
 source_db = "database_unsec.db"
 target_db = "database_encr.db"
