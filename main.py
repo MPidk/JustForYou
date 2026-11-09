@@ -1,7 +1,7 @@
 import sys
 from PyQt6 import QtWidgets
 
-from decrypt_message.decrypt_message import DecryptMessage
+from db_encryption.decrypt_message import DecryptMessage
 from mainwindow.mainwindow import Mainwindow
 
 
