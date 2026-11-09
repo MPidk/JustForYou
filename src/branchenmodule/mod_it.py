@@ -4,6 +4,9 @@ from grundrechner.mod_calcbase import (
     ValidationError,
 )
 
+BINARY_UNITS = ("B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB")
+DECIMAL_UNITS = ("B", "kB", "MB", "GB", "TB", "PB", "EB")
+
 
 class ITCalculator(CalculatorModule):
 
@@ -130,8 +133,6 @@ class ITCalculator(CalculatorModule):
             if value is None
         ]
 
-        # Speicherbedarf und Dateigröße sind alternative
-        # Zielgrößen.
         if (
             speicherbedarf is None
             and dateigroesse is None
@@ -250,6 +251,20 @@ class ITCalculator(CalculatorModule):
             fps,
             zeit
         )
+
+    @staticmethod
+    def _scaled(value, factor, units):
+        index = 0
+        while value >= factor and index < len(units) - 1:
+            value /= factor
+            index += 1
+        return value, units[index]
+
+    def binary_size(self, value):
+        return self._scaled(value, 1024, BINARY_UNITS)
+
+    def decimal_size(self, value):
+        return self._scaled(value, 1000, DECIMAL_UNITS)
 
     @staticmethod
     def bytes_to_kib(value):

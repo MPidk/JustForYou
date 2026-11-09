@@ -10,7 +10,6 @@ from config import MAX_DECRYPT_TRYS, NOTIFY_MAX_DECRYPT_TRY
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "decrypt_message.ui"
 
-# Passe den Dateinamen ggf. auf database_encr.db an, falls das bei dir die verschlüsselte DB ist.
 DB_PATH = BASE_DIR.parents[1] /  "src" / "database" / "database_encr.db"
 
 
@@ -26,7 +25,6 @@ class DecryptMessage(QtWidgets.QDialog):
         self.connection = None
         self.password = None
 
-        # Wichtig: Signale selbst verbinden (keine Auto-accept/reject Verbindung im .ui)
         self.bb_decrypt.accepted.connect(self.try_decrypt)
         self.bb_decrypt.rejected.connect(self.reject)
 
@@ -41,7 +39,6 @@ class DecryptMessage(QtWidgets.QDialog):
             for p in pragmas:
                 cur.execute(p)
 
-            # Validierung: muss existieren (nicht nur "irgendeine DB geöffnet")
             cur.execute(
                 "SELECT name FROM sqlite_master "
                 "WHERE type='table' AND name='CALCULATIONS';"
@@ -54,11 +51,8 @@ class DecryptMessage(QtWidgets.QDialog):
         safe_pw = password.replace("'", "''")
 
         candidates = [
-            # SQLCipher 4
             [f"PRAGMA key = '{safe_pw}';"],
-            # SQLCipher 3 Kompatibilität
             [f"PRAGMA key = '{safe_pw}';", "PRAGMA cipher_compatibility = 3;"],
-            # Häufige Legacy-Parameter
             [
                 f"PRAGMA key = '{safe_pw}';",
                 "PRAGMA cipher_page_size = 1024;",
@@ -81,7 +75,7 @@ class DecryptMessage(QtWidgets.QDialog):
         return None
 
     def try_decrypt(self):
-        pw = self.le_password.text()  # kein strip(), falls Leerzeichen Teil des Passworts sind
+        pw = self.le_password.text()
         if not pw:
             QtWidgets.QMessageBox.warning(self, "Fehler", "Bitte Passwort eingeben.")
             return
@@ -104,6 +98,7 @@ class DecryptMessage(QtWidgets.QDialog):
                 QtWidgets.QMessageBox.critical(
                     self, "Fehler", "Sie haben das Passwort zu oft falsch eingegeben. \nDie Datenbank wurde gelöscht."
                 )
+                self.reject()
                 return
             self.pb_decrypt.setValue(0)
             QtWidgets.QMessageBox.warning(

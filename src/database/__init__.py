@@ -9,12 +9,9 @@ password = INIT_DB_PASSWORD
 conn = sqlite.connect(source_db)
 cur = conn.cursor()
 
-# Neue verschlüsselte DB anhängen
 cur.execute(f"ATTACH DATABASE '{target_db}' AS encrypted KEY '{password}';")
 
-# Alles rüberkopieren
 cur.execute("SELECT sqlcipher_export('encrypted');")
 
-# Optional: User-Version etc. übernehmen
 cur.execute("DETACH DATABASE encrypted;")
 conn.close()

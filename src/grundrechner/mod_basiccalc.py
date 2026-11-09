@@ -1,4 +1,4 @@
-import ast
+import re
 
 from branchenmodule.mod_mathfunctions import MathFunctions
 from grundrechner.mod_calcbase import (
@@ -6,7 +6,14 @@ from grundrechner.mod_calcbase import (
     CalculationResult,
     CalculatorModule,
     ValidationError,
+    round_significant,
 )
+
+NUMBER_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+)?|\.[0-9]+")
+OPERATOR_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2, "^": 4}
+UNARY_PRECEDENCE = 3
+PREFIX_PRECEDENCE = 5
+INFINITY = float("inf")
 
 
 class BasicCalculator(CalculatorModule):
@@ -25,7 +32,7 @@ class BasicCalculator(CalculatorModule):
         """
 
         try:
-            self._prepare_expression(expression)
+            self._solve(expression)
             return True
 
         except (ValidationError, CalculationError):
@@ -48,22 +55,15 @@ class BasicCalculator(CalculatorModule):
                 "Die Eingabe darf nicht leer sein."
             )
 
-        prepared = self._prepare_expression(expression)
+        result = self._solve(expression)
 
-        try:
-            tree = ast.parse(
-                prepared,
-                mode="eval"
+        if abs(result) == INFINITY or result != result:
+            raise CalculationError(
+                "Das Ergebnis ist zu groß und kann nicht dargestellt werden."
             )
-        except SyntaxError as error:
-            raise ValidationError(
-                "Ungültige mathematische Eingabe."
-            ) from error
-
-        result = self._evaluate(tree.body)
 
         return CalculationResult(
-            value=round(result, 6),
+            value=round_significant(result),
             expression=expression,
             description="Grundrechenart"
         )
@@ -90,281 +90,225 @@ class BasicCalculator(CalculatorModule):
 
         return result.as_parameter()
 
-    def _prepare_expression(self, expression: str) -> str:
+    def _solve(self, expression: str) -> float:
+        prepared = self._prepare_expression(expression)
+        tokens = self._check_structure(self._tokenize(prepared))
+        return self._evaluate(self._to_postfix(tokens))
 
-        expression = expression.strip()
+    @staticmethod
+    def _prepare_expression(expression: str) -> str:
+        return (
+            expression.strip()
+            .replace(",", ".")
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace("−", "-")
+        )
 
-        # Dezimalkomma erlauben
-        expression = expression.replace(",", ".")
+    @staticmethod
+    def _tokenize(expression: str) -> list[tuple[str, str]]:
+        tokens = []
+        position = 0
 
-        # Potenzoperator für den Benutzer:
-        # ^ -> **
-        expression = expression.replace("^", "**")
+        while position < len(expression):
+            character = expression[position]
 
-        # Unicode-Multiplikationszeichen erlauben
-        expression = expression.replace("×", "*")
+            if character.isspace():
+                position += 1
+                continue
 
-        # sqrt kann direkt eingegeben werden.
-        # √25 wird zu sqrt(25).
-        expression = self._replace_square_root(expression)
+            if character in OPERATOR_PRECEDENCE:
+                tokens.append(("operator", character))
+            elif character == "√":
+                tokens.append(("prefix", character))
+            elif character == "!":
+                tokens.append(("postfix", character))
+            elif character == "(":
+                tokens.append(("open", character))
+            elif character == ")":
+                tokens.append(("close", character))
+            else:
+                match = NUMBER_PATTERN.match(expression, position)
 
-        # Fakultät:
-        # 5! -> factorial(5)
-        expression = self._replace_factorials(expression)
+                if match is None:
+                    raise ValidationError(
+                        f"Das Zeichen „{character}“ ist hier nicht erlaubt."
+                    )
 
-        if not expression:
+                position = match.end()
+
+                if expression[position:position + 1] == ".":
+                    raise ValidationError(
+                        "Eine Zahl ist ungültig geschrieben."
+                    )
+
+                tokens.append(("number", match.group()))
+                continue
+
+            position += 1
+
+        return tokens
+
+    def _check_structure(
+        self,
+        tokens: list[tuple[str, str]]
+    ) -> list[tuple[str, str]]:
+
+        if not tokens:
             raise ValidationError(
                 "Keine Eingabe vorhanden."
             )
 
-        return expression
+        checked: list[tuple[str, str]] = []
+        depth = 0
+        previous = None
+
+        for kind, text in tokens:
+            value_expected = previous in (None, "operator", "unary", "prefix", "open")
+
+            if value_expected:
+                kind = self._check_value_position(kind, text, previous)
+            elif kind in ("number", "open", "prefix"):
+                raise ValidationError(
+                    "Zwischen zwei Werten fehlt ein Operator."
+                )
+
+            if kind == "open":
+                depth += 1
+            elif kind == "close":
+                depth -= 1
+
+                if depth < 0:
+                    raise ValidationError(
+                        "Klammer fehlt: Zu einer schließenden "
+                        "Klammer gibt es keine öffnende."
+                    )
+
+            checked.append((kind, text))
+            previous = kind
+
+        if previous in ("operator", "unary", "prefix", "open"):
+            raise ValidationError(
+                "Der Ausdruck ist unvollständig."
+            )
+
+        if depth > 0:
+            raise ValidationError(
+                "Klammer fehlt: Eine geöffnete Klammer wird nicht geschlossen."
+            )
+
+        return checked
 
     @staticmethod
-    def _replace_square_root(expression: str) -> str:
+    def _check_value_position(kind: str, text: str, previous: str | None) -> str:
+        if kind in ("number", "open", "prefix"):
+            return kind
 
-        while "√" in expression:
-
-            position = expression.index("√")
-
-            if position + 1 >= len(expression):
-                raise ValidationError(
-                    "Nach √ muss ein Wert folgen."
-                )
-
-            # √(...)
-            if expression[position + 1] == "(":
-
-                depth = 0
-                end = None
-
-                for i in range(
-                    position + 1,
-                    len(expression)
-                ):
-                    if expression[i] == "(":
-                        depth += 1
-
-                    elif expression[i] == ")":
-                        depth -= 1
-
-                        if depth == 0:
-                            end = i
-                            break
-
-                if end is None:
-                    raise ValidationError(
-                        "Nicht geschlossene Klammer."
-                    )
-
-                content = expression[
-                    position + 2:end
-                ]
-
-                replacement = f"sqrt({content})"
-
-                expression = (
-                    expression[:position]
-                    + replacement
-                    + expression[end + 1:]
-                )
-
-            else:
-                # √25
-                i = position + 1
-
-                while (
-                    i < len(expression)
-                    and (
-                        expression[i].isdigit()
-                        or expression[i] == "."
-                    )
-                ):
-                    i += 1
-
-                if i == position + 1:
-                    raise ValidationError(
-                        "Ungültiger Ausdruck nach √."
-                    )
-
-                number = expression[
-                    position + 1:i
-                ]
-
-                replacement = f"sqrt({number})"
-
-                expression = (
-                    expression[:position]
-                    + replacement
-                    + expression[i:]
-                )
-
-        return expression
-
-    @staticmethod
-    def _replace_factorials(expression: str) -> str:
-
-        while "!" in expression:
-
-            position = expression.index("!")
-
-            if position == 0:
-                raise ValidationError(
-                    "Vor ! muss eine Zahl stehen."
-                )
-
-            end = position
-            start = end - 1
-
-            # Zahl
-            if expression[start].isdigit():
-
-                while (
-                    start > 0
-                    and (
-                        expression[start - 1].isdigit()
-                        or expression[start - 1] == "."
-                    )
-                ):
-                    start -= 1
-
-                number = expression[start:end]
-
-                expression = (
-                    expression[:start]
-                    + f"factorial({number})"
-                    + expression[end + 1:]
-                )
-
-            # Klammerausdruck
-            elif expression[start] == ")":
-
-                depth = 0
-
-                while start >= 0:
-
-                    if expression[start] == ")":
-                        depth += 1
-
-                    elif expression[start] == "(":
-                        depth -= 1
-
-                        if depth == 0:
-                            break
-
-                    start -= 1
-
-                if start < 0:
-                    raise ValidationError(
-                        "Ungültiger Fakultätsausdruck."
-                    )
-
-                content = expression[start:end]
-
-                expression = (
-                    expression[:start]
-                    + f"factorial{content}"
-                    + expression[end + 1:]
-                )
-
-            else:
-                raise ValidationError(
-                    "Ungültiger Ausdruck vor !."
-                )
-
-        return expression
-
-    def _evaluate(self, node):
-
-        if isinstance(node, ast.Constant):
-
-            if isinstance(node.value, bool):
-                raise ValidationError(
-                    "Boolesche Werte sind nicht erlaubt."
-                )
-
-            if isinstance(node.value, (int, float)):
-                return float(node.value)
-
+        if kind == "close":
             raise ValidationError(
-                "Ungültiger Zahlenwert."
+                "Vor einer schließenden Klammer fehlt ein Wert."
             )
 
-        if isinstance(node, ast.BinOp):
-
-            left = self._evaluate(node.left)
-            right = self._evaluate(node.right)
-
-            if isinstance(node.op, ast.Add):
-                return left + right
-
-            if isinstance(node.op, ast.Sub):
-                return left - right
-
-            if isinstance(node.op, ast.Mult):
-                return left * right
-
-            if isinstance(node.op, ast.Div):
-
-                if right == 0:
-                    raise CalculationError(
-                        "Division durch 0 ist nicht möglich."
-                    )
-
-                return left / right
-
-            if isinstance(node.op, ast.Pow):
-
-                if left == 0 and right < 0:
-                    raise CalculationError(
-                        "0 kann nicht negativ potenziert werden."
-                    )
-
-                return left ** right
-
+        if kind == "postfix":
             raise ValidationError(
-                "Dieser Operator ist nicht erlaubt."
+                "Vor ! muss eine Zahl stehen."
             )
 
-        if isinstance(node, ast.UnaryOp):
-
-            value = self._evaluate(node.operand)
-
-            if isinstance(node.op, ast.USub):
-                return -value
-
-            if isinstance(node.op, ast.UAdd):
-                return value
-
-            raise ValidationError(
-                "Dieses Vorzeichen ist nicht erlaubt."
-            )
-
-        if isinstance(node, ast.Call):
-
-            if not isinstance(node.func, ast.Name):
-                raise ValidationError(
-                    "Ungültiger Funktionsaufruf."
-                )
-
-            function_name = node.func.id
-
-            if len(node.args) != 1:
-                raise ValidationError(
-                    "Die Funktion erwartet genau einen Parameter."
-                )
-
-            value = self._evaluate(node.args[0])
-
-            if function_name == "sqrt":
-                return self.math_functions.sqrt(value).value
-
-            if function_name == "factorial":
-                return self.math_functions.factorial(value).value
-
-            raise ValidationError(
-                f"Unbekannte Funktion: {function_name}"
-            )
-
-        raise ValidationError(
-            "Ungültiger mathematischer Ausdruck."
+        sign_allowed = (
+            previous in (None, "open", "prefix") and text in "+-"
+        ) or (
+            previous == "operator" and text == "-"
         )
+
+        if not sign_allowed:
+            raise ValidationError(
+                "Diese Operatorfolge ist nicht erlaubt."
+            )
+
+        return "unary"
+
+    @staticmethod
+    def _precedence(token: tuple[str, str]) -> int:
+        kind, text = token
+
+        if kind == "unary":
+            return UNARY_PRECEDENCE
+
+        if kind == "prefix":
+            return PREFIX_PRECEDENCE
+
+        return OPERATOR_PRECEDENCE[text]
+
+    def _to_postfix(
+        self,
+        tokens: list[tuple[str, str]]
+    ) -> list[tuple[str, str]]:
+
+        output: list[tuple[str, str]] = []
+        stack: list[tuple[str, str]] = []
+
+        for token in tokens:
+            kind, text = token
+
+            if kind in ("number", "postfix"):
+                output.append(token)
+            elif kind in ("open", "unary", "prefix"):
+                stack.append(token)
+            elif kind == "close":
+                while stack[-1][0] != "open":
+                    output.append(stack.pop())
+
+                stack.pop()
+            else:
+                while stack and stack[-1][0] != "open":
+                    top = self._precedence(stack[-1])
+                    current = self._precedence(token)
+
+                    if top > current or (top == current and text != "^"):
+                        output.append(stack.pop())
+                    else:
+                        break
+
+                stack.append(token)
+
+        output.extend(reversed(stack))
+        return output
+
+    def _evaluate(self, postfix: list[tuple[str, str]]) -> float:
+        stack: list[float] = []
+
+        for kind, text in postfix:
+            if kind == "number":
+                stack.append(float(text))
+            elif kind == "unary":
+                stack[-1] = -stack[-1] if text == "-" else stack[-1]
+            elif kind == "prefix":
+                stack[-1] = self.math_functions.square_root(stack[-1])
+            elif kind == "postfix":
+                stack[-1] = self.math_functions.factorial(stack[-1]).value
+            else:
+                right = stack.pop()
+                left = stack.pop()
+                stack.append(self._apply(text, left, right))
+
+        return stack[0]
+
+    def _apply(self, operator: str, left: float, right: float) -> float:
+        if operator == "+":
+            return left + right
+
+        if operator == "-":
+            return left - right
+
+        if operator == "*":
+            return left * right
+
+        if operator == "^":
+            return self.math_functions.power_value(left, right)
+
+        if right == 0:
+            raise CalculationError(
+                "Division durch 0 ist nicht möglich."
+            )
+
+        return left / right
