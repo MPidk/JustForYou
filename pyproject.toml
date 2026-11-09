@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling >= 1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "JustForYou"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["PyQt6 >= 6.7"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/branchenmodule"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+# Statische Codeanalyse + Typprüfung
+[project.optional-dependencies]
+dev = ["ruff >= 0.6"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM"]
+ignore = ["N818"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["src"]
+mypy_path = "src"
+explicit_package_bases = true
