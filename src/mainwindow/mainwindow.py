@@ -10,6 +10,7 @@ from branchenmodule.mod_mathfunctions import MathFunctions
 from config import PALETTE_DARK, PALETTE_LIGHT, CHECK_IF_UNSAVED
 from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import ValidationError, CalculationError
+from db_encryption.change_password import ChangePassword
 
 
 def make_palette(colors):
@@ -44,6 +45,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.base_size = 10
         self._strip_fixed_styles()
         self._build_view_menu()
+        self._build_settings_menu()
         self.apply_theme(self.settings.value("theme", "Hell"))
         self.apply_scale(int(self.settings.value("scale", 100)))
 
@@ -330,6 +332,17 @@ class Mainwindow(QtWidgets.QMainWindow):
         custom = QAction("Benutzerdefiniert …", self)
         custom.triggered.connect(self.custom_scale)
         scale_menu.addAction(custom)
+
+    def _build_settings_menu(self):
+        menu = self.menubar.addMenu("Einstellungen")
+        action = QAction("Passwort ändern …", self)
+        action.triggered.connect(self.change_password)
+        menu.addAction(action)
+
+    @pyqtSlot()
+    def change_password(self):
+        dialog = ChangePassword(self.connection, self)
+        dialog.exec()
 
     def apply_theme(self, name):
         app = QtWidgets.QApplication.instance()
