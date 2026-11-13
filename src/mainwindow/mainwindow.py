@@ -6,21 +6,23 @@ from html import escape
 from pathlib import Path
 from typing import override
 
-from config import CHECK_IF_UNSAVED, PALETTE_DARK, PALETTE_LIGHT
+from config import PALETTE_DARK, PALETTE_LIGHT
 from PyQt6 import QtCore, QtWidgets, uic
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import (
     QAction,
-    QActionGroup,
     QColor,
     QFont,
     QFontMetrics,
+    QFontMetricsF,
     QImage,
+    QKeySequence,
     QPainter,
     QPalette,
     QPen,
     QPolygon,
     QPolygonF,
+    QShortcut,
     QStandardItem,
     QStandardItemModel,
     QTextCharFormat,
@@ -28,10 +30,6 @@ from PyQt6.QtGui import (
     QTextImageFormat,
 )
 
-from branchenmodule.mod_credit import CreditCalculator
-from branchenmodule.mod_finance import CURRENCIES, STOCKS, FinanceCalculator
-from branchenmodule.mod_grades import MAX_POINTS, MIN_POINTS, GradeCalculator
-from branchenmodule.mod_it import ITCalculator
 from branchenmodule.mod_mathfunctions import MathFunctions
 from branchenmodule.mod_percent import (
     GROSS_FROM_NET,
@@ -52,6 +50,8 @@ from grundrechner.mod_calcbase import (
     format_number,
     round_significant,
 )
+from mainwindow import theme
+from modulregister.registry import MOD_CREDIT, MOD_FINANCE, MOD_GRADES, MOD_IT, import_all
 
 
 def make_palette(colors):
@@ -101,6 +101,12 @@ FRACTION_IN_INPUT = re.compile(r"(?<![0-9,.])([0-9]+)/([0-9]*)")
 NR_PREFIX = "NR: "
 REUSABLE_BRANCHES = ("Grundrechner", "Prozentrechner")
 CREDIT_BRANCH = "Kreditrechner"
+MODULE_WIDGETS = {
+    MOD_CREDIT: ("tab_credit", ("menu_new_credit",)),
+    MOD_FINANCE: ("tab_finance", ("act_new_finance",)),
+    MOD_GRADES: ("tab_grades", ("act_new_grades",)),
+    MOD_IT: ("tab_it", ("act_new_it",)),
+}
 CREDIT_TASK_PREFIX = "Ratenkredit: "
 SINGLE_REPAYMENT_PREFIX = "Einmalige Rückzahlung: "
 CREDIT_VALUE = re.compile(r"(?:(Zinsen|Laufzeit|Rate|Zielrate) )?([0-9]+(?:,[0-9]+)?) ")
@@ -110,40 +116,30 @@ CHART_LINE_DARK = QColor("#3987E5")
 CHART_PADDING = 12
 CHART_TICK_COUNT = 4
 MONTHS = ("Jan", "Feb", "Mrz", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
-BADGE_SIZE = 38
-NUMPAD_KEY_SCALE = 1.5
-NUMPAD_CAPTION_SCALE = 0.85
 SIGN_CONTEXT = "(+−-×*÷/^√ "
 TRAILING_NUMBER = re.compile(r"(?:[0-9]+/[0-9]+|[0-9]+(?:,[0-9]*)?|Ans)$")
-NUMPAD_KEYS = (
-    ("np_clear", "C", "Löschen"),
-    ("np_inherit", "⇥", "Übernehmen"),
-    ("np_ans", "↺", "Ans"),
-    ("np_back", "⌫", "Zurück"),
-    ("np_dec_frac", "½", "Dezimal/Bruch"),
-    ("np_minus_bracket", "±", "Vorzeichen"),
-)
-TAB_TILES = (
-    ("btn_potence", "xⁿ", "Potenz", "2 ^ 10 = 1024"),
-    ("btn_sqroot", "√", "Quadratwurzel", "√ 81 = 9"),
-    ("btn_faculty", "n!", "Fakultät", "5 ! = 120"),
-    ("btn_prc_dazu", "+%", "Prozent dazu", "200 %dazu 19 = 238"),
-    ("btn_prc_weg", "−%", "Prozent weg", "200 %weg 15 = 170"),
-    ("btn_prc_davon", "%", "Prozent davon", "250 %davon 12 = 30"),
-    ("btn_prc_satz", "?%", "Prozentsatz", "80 %Satz 20 = 25 %"),
-    ("btn_br_net", "B", "Brutto aus Netto", "100 € bei 19 % = 119,00 €"),
-    ("btn_net_br", "N", "Netto aus Brutto", "119 € bei 19 % = 100,00 €"),
-    ("btn_credits", "€", "Kreditberechnung", "Ergebnis erscheint im Formular und in der Historie"),
-    ("btn_conversion_change", "⇄", "Tauschen", "Quelle ↔ Ziel"),
-    ("btn_currency_conversion", "€$", "Umrechnen", "zum Tageskurs"),
-    ("btn_stocks", "↗", "Aktienkurs abrufen", "Kurs und Verlauf laden"),
-    ("btn_it_image", "▣", "Bild", "Einzelbild ohne Zeit"),
-    ("btn_it_video", "▶", "Video", "Mit Bildrate und Zeit"),
-    ("btn_credit_2", "MB", "Bildgröße berechnen", "Ergebnis in binären und dezimalen Einheiten"),
-    ("btn_grades", "Ø", "Notenberechnung", "Durchschnitt und Zeugnisempfehlung"),
-)
-REQUIRED_COLOR = QColor("#E08A00")
-TARGET_COLOR = QColor("#2F7DE1")
+CREDIT_BUTTON_TEXT = "Kredit berechnen"
+BASE_FONT_SIZE = 10
+SPIN_TEXT_MARGIN = 6
+SCALES = (75, 100, 125, 150, 200)
+MIN_SCALE = 50
+MAX_SCALE = 300
+KEY_ROLES = ("digit", "op", "func")
+KEY_MIN = 52
+KEY_MAX = 96
+KEY_GAP_SHARE = 0.19
+SEGMENT_FAMILY = "DSEG7 Classic"
+SEGMENT_CHARS = "0123456789,."
+SEGMENT_TEXT = re.compile(r"[0-9,.]+|[^0-9,.]+")
+RESULT_PREFIX = "= "
+DISPLAY_MIN_FONT = 28
+DISPLAY_MAX_FONT = 80
+DISPLAY_KEY_SHARE = 0.75
+EXPRESSION_SHARE = 0.42
+EXPRESSION_MIN_FONT = 14
+FRACTION_PART_SHARE = 0.58
+DISPLAY_SLACK = 4
+DISPLAY_KEY_RESERVE = 1.25
 
 
 def blend(first, second, share):
@@ -569,13 +565,20 @@ class StockChart(QtWidgets.QWidget):
 
 
 class Mainwindow(QtWidgets.QMainWindow):
-    def __init__(self, connection):
+    def __init__(self, connection, modules=None):
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
+        self.keypad_keys = [
+            button
+            for button in self.frm_calc_body.findChildren(QtWidgets.QPushButton)
+            if button.property("role") in KEY_ROLES
+        ]
+        self.key_size = None
+        self.base_sizes = self._fixed_sizes()
         self.connection = connection
+        self.modules = import_all() if modules is None else modules
         self.showMaximized()
 
-        self.is_saved = True
         self.last_result = None
         self.last_calculation_id = None
         self.inherit_active = False
@@ -593,33 +596,147 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._setup_history()
         self._setup_credit_tab()
         self._setup_stock_chart()
-        self._setup_tab_tiles()
-        self._setup_numpad()
         self._setup_it_tab()
         self._setup_finance_tab()
         self.refresh_list()
         self.settings = QSettings("JustForYou", "Rechner")
-        self.base_size = 10
-        self._strip_fixed_styles()
+        self.theme_name = self._stored_theme()
+        self.scale = self._stored_scale()
         self._build_file_menu()
         self._build_view_menu()
         self._build_settings_menu()
-        self.apply_theme(self.settings.value("theme", "Hell"))
-        self.apply_scale(int(self.settings.value("scale", 100)))
+        self._update_credit_state()
+        self._setup_display()
+        QtWidgets.QApplication.instance().setStyle(QtWidgets.QStyleFactory.create("Fusion"))
+        theme.load_fonts()
+        self._refresh_style()
 
-        self.cb_src_currency.addItems(CURRENCIES)
-        self.cb_target_currency.addItems(CURRENCIES)
-        self.cb_target_currency.setCurrentIndex(1)
-        self.cb_stocks.addItems(STOCKS)
+        if MOD_FINANCE in self.modules:
+            finance = self.modules[MOD_FINANCE]
+            self.cmb_fx_source_currency.addItems(finance.CURRENCIES)
+            self.cmb_fx_target_currency.addItems(finance.CURRENCIES)
+            self.cmb_fx_target_currency.setCurrentIndex(1)
+            self.cmb_stock_symbol.addItems(finance.STOCKS)
+        self._hide_missing_modules()
+        self._setup_keyboard()
+        self.te_calc_display.installEventFilter(self)
+        self.centralWidget().installEventFilter(self)
 
-        self.te_eingabe.installEventFilter(self)
+    def _setup_display(self):
+        option = self.te_calc_display.document().defaultTextOption()
+        option.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
+        self.te_calc_display.document().setDefaultTextOption(option)
+        self.fit_timer = QtCore.QTimer(self)
+        self.fit_timer.setSingleShot(True)
+        self.fit_timer.setInterval(0)
+        self.fit_timer.timeout.connect(self._fit_calculator)
+        expanding = QtWidgets.QSizePolicy.Policy.Expanding
+        for button in self.keypad_keys:
+            button.setSizePolicy(expanding, expanding)
+
+    def _calculator_space(self):
+        """Breite und Höhe, die das Rechnergehäuse für Tasten und Display hat."""
+        main = self.lay_main
+        outer = main.contentsMargins()
+        central = self.centralWidget()
+        spacing = (main.count() - 1) * main.spacing()
+        width = central.width() - outer.left() - outer.right() - spacing
+        stretch = [main.stretch(index) for index in range(main.count())]
+        share = width * stretch[main.indexOf(self.frm_calc_body)] / sum(stretch)
+
+        frame = self.frm_calc_body
+        body = self.lay_calc_body
+        inner = body.contentsMargins()
+        chrome_width = frame.width() - frame.contentsRect().width() + inner.left() + inner.right()
+        chrome_height = (
+            frame.height()
+            - frame.contentsRect().height()
+            + inner.top()
+            + inner.bottom()
+            + 2 * body.spacing()
+            + self.btn_view_theme.maximumHeight()
+        )
+        height = central.height() - outer.top() - outer.bottom() - chrome_height
+        return share - chrome_width, height, chrome_width
+
+    def _key_size(self, width, height):
+        """Tastengröße wie clamp(): so groß, wie Fensterhöhe und Rechneranteil erlauben."""
+        keypad = self.lay_calc_keypad
+        columns, rows = keypad.columnCount(), keypad.rowCount()
+        keypad_rows = rows + (rows - 1) * KEY_GAP_SHARE
+        display = self.te_calc_display
+        chrome = display.height() - display.viewport().height()
+        chrome += 2 * display.document().documentMargin()
+        from_width = width / (columns + (columns - 1) * KEY_GAP_SHARE)
+        from_height = min(
+            (height - display.minimumHeight()) / keypad_rows,
+            (height - chrome) / (keypad_rows + DISPLAY_KEY_RESERVE),
+        )
+        key = int(min(from_width, from_height)) // 2 * 2
+        smallest = theme.scaled(KEY_MIN, self.scale)
+        return max(smallest, min(theme.scaled(KEY_MAX, self.scale), key))
+
+    def _fit_calculator(self):
+        width, height, chrome_width = self._calculator_space()
+        key = self._key_size(width, height)
+        gap = round(key * KEY_GAP_SHARE)
+        keypad = self.lay_calc_keypad
+        columns, rows = keypad.columnCount(), keypad.rowCount()
+        display = self.te_calc_display
+        display.setMaximumHeight(
+            max(display.minimumHeight(), int(height) - rows * key - (rows - 1) * gap)
+        )
+        if key != self.key_size:
+            self.key_size = key
+            keypad.setHorizontalSpacing(gap)
+            keypad.setVerticalSpacing(gap)
+            smallest = theme.scaled(KEY_MIN, self.scale)
+            for button in self.keypad_keys:
+                button.setMinimumSize(smallest, smallest)
+                button.setMaximumSize(key, key)
+            self.frm_calc_body.setMaximumWidth(columns * key + (columns - 1) * gap + chrome_width)
+            self.frm_calc_body.setStyleSheet(theme.keypad_stylesheet(key))
+        self._render_display()
+
+    def _setup_keyboard(self):
+        """Tasten klicken sofort, damit schnell getippte gleiche Ziffern nicht verloren gehen."""
+        self.key_shortcuts = []
+        buttons = self.frm_calc_body.findChildren(QtWidgets.QPushButton)
+        keys = [(button.shortcut(), button) for button in buttons]
+        keys.append((QKeySequence(QtCore.Qt.Key.Key_Enter), self.btn_calc_equals))
+        for sequence, button in keys:
+            if sequence.isEmpty():
+                continue
+            button.setShortcut(QKeySequence())
+            shortcut = QShortcut(sequence, self)
+            shortcut.activated.connect(button.click)
+            self.key_shortcuts.append(shortcut)
+
+    def _hide_missing_modules(self):
+        for key, (tab_name, entries) in MODULE_WIDGETS.items():
+            if key in self.modules:
+                continue
+            self.tabw_modules.removeTab(self.tabw_modules.indexOf(getattr(self, tab_name)))
+            for name in entries:
+                entry = getattr(self, name)
+                actions = [entry]
+                if isinstance(entry, QtWidgets.QMenu):
+                    actions = [entry.menuAction(), *entry.actions()]
+                for action in actions:
+                    action.setVisible(False)
+                    action.setEnabled(False)
 
     @override
     def eventFilter(self, obj, event):
         if self.inherit_active and self._handle_inherit_event(obj, event):
             return True
+        if event.type() == QtCore.QEvent.Type.Resize and obj in (
+            self.centralWidget(),
+            self.te_calc_display,
+        ):
+            self.fit_timer.start()
         if (
-            obj is self.te_eingabe
+            obj is self.te_calc_display
             and event.type() == QtCore.QEvent.Type.KeyPress
             and self.just_calculated
         ):
@@ -634,44 +751,44 @@ class Mainwindow(QtWidgets.QMainWindow):
         return super().eventFilter(obj, event)
 
     @pyqtSlot()
-    def on_np_0_clicked(self): self._insert("0")
+    def on_btn_calc_0_clicked(self): self._insert("0")
     @pyqtSlot()
-    def on_np_1_clicked(self): self._insert("1")
+    def on_btn_calc_1_clicked(self): self._insert("1")
     @pyqtSlot()
-    def on_np_2_clicked(self): self._insert("2")
+    def on_btn_calc_2_clicked(self): self._insert("2")
     @pyqtSlot()
-    def on_np_3_clicked(self): self._insert("3")
+    def on_btn_calc_3_clicked(self): self._insert("3")
     @pyqtSlot()
-    def on_np_4_clicked(self): self._insert("4")
+    def on_btn_calc_4_clicked(self): self._insert("4")
     @pyqtSlot()
-    def on_np_5_clicked(self): self._insert("5")
+    def on_btn_calc_5_clicked(self): self._insert("5")
     @pyqtSlot()
-    def on_np_6_clicked(self): self._insert("6")
+    def on_btn_calc_6_clicked(self): self._insert("6")
     @pyqtSlot()
-    def on_np_7_clicked(self): self._insert("7")
+    def on_btn_calc_7_clicked(self): self._insert("7")
     @pyqtSlot()
-    def on_np_8_clicked(self): self._insert("8")
+    def on_btn_calc_8_clicked(self): self._insert("8")
     @pyqtSlot()
-    def on_np_9_clicked(self): self._insert("9")
+    def on_btn_calc_9_clicked(self): self._insert("9")
 
     @pyqtSlot()
-    def on_np_comma_clicked(self): self._insert(",")
+    def on_btn_calc_comma_clicked(self): self._insert(",")
     @pyqtSlot()
-    def on_np_plus_clicked(self): self._insert("+", True)
+    def on_btn_calc_add_clicked(self): self._insert("+", True)
     @pyqtSlot()
-    def on_np_minus_clicked(self): self._insert("−", True)
+    def on_btn_calc_subtract_clicked(self): self._insert("−", True)
     @pyqtSlot()
-    def on_np_multi_clicked(self): self._insert("×", True)
+    def on_btn_calc_multiply_clicked(self): self._insert("×", True)
     @pyqtSlot()
-    def on_np_divide_clicked(self): self._insert("÷", True)
+    def on_btn_calc_divide_clicked(self): self._insert("÷", True)
     @pyqtSlot()
-    def on_np_bracket_open_clicked(self): self._insert("(")
+    def on_btn_calc_paren_open_clicked(self): self._insert("(")
     @pyqtSlot()
-    def on_np_bracket_close_clicked(self): self._insert(")")
+    def on_btn_calc_paren_close_clicked(self): self._insert(")")
     @pyqtSlot()
-    def on_np_ans_clicked(self): self._insert("Ans")
+    def on_btn_calc_ans_clicked(self): self._insert("Ans")
     @pyqtSlot()
-    def on_np_minus_bracket_clicked(self):
+    def on_btn_calc_negate_clicked(self):
         self.showing_fraction = False
         if self.just_calculated:
             self.just_calculated = False
@@ -680,7 +797,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._set_input(self._toggled_sign(self.input_text))
 
     @pyqtSlot()
-    def on_np_dec_frac_clicked(self):
+    def on_btn_calc_frac_toggle_clicked(self):
         if self.just_calculated or self.showing_fraction:
             self._toggle_result_fraction()
             return
@@ -723,22 +840,126 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     def _set_input(self, text):
         self.input_text = text
-        self.te_eingabe.clear()
-        cursor = self.te_eingabe.textCursor()
-        parts = FRACTION_IN_INPUT.split(text)
-        for index in range(0, len(parts), 3):
-            cursor.insertText(parts[index], QTextCharFormat())
-            if index + 2 < len(parts):
-                cursor.insertImage(self._fraction_image(parts[index + 1], parts[index + 2]))
-        self.te_eingabe.setTextCursor(cursor)
+        self._render_display()
 
-    def _fraction_image(self, numerator, denominator):
-        font = self.te_eingabe.font()
+    def _display_lines(self):
+        lines = self.input_text.split("\n")
+        if len(lines) > 1:
+            lines[-1] = lines[-1].removeprefix(RESULT_PREFIX)
+        return lines
+
+    def _render_display(self):
+        """Rechnung klein und gedämpft oben, Ergebnis bzw. Eingabe groß darunter."""
+        display = self.te_calc_display
+        lines = self._display_lines()
+        big, small = self._display_sizes(lines)
+        palette = display.palette()
+        color = palette.color(QPalette.ColorRole.Text)
+        muted = blend(color, palette.color(QPalette.ColorRole.Base), MUTED_SHARE)
+        smallest = theme.scaled(EXPRESSION_MIN_FONT, self.scale)
+        while True:
+            self._fill_display(lines, big, small, color, muted)
+            fits = display.document().size().height() <= display.viewport().height()
+            if fits or big <= smallest:
+                break
+            big = max(smallest, big - max(1, big // 10))
+        self._align_display_bottom()
+
+    def _fill_display(self, lines, big, small, color, muted):
+        display = self.te_calc_display
+        frame = display.document().rootFrame()
+        frame_format = frame.frameFormat()
+        frame_format.setTopMargin(0)
+        frame.setFrameFormat(frame_format)
+        display.clear()
+        cursor = display.textCursor()
+        for index, line in enumerate(lines):
+            if index:
+                cursor.insertBlock()
+            if index == len(lines) - 1:
+                self._insert_line(cursor, line, big, color)
+            else:
+                self._insert_line(cursor, line, small, muted)
+        display.setTextCursor(cursor)
+
+    def _display_sizes(self, lines):
+        display = self.te_calc_display
+        margin = display.document().documentMargin()
+        width = display.viewport().width() - 2 * margin - DISPLAY_SLACK
+        height = display.viewport().height() - 2 * margin
+        key = self.key_size or theme.scaled(theme.KEY_DESIGN_SIZE, self.scale)
+        smallest = theme.scaled(EXPRESSION_MIN_FONT, self.scale)
+        big = round(key * DISPLAY_KEY_SHARE)
+        big = max(theme.scaled(DISPLAY_MIN_FONT, self.scale), big)
+        big = min(theme.scaled(DISPLAY_MAX_FONT, self.scale), big)
+        small = max(smallest, round(big * EXPRESSION_SHARE))
+        upper = sum(self._line_height(line, small) for line in lines[:-1])
+        main_height = self._line_height(lines[-1], big)
+        if upper + main_height > height:
+            big = int(big * max(height - upper, 0) / main_height)
+        main_width = self._line_width(lines[-1], big)
+        if main_width > width:
+            big = int(big * width / main_width)
+        return max(smallest, big), small
+
+    @staticmethod
+    def _display_font(text, size):
+        family = SEGMENT_FAMILY
+        if text[0] not in SEGMENT_CHARS:
+            family = QtWidgets.QApplication.font().family()
+        font = QFont(family)
+        font.setPixelSize(max(1, size))
+        return font
+
+    def _fraction_font(self, size):
+        return self._display_font("0", round(size * FRACTION_PART_SHARE))
+
+    def _line_height(self, line, size):
+        height = QFontMetrics(self._display_font("0", size)).height()
+        if FRACTION_IN_INPUT.search(line):
+            part = QFontMetrics(self._fraction_font(size)).height()
+            height = max(height, 2 * part + 4)
+        return height
+
+    def _line_width(self, line, size):
+        width = 0.0
+        parts = FRACTION_IN_INPUT.split(line)
+        for index in range(0, len(parts), 3):
+            for run in SEGMENT_TEXT.findall(parts[index]):
+                width += QFontMetricsF(self._display_font(run, size)).horizontalAdvance(run)
+            if index + 2 < len(parts):
+                metrics = QFontMetrics(self._fraction_font(size))
+                width += stacked_fraction_width(metrics, parts[index + 1], parts[index + 2]) + 1
+        return width
+
+    def _insert_line(self, cursor, line, size, color):
+        parts = FRACTION_IN_INPUT.split(line)
+        for index in range(0, len(parts), 3):
+            for run in SEGMENT_TEXT.findall(parts[index]):
+                text_format = QTextCharFormat()
+                text_format.setFont(self._display_font(run, size))
+                text_format.setForeground(color)
+                cursor.insertText(run, text_format)
+            if index + 2 < len(parts):
+                font = self._fraction_font(size)
+                cursor.insertImage(
+                    self._fraction_image(parts[index + 1], parts[index + 2], font, color)
+                )
+
+    def _align_display_bottom(self):
+        display = self.te_calc_display
+        document = display.document()
+        frame = document.rootFrame()
+        frame_format = frame.frameFormat()
+        free = display.viewport().height() - document.size().height()
+        frame_format.setTopMargin(max(0.0, free))
+        frame.setFrameFormat(frame_format)
+
+    def _fraction_image(self, numerator, denominator, font, color):
         metrics = QFontMetrics(font)
-        color = self.te_eingabe.palette().color(QPalette.ColorRole.Text)
         width = stacked_fraction_width(metrics, numerator, denominator) + 1
         height = 2 * metrics.height() + 4
-        ratio = self.te_eingabe.devicePixelRatioF()
+        ratio = self.te_calc_display.devicePixelRatioF()
         pixel_width = int(width * ratio) + 1
         pixel_height = int(height * ratio) + 1
         image = QImage(pixel_width, pixel_height, QImage.Format.Format_ARGB32_Premultiplied)
@@ -750,8 +971,8 @@ class Mainwindow(QtWidgets.QMainWindow):
         draw_stacked_fraction(painter, metrics, 0, height // 2, numerator, denominator)
         painter.end()
 
-        name = f"fraction_{numerator}_{denominator}_{color.name()[1:]}"
-        self.te_eingabe.document().addResource(
+        name = f"fraction_{numerator}_{denominator}_{color.name()[1:]}_{font.pixelSize()}"
+        self.te_calc_display.document().addResource(
             QTextDocument.ResourceType.ImageResource.value, QtCore.QUrl(name), image
         )
         image_format = QTextImageFormat()
@@ -761,38 +982,38 @@ class Mainwindow(QtWidgets.QMainWindow):
         image_format.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignMiddle)
         return image_format
     @pyqtSlot()
-    def on_btn_potence_clicked(self): self._insert("^")
+    def on_btn_math_power_clicked(self): self._insert("^")
     @pyqtSlot()
-    def on_btn_sqroot_clicked(self): self._insert("√")
+    def on_btn_math_sqrt_clicked(self): self._insert("√")
     @pyqtSlot()
-    def on_btn_faculty_clicked(self): self._insert("!")
+    def on_btn_math_factorial_clicked(self): self._insert("!")
     @pyqtSlot()
-    def on_btn_prc_dazu_clicked(self): self._insert(f" {PERCENT_ADD} ", True)
+    def on_btn_pct_add_clicked(self): self._insert(f" {PERCENT_ADD} ", True)
     @pyqtSlot()
-    def on_btn_prc_weg_clicked(self): self._insert(f" {PERCENT_SUBTRACT} ", True)
+    def on_btn_pct_subtract_clicked(self): self._insert(f" {PERCENT_SUBTRACT} ", True)
     @pyqtSlot()
-    def on_btn_prc_davon_clicked(self): self._insert(f" {PERCENT_OF} ", True)
+    def on_btn_pct_of_clicked(self): self._insert(f" {PERCENT_OF} ", True)
     @pyqtSlot()
-    def on_btn_prc_satz_clicked(self): self._insert(f" {PERCENT_RATE} ", True)
+    def on_btn_pct_rate_clicked(self): self._insert(f" {PERCENT_RATE} ", True)
     @pyqtSlot()
-    def on_btn_br_net_clicked(self): self._insert(f" {GROSS_FROM_NET} ", True)
+    def on_btn_vat_net_to_gross_clicked(self): self._insert(f" {GROSS_FROM_NET} ", True)
     @pyqtSlot()
-    def on_btn_net_br_clicked(self): self._insert(f" {NET_FROM_GROSS} ", True)
+    def on_btn_vat_gross_to_net_clicked(self): self._insert(f" {NET_FROM_GROSS} ", True)
 
     @pyqtSlot()
-    def on_np_clear_clicked(self):
+    def on_btn_calc_clear_clicked(self):
         self.just_calculated = False
         self.showing_fraction = False
         self._set_input("")
 
     @pyqtSlot()
-    def on_np_back_clicked(self):
+    def on_btn_calc_backspace_clicked(self):
         self.just_calculated = False
         self.showing_fraction = False
         self._set_input(self.input_text[:-1])
 
     @pyqtSlot()
-    def on_np_inherit_clicked(self):
+    def on_btn_calc_transfer_clicked(self):
         if self.inherit_active:
             self._end_inherit("Übernehmen abgebrochen.")
             return
@@ -804,10 +1025,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             return
 
         self.inherit_active = True
-        self.np_inherit.setStyleSheet(
-            f"QPushButton {{ background: {blend(TARGET_COLOR, self._base_color(), 0.25).name()}; "
-            f"border: 2px solid {TARGET_COLOR.name()}; border-radius: 4px; }}"
-        )
+        theme.restyle(self.btn_calc_transfer, "active", True)
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.CrossCursor)
         QtWidgets.QApplication.instance().installEventFilter(self)
         self.status_bar.showMessage(
@@ -815,13 +1033,9 @@ class Mainwindow(QtWidgets.QMainWindow):
             "Klicke auf das Feld, das es erhalten soll. Esc bricht ab."
         )
 
-    @staticmethod
-    def _base_color():
-        return QtWidgets.QApplication.palette().color(QPalette.ColorRole.Base)
-
     def _end_inherit(self, message):
         self.inherit_active = False
-        self.np_inherit.setStyleSheet("")
+        theme.restyle(self.btn_calc_transfer, "active", False)
         QtWidgets.QApplication.restoreOverrideCursor()
         QtWidgets.QApplication.instance().removeEventFilter(self)
         self.status_bar.showMessage(message, STATUS_MESSAGE_TIME)
@@ -846,16 +1060,20 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     def _inherit_target(self, widget):
         parent = widget.parent()
-        if isinstance(parent, QtWidgets.QAbstractSpinBox) or parent is self.te_grades:
+        if isinstance(parent, QtWidgets.QAbstractSpinBox) or parent is self.te_grades_points:
             widget = parent
-        if isinstance(widget, QtWidgets.QAbstractSpinBox) or widget is self.te_grades:
+        if isinstance(widget, QtWidgets.QAbstractSpinBox) or widget is self.te_grades_points:
             return widget
         return None
 
     def _inherit_problem(self, field, value):
-        if field is self.te_grades:
-            if value != int(value) or not MIN_POINTS <= value <= MAX_POINTS:
-                return f"Notenpunkte müssen ganze Zahlen von {MIN_POINTS} bis {MAX_POINTS} sein."
+        if field is self.te_grades_points:
+            grades = self.modules[MOD_GRADES]
+            if value != int(value) or not grades.MIN_POINTS <= value <= grades.MAX_POINTS:
+                return (
+                    f"Notenpunkte müssen ganze Zahlen von {grades.MIN_POINTS} "
+                    f"bis {grades.MAX_POINTS} sein."
+                )
             return None
         if field.isReadOnly() or not field.isEnabled():
             return "Dieses Feld kann keinen Wert übernehmen. Bitte ein anderes anklicken."
@@ -875,7 +1093,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             self.status_bar.showMessage(problem)
             return
 
-        if field is self.te_grades:
+        if field is self.te_grades_points:
             existing = field.toPlainText().strip()
             field.setPlainText(f"{existing}, {int(value)}" if existing else str(int(value)))
         elif isinstance(field, QtWidgets.QSpinBox):
@@ -921,7 +1139,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         return text
 
     @pyqtSlot()
-    def on_np_exec_clicked(self):
+    def on_btn_calc_equals_clicked(self):
         if self.just_calculated:
             return
 
@@ -1000,9 +1218,9 @@ class Mainwindow(QtWidgets.QMainWindow):
 
 
     @pyqtSlot()
-    def on_btn_grades_clicked(self):
-        calculator = GradeCalculator()
-        expression = self.te_grades.toPlainText()
+    def on_btn_grades_calculate_clicked(self):
+        calculator = self.modules[MOD_GRADES].GradeCalculator()
+        expression = self.te_grades_points.toPlainText()
         try:
             calculator.read_grades_from_string(expression)
         except CalculatorError as e:
@@ -1014,39 +1232,39 @@ class Mainwindow(QtWidgets.QMainWindow):
         grade = calculator.get_recommended_grade()
         recommendation = f"{points} Punkte (Note {grade})"
         self.sb_grades_count.setValue(calculator.get_count())
-        self.dsb_grades_avg.setValue(result)
+        self.dsb_grades_average.setValue(result)
         self.le_grades_recommendation.setText(recommendation)
         self._save_calculation(
             expression, f"{format_cents(result)}, Empfehlung {recommendation}", BRANCH_GRADES
         )
 
     @pyqtSlot()
-    def on_btn_credits_clicked(self):
-        is_final = self.cb_zielrate_2.isChecked()
+    def on_btn_credit_calculate_clicked(self):
+        is_final = self.chk_credit_target_rate.isChecked()
         values = {row[0]: row[0].value() or None for row in self._active_credit_rows()}
         if None not in values.values() and self.credit_computed_field in values:
             values[self.credit_computed_field] = None
 
-        rechner = CreditCalculator()
+        rechner = self.modules[MOD_CREDIT].CreditCalculator()
         try:
             result = rechner.calculate(
-                values[self.dsb_kreditbetrag_2],
-                values[self.dsb_zinssatz_2],
-                values[self.sb_laufzeit_2],
-                values[self.dsb_ratenhoehe_2],
+                values[self.dsb_credit_amount],
+                values[self.dsb_credit_interest_rate],
+                values[self.sb_credit_term],
+                values[self.dsb_credit_installment],
                 is_final,
-                values.get(self.dsb_zielrate_2),
+                values.get(self.dsb_credit_target_rate),
             )
         except CalculatorError as e:
             QtWidgets.QMessageBox.warning(self, "Fehler", str(e))
             return
 
         field = {
-            "Kreditbetrag": self.dsb_kreditbetrag_2,
-            "Zinssatz": self.dsb_zinssatz_2,
-            "Laufzeit": self.sb_laufzeit_2,
-            "Ratenkredit": self.dsb_ratenhoehe_2,
-            "Zielrate": self.dsb_zielrate_2,
+            "Kreditbetrag": self.dsb_credit_amount,
+            "Zinssatz": self.dsb_credit_interest_rate,
+            "Laufzeit": self.sb_credit_term,
+            "Ratenkredit": self.dsb_credit_installment,
+            "Zielrate": self.dsb_credit_target_rate,
         }[result.expression]
         if not 0 <= result.value <= field.maximum():
             QtWidgets.QMessageBox.warning(
@@ -1054,138 +1272,45 @@ class Mainwindow(QtWidgets.QMainWindow):
             )
             return
 
-        field.setValue(int(result.value) if field is self.sb_laufzeit_2 else result.value)
+        field.setValue(int(result.value) if field is self.sb_credit_term else result.value)
         self.credit_computed_field = field
         self.credit_computed_value = field.value()
         self._finish_credit(rechner, result.expression, is_final)
         self._update_credit_state()
 
     def _setup_stock_chart(self):
-        self.stock_chart = StockChart(self.widget_stock_chart)
-        layout = QtWidgets.QVBoxLayout(self.widget_stock_chart)
+        self.stock_chart = StockChart(self.wdg_stock_chart)
+        layout = QtWidgets.QVBoxLayout(self.wdg_stock_chart)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.stock_chart)
-
-    def _setup_numpad(self):
-        self.numpad_labels = []
-        for name, symbol, caption in NUMPAD_KEYS:
-            button = getattr(self, name)
-            button.setText("")
-            button.setAccessibleName(caption)
-            symbol_label = QtWidgets.QLabel(symbol, button)
-            caption_label = QtWidgets.QLabel(caption, button)
-            column = QtWidgets.QVBoxLayout(button)
-            column.setSpacing(0)
-            column.addStretch(1)
-            for label in (symbol_label, caption_label):
-                label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-                label.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-                label.setStyleSheet("background: transparent;")
-                column.addWidget(label)
-            column.addStretch(1)
-            self.numpad_labels.append((symbol_label, caption_label))
-
-    def _scale_numpad(self, percent):
-        size = self.base_size * percent / 100
-        key_font = QFont(QtWidgets.QApplication.font())
-        key_font.setPointSizeF(size * NUMPAD_KEY_SCALE)
-        caption_font = QFont(QtWidgets.QApplication.font())
-        caption_font.setPointSizeF(size * NUMPAD_CAPTION_SCALE)
-        for button in self.findChildren(QtWidgets.QPushButton):
-            if button.objectName().startswith("np_"):
-                button.setFont(key_font)
-        for symbol_label, caption_label in self.numpad_labels:
-            symbol_label.setFont(key_font)
-            caption_label.setFont(caption_font)
-
-    def _setup_tab_tiles(self):
-        self.tab_tiles = []
-        self.tile_titles = {}
-        for name, symbol, title, example in TAB_TILES:
-            button = getattr(self, name)
-            button.setText("")
-            button.setAccessibleName(title)
-            badge = QtWidgets.QLabel(symbol, button)
-            badge.setFixedSize(BADGE_SIZE, BADGE_SIZE)
-            badge.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-            title_label = QtWidgets.QLabel(title, button)
-            example_label = QtWidgets.QLabel(example, button)
-            for label in (badge, title_label, example_label):
-                label.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-
-            texts = QtWidgets.QVBoxLayout()
-            texts.setSpacing(0)
-            texts.addWidget(title_label)
-            texts.addWidget(example_label)
-            layout = QtWidgets.QHBoxLayout(button)
-            layout.setContentsMargins(10, 6, 10, 6)
-            layout.setSpacing(10)
-            layout.addWidget(badge)
-            layout.addLayout(texts, 1)
-            self.tab_tiles.append((button, badge, title_label, example_label))
-            self.tile_titles[button] = title_label
-
-    def _style_tiles(self):
-        palette = QtWidgets.QApplication.palette()
-        base = palette.color(QPalette.ColorRole.Base)
-        text = palette.color(QPalette.ColorRole.Text)
-        border = blend(text, base, 0.18).name()
-        hover = blend(TARGET_COLOR, base, 0.1).name()
-        pressed = blend(TARGET_COLOR, base, 0.22).name()
-        muted = blend(text, base, MUTED_SHARE).name()
-        faint = blend(text, base, 0.08).name()
-        button_style = (
-            f"QPushButton {{ background: {base.name()}; border: 1px solid {border}; "
-            "border-radius: 8px; }"
-            f"QPushButton:hover {{ background: {hover}; border-color: {TARGET_COLOR.name()}; }}"
-            f"QPushButton:pressed {{ background: {pressed}; }}"
-            f"QPushButton:disabled {{ background: {faint}; border-color: {faint}; }}"
-            f"QPushButton:checked {{ background: {pressed}; "
-            f"border: 2px solid {TARGET_COLOR.name()}; }}"
-        )
-        badge_style = (
-            f"QLabel {{ background: {blend(TARGET_COLOR, base, 0.18).name()}; "
-            f"color: {blend(TARGET_COLOR, text, 0.7).name()}; "
-            f"border-radius: {BADGE_SIZE // 2}px; font-weight: 700; }}"
-            f"QLabel:disabled {{ background: {base.name()}; color: {muted}; }}"
-        )
-        title_style = (
-            "QLabel { background: transparent; font-weight: 600; }"
-            f"QLabel:disabled {{ color: {muted}; }}"
-        )
-        example_style = f"QLabel {{ background: transparent; color: {muted}; }}"
-        for button, badge, title_label, example_label in self.tab_tiles:
-            button.setStyleSheet(button_style)
-            badge.setStyleSheet(badge_style)
-            title_label.setStyleSheet(title_style)
-            example_label.setStyleSheet(example_style)
-        for label in (self.label_percent_group, self.label_vat_group):
-            label.setStyleSheet("font-weight: 600;")
 
     def _setup_credit_tab(self):
         self.credit_computed_value = 0
         self.credit_rows = (
-            (self.dsb_kreditbetrag_2, self.label_state_kreditbetrag, "Kreditbetrag"),
-            (self.dsb_zinssatz_2, self.label_state_zinssatz, "Zinssatz"),
-            (self.dsb_zielrate_2, self.label_state_zielrate, "Zielrate"),
-            (self.sb_laufzeit_2, self.label_state_laufzeit, "Laufzeit"),
-            (self.dsb_ratenhoehe_2, self.label_state_ratenhoehe, "Ratenhöhe"),
+            (self.dsb_credit_amount, self.lbl_credit_amount_state, "Kreditbetrag"),
+            (self.dsb_credit_interest_rate, self.lbl_credit_interest_rate_state, "Zinssatz"),
+            (self.dsb_credit_target_rate, self.lbl_credit_target_rate_state, "Zielrate"),
+            (self.sb_credit_term, self.lbl_credit_term_state, "Laufzeit"),
+            (self.dsb_credit_installment, self.lbl_credit_installment_state, "Ratenhöhe"),
         )
         for field, _label, _name in self.credit_rows:
             field.valueChanged.connect(lambda _value: self._update_credit_state())
-        self.cb_zielrate_2.toggled.connect(self._final_rate_toggled)
-        self.dsb_zinsen_2.setReadOnly(True)
-        self.dsb_zinsen_2.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.label_state_zinsen.setText("Ergebnis")
+        self.chk_credit_target_rate.toggled.connect(self._final_rate_toggled)
+        self.dsb_credit_interest.setReadOnly(True)
+        self.lbl_credit_interest_state.setText("Ergebnis")
 
     def _final_rate_toggled(self, checked):
         if not checked:
-            self.dsb_zielrate_2.setValue(0)
+            self.dsb_credit_target_rate.setValue(0)
         self._update_credit_state()
 
     def _active_credit_rows(self):
-        is_final = self.cb_zielrate_2.isChecked()
-        return [row for row in self.credit_rows if is_final or row[0] is not self.dsb_zielrate_2]
+        is_final = self.chk_credit_target_rate.isChecked()
+        return [
+            row
+            for row in self.credit_rows
+            if is_final or row[0] is not self.dsb_credit_target_rate
+        ]
 
     def _update_credit_state(self):
         computed = self.credit_computed_field
@@ -1193,7 +1318,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             computed = None
             self.credit_computed_field = None
 
-        self.dsb_zielrate_2.setEnabled(self.cb_zielrate_2.isChecked())
+        self.dsb_credit_target_rate.setEnabled(self.chk_credit_target_rate.isChecked())
         active = self._active_credit_rows()
         empty = [row for row in active if row[0].value() == 0]
         if empty:
@@ -1206,41 +1331,30 @@ class Mainwindow(QtWidgets.QMainWindow):
             is_result = row is target and not empty
             self._lock_credit_field(field, is_result)
             if is_result:
-                self._show_credit_state(field, label, "berechnet", TARGET_COLOR)
+                self._show_credit_state(field, label, "berechnet", "", "ok")
             elif row in empty and len(empty) > 1:
-                self._show_credit_state(field, label, "", REQUIRED_COLOR)
+                self._show_credit_state(field, label, "", "error", "")
             else:
-                self._show_credit_state(field, label, "" if row in active else "optional", None)
+                text = "" if row in active else "optional"
+                self._show_credit_state(field, label, text, "", "")
 
-        self.label_credit_hint.setText(self._credit_hint(len(active), target, bool(empty)))
-        self.btn_credits.setEnabled(target is not None)
-        title = "Kreditberechnung"
+        self.lbl_credit_hint.setText(self._credit_hint(len(active), target, bool(empty)))
+        self.btn_credit_calculate.setEnabled(target is not None)
+        title = CREDIT_BUTTON_TEXT
         if target is not None:
             title = f"{target[2]} {'' if empty else 'neu '}berechnen"
-        self.tile_titles[self.btn_credits].setText(title)
-        self.btn_credits.setAccessibleName(title)
+        self.btn_credit_calculate.setText(title)
 
     @staticmethod
     def _lock_credit_field(field, locked):
         field.setReadOnly(locked)
-        symbols = QtWidgets.QAbstractSpinBox.ButtonSymbols
-        field.setButtonSymbols(symbols.NoButtons if locked else symbols.UpDownArrows)
+        theme.repolish(field)
 
     @staticmethod
-    def _show_credit_state(field, label, state, color):
-        label.setText(state)
-        if color is None:
-            field.setPalette(QPalette())
-            label.setStyleSheet("")
-            return
-
-        application_palette = QtWidgets.QApplication.palette()
-        base = application_palette.color(QPalette.ColorRole.Base)
-        text = application_palette.color(QPalette.ColorRole.Text)
-        field_palette = QPalette()
-        field_palette.setColor(QPalette.ColorRole.Base, blend(color, base, 0.25))
-        field.setPalette(field_palette)
-        label.setStyleSheet(f"color: {blend(color, text, 0.7).name()}; font-weight: 600;")
+    def _show_credit_state(field, label, text, field_state, label_state):
+        label.setText(text)
+        theme.restyle(field, "state", field_state)
+        theme.restyle(label, "state", label_state)
 
     @staticmethod
     def _credit_hint(field_count, target, has_empty):
@@ -1257,11 +1371,11 @@ class Mainwindow(QtWidgets.QMainWindow):
         )
 
     def _finish_credit(self, rechner, computed, is_final):
-        credit = self.dsb_kreditbetrag_2.value()
-        percent = self.dsb_zinssatz_2.value()
-        months = self.sb_laufzeit_2.value()
-        payment = self.dsb_ratenhoehe_2.value()
-        final = self.dsb_zielrate_2.value() if is_final else 0
+        credit = self.dsb_credit_amount.value()
+        percent = self.dsb_credit_interest_rate.value()
+        months = self.sb_credit_term.value()
+        payment = self.dsb_credit_installment.value()
+        final = self.dsb_credit_target_rate.value() if is_final else 0
 
         inputs = {
             "Kreditbetrag": f"{format_number(credit)} €",
@@ -1289,7 +1403,7 @@ class Mainwindow(QtWidgets.QMainWindow):
                 "Zielrate": f"Zielrate {format_euro(final)}",
             }[computed]
 
-        self.dsb_zinsen_2.setValue(interest)
+        self.dsb_credit_interest.setValue(interest)
         self._save_calculation(
             task, f"{text}, Zinsen gesamt {format_euro(interest)}", BRANCH_CREDIT
         )
@@ -1310,29 +1424,31 @@ class Mainwindow(QtWidgets.QMainWindow):
             return
 
         self.credit_computed_field = None
-        self.cb_zielrate_2.setChecked("Zielrate" in values or result.startswith("Zielrate"))
-        self.dsb_kreditbetrag_2.setValue(values.get("Kredit", 0))
-        self.dsb_zinssatz_2.setValue(values.get("Zinsen", 0))
-        self.sb_laufzeit_2.setValue(int(values.get("Laufzeit", 0)))
-        self.dsb_ratenhoehe_2.setValue(values.get("Rate", 0))
-        self.dsb_zielrate_2.setValue(values.get("Zielrate", 0))
-        self.dsb_zinsen_2.setValue(0)
-        self.tabWidget.setCurrentWidget(self.tab_5)
+        has_final = "Zielrate" in values or result.startswith("Zielrate")
+        self.chk_credit_target_rate.setChecked(has_final)
+        self.dsb_credit_amount.setValue(values.get("Kredit", 0))
+        self.dsb_credit_interest_rate.setValue(values.get("Zinsen", 0))
+        self.sb_credit_term.setValue(int(values.get("Laufzeit", 0)))
+        self.dsb_credit_installment.setValue(values.get("Rate", 0))
+        self.dsb_credit_target_rate.setValue(values.get("Zielrate", 0))
+        self.dsb_credit_interest.setValue(0)
+        self.tabw_modules.setCurrentWidget(self.tab_credit)
 
     @pyqtSlot()
-    def on_btn_currency_conversion_clicked(self):
-        source = self.cb_src_currency.currentText()
-        target = self.cb_target_currency.currentText()
-        amount = self.dsb_src_amount.value()
+    def on_btn_fx_convert_clicked(self):
+        source = self.cmb_fx_source_currency.currentText()
+        target = self.cmb_fx_target_currency.currentText()
+        amount = self.dsb_fx_source_amount.value()
+        rechner = self.modules[MOD_FINANCE].FinanceCalculator()
 
         def load():
-            return source, target, amount, FinanceCalculator().calculate(source, amount, target)
+            return source, target, amount, rechner.calculate(source, amount, target)
 
-        self._run_in_background(load, self._show_conversion, self.btn_currency_conversion)
+        self._run_in_background(load, self._show_conversion, self.btn_fx_convert)
 
     def _show_conversion(self, data):
         source, target, amount, result = data
-        self.dsb_target_amount.setValue(result.value)
+        self.dsb_fx_target_amount.setValue(result.value)
         self._save_calculation(
             f"Währungsumrechnung: {format_number(amount)} {source}",
             f"{format_cents(result.value)} {target}",
@@ -1368,20 +1484,20 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.status_bar.showMessage(f"Unerwarteter Fehler: {kind.__name__}: {error}")
 
     @pyqtSlot()
-    def on_btn_conversion_change_clicked(self):
-        source = self.cb_src_currency.currentIndex()
-        self.cb_src_currency.setCurrentIndex(self.cb_target_currency.currentIndex())
-        self.cb_target_currency.setCurrentIndex(source)
+    def on_btn_fx_swap_clicked(self):
+        source = self.cmb_fx_source_currency.currentIndex()
+        self.cmb_fx_source_currency.setCurrentIndex(self.cmb_fx_target_currency.currentIndex())
+        self.cmb_fx_target_currency.setCurrentIndex(source)
 
     @pyqtSlot()
-    def on_btn_stocks_clicked(self):
-        symbol = self.cb_stocks.currentText()
+    def on_btn_stock_load_clicked(self):
+        symbol = self.cmb_stock_symbol.currentText()
+        rechner = self.modules[MOD_FINANCE].FinanceCalculator()
 
         def load():
-            rechner = FinanceCalculator()
             return symbol, rechner.get_stock_quote(symbol), rechner.get_stock_history(symbol)
 
-        self._run_in_background(load, self._show_stock, self.btn_stocks)
+        self._run_in_background(load, self._show_stock, self.btn_stock_load)
 
     def _show_stock(self, data):
         symbol, result, history = data
@@ -1389,14 +1505,14 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._save_calculation(result.expression, self._result_text(result), BRANCH_FINANCE)
 
     @pyqtSlot()
-    def on_btn_credit_2_clicked(self):
-        is_video = self.btn_it_video.isChecked()
-        depth = self.spinBox_2.value()
-        width = self.spinBox_3.value()
-        height = self.spinBox_4.value()
-        fps = self.spinBox_5.value() if is_video else 1
-        seconds = self.spinBox_6.value() if is_video else 1
-        rechner = ITCalculator()
+    def on_btn_it_calculate_clicked(self):
+        is_video = self.btn_it_mode_video.isChecked()
+        depth = self.sb_it_color_depth.value()
+        width = self.sb_it_width.value()
+        height = self.sb_it_height.value()
+        fps = self.sb_it_fps.value() if is_video else 1
+        seconds = self.sb_it_duration.value() if is_video else 1
+        rechner = self.modules[MOD_IT].ITCalculator()
         try:
             size = rechner.calculate_memory(depth, width, height, fps, seconds)
         except CalculatorError as e:
@@ -1405,16 +1521,16 @@ class Mainwindow(QtWidgets.QMainWindow):
 
         binary, binary_unit = rechner.binary_size(size)
         decimal, decimal_unit = rechner.decimal_size(size)
-        if max(binary, decimal) > self.doubleSpinBox_4.maximum():
+        if max(binary, decimal) > self.dsb_it_size_mib.maximum():
             QtWidgets.QMessageBox.warning(
                 self, "Fehler", "Das Ergebnis ist zu groß für die Anzeige."
             )
             return
 
-        self.doubleSpinBox_4.setSuffix(f" {binary_unit}")
-        self.doubleSpinBox_4.setValue(binary)
-        self.doubleSpinBox_5.setSuffix(f" {decimal_unit}")
-        self.doubleSpinBox_5.setValue(decimal)
+        self.dsb_it_size_mib.setSuffix(f" {binary_unit}")
+        self.dsb_it_size_mib.setValue(binary)
+        self.dsb_it_size_mb.setSuffix(f" {decimal_unit}")
+        self.dsb_it_size_mb.setValue(decimal)
 
         task = f"{depth} Bit, {width} × {height} Pixel"
         task = f"Video: {task}, {fps} FPS, {seconds} s" if is_video else f"Bild: {task}"
@@ -1426,54 +1542,58 @@ class Mainwindow(QtWidgets.QMainWindow):
         )
 
     def _setup_finance_tab(self):
-        self.dsb_target_amount.setReadOnly(True)
-        self.dsb_target_amount.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.dsb_src_amount.valueChanged.connect(lambda _value: self.dsb_target_amount.setValue(0))
-        for box in (self.cb_src_currency, self.cb_target_currency):
-            box.currentIndexChanged.connect(lambda _index: self.dsb_target_amount.setValue(0))
+        self.dsb_fx_target_amount.setReadOnly(True)
+        self.dsb_fx_source_amount.valueChanged.connect(
+            lambda _value: self.dsb_fx_target_amount.setValue(0)
+        )
+        for box in (self.cmb_fx_source_currency, self.cmb_fx_target_currency):
+            box.currentIndexChanged.connect(lambda _index: self.dsb_fx_target_amount.setValue(0))
 
     def _setup_it_tab(self):
-        for button in (self.btn_it_image, self.btn_it_video):
+        for button in (self.btn_it_mode_image, self.btn_it_mode_video):
             button.setCheckable(True)
             button.setAutoExclusive(True)
-        self.btn_it_image.setChecked(True)
-        self.btn_it_video.toggled.connect(self._update_it_mode)
-        inputs = (self.spinBox_2, self.spinBox_3, self.spinBox_4, self.spinBox_5, self.spinBox_6)
+        self.btn_it_mode_image.setChecked(True)
+        self.btn_it_mode_video.toggled.connect(self._update_it_mode)
+        inputs = (
+            self.sb_it_color_depth,
+            self.sb_it_width,
+            self.sb_it_height,
+            self.sb_it_fps,
+            self.sb_it_duration,
+        )
         for field in inputs:
             field.valueChanged.connect(lambda _value: self._clear_it_result())
-        for field in (self.doubleSpinBox_4, self.doubleSpinBox_5):
+        for field in (self.dsb_it_size_mib, self.dsb_it_size_mb):
             field.setReadOnly(True)
-            field.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
         self._update_it_mode()
 
     def _update_it_mode(self, _checked=False):
-        is_video = self.btn_it_video.isChecked()
-        for widget in (self.label_8, self.spinBox_5, self.label_10, self.spinBox_6):
+        is_video = self.btn_it_mode_video.isChecked()
+        for widget in (self.lbl_it_fps, self.sb_it_fps, self.lbl_it_duration, self.sb_it_duration):
             widget.setVisible(is_video)
-        title = "Videogröße berechnen" if is_video else "Bildgröße berechnen"
-        self.tile_titles[self.btn_credit_2].setText(title)
-        self.btn_credit_2.setAccessibleName(title)
+        self.btn_it_calculate.setText("Videogröße berechnen" if is_video else "Bildgröße berechnen")
         self._clear_it_result()
 
     def _clear_it_result(self):
-        self.doubleSpinBox_4.setSuffix(" MiB")
-        self.doubleSpinBox_4.setValue(0)
-        self.doubleSpinBox_5.setSuffix(" MB")
-        self.doubleSpinBox_5.setValue(0)
+        self.dsb_it_size_mib.setSuffix(" MiB")
+        self.dsb_it_size_mib.setValue(0)
+        self.dsb_it_size_mb.setSuffix(" MB")
+        self.dsb_it_size_mb.setValue(0)
 
     def _show_tab(self, tab):
-        self.tabWidget.setCurrentWidget(tab)
+        self.tabw_modules.setCurrentWidget(tab)
 
     @pyqtSlot()
-    def on_action_prozent_triggered(self): self._show_tab(self.tab_3)
+    def on_act_new_pct_triggered(self): self._show_tab(self.tab_pct)
     @pyqtSlot()
-    def on_action_noten_triggered(self): self._show_tab(self.tab_6)
+    def on_act_new_grades_triggered(self): self._show_tab(self.tab_grades)
     @pyqtSlot()
-    def on_action_it_triggered(self): self._show_tab(self.tab_4)
+    def on_act_new_it_triggered(self): self._show_tab(self.tab_it)
     @pyqtSlot()
-    def on_action_finanz_triggered(self): self._show_tab(self.tab_2)
+    def on_act_new_finance_triggered(self): self._show_tab(self.tab_finance)
     @pyqtSlot()
-    def on_action_speichern_triggered(self): self.save()
+    def on_act_file_save_triggered(self): self.save()
 
     def _ask_primes(self):
         title = "Primzahlen"
@@ -1518,7 +1638,9 @@ class Mainwindow(QtWidgets.QMainWindow):
             return
 
         try:
-            result = CreditCalculator().calculate_single_repayment(credit, percent, months)
+            result = self.modules[MOD_CREDIT].CreditCalculator().calculate_single_repayment(
+                credit, percent, months
+            )
         except CalculatorError as e:
             QtWidgets.QMessageBox.warning(self, "Fehler", str(e))
             return
@@ -1536,21 +1658,21 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.connection.commit()
 
     def _build_file_menu(self):
-        self.actionPotenz.triggered.connect(lambda: self._insert("^"))
-        self.actionQuadratwurzel.triggered.connect(lambda: self._insert("√"))
-        self.actionFakult_t_n.triggered.connect(lambda: self._insert("!"))
-        self.actionUmwandlung_Dezimalbruch.triggered.connect(self.on_np_dec_frac_clicked)
-        self.actionPrimzahlen_zwischen_Grenzwerten.triggered.connect(self._ask_primes)
-        self.actionKredit_mit_einmaliger_R_ckzahlung.triggered.connect(
+        self.act_math_power.triggered.connect(lambda: self._insert("^"))
+        self.act_math_sqrt.triggered.connect(lambda: self._insert("√"))
+        self.act_math_factorial.triggered.connect(lambda: self._insert("!"))
+        self.act_math_frac_convert.triggered.connect(self.on_btn_calc_frac_toggle_clicked)
+        self.act_math_primes.triggered.connect(self._ask_primes)
+        self.act_credit_single_repayment.triggered.connect(
             lambda: self._ask_single_repayment()
         )
-        self.menu_datei.addSeparator()
+        self.menu_file.addSeparator()
         clear = QAction("Ergebnisliste löschen", self)
         clear.triggered.connect(self._clear_history)
-        self.menu_datei.addAction(clear)
+        self.menu_file.addAction(clear)
         leave = QAction("Beenden", self)
         leave.triggered.connect(self.close)
-        self.menu_datei.addAction(leave)
+        self.menu_file.addAction(leave)
 
     def _clear_history(self):
         answer = QtWidgets.QMessageBox.question(
@@ -1582,7 +1704,6 @@ class Mainwindow(QtWidgets.QMainWindow):
             return
 
         self._add_history_entry(expression, value, branch_id)
-        self.is_saved = True
 
     def _insert(self, text: str, is_operator: bool = False):
         """
@@ -1624,7 +1745,7 @@ class Mainwindow(QtWidgets.QMainWindow):
                 header.appendRow(self._history_entry(calculation, result, created_on, branch))
             self.history_model.appendRow(header)
             if self.day_states.get(day, position == 0):
-                self.tv_log.expand(header.index())
+                self.tv_calc_history.expand(header.index())
 
         self._update_calculation_count()
 
@@ -1643,10 +1764,10 @@ class Mainwindow(QtWidgets.QMainWindow):
             header.setData(day, DAY_ROLE)
             header.setData(0, COUNT_ROLE)
             self.history_model.insertRow(0, header)
-            self.tv_log.setExpanded(header.index(), self.day_states.get(day, True))
+            self.tv_calc_history.setExpanded(header.index(), self.day_states.get(day, True))
             if previous is not None:
                 is_open = self.day_states.get(previous.data(DAY_ROLE), False)
-                self.tv_log.setExpanded(previous.index(), is_open)
+                self.tv_calc_history.setExpanded(previous.index(), is_open)
 
         entry = self._history_entry(
             calculation, result, now.strftime("%Y-%m-%d %H:%M:%S"), BRANCH_NAMES[branch_id]
@@ -1689,7 +1810,7 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     def _load_history_entry(self, index):
         calculation = index.data().removeprefix(NR_PREFIX)
-        if index.data(BRANCH_ROLE) == CREDIT_BRANCH:
+        if index.data(BRANCH_ROLE) == CREDIT_BRANCH and MOD_CREDIT in self.modules:
             self._load_credit_entry(calculation, index.data(RESULT_ROLE))
             return
 
@@ -1712,44 +1833,47 @@ class Mainwindow(QtWidgets.QMainWindow):
         return True
 
     def _toggle_day(self, index):
-        expanded = not self.tv_log.isExpanded(index)
+        expanded = not self.tv_calc_history.isExpanded(index)
         self.day_states[index.data(DAY_ROLE)] = expanded
-        self.tv_log.setExpanded(index, expanded)
+        self.tv_calc_history.setExpanded(index, expanded)
 
     def _setup_history(self):
         self.history_model = QStandardItemModel(self)
         self.day_states = {}
-        self.tv_log.setModel(self.history_model)
-        self.tv_log.setItemDelegate(HistoryDelegate(self.tv_log))
-        self.tv_log.setHeaderHidden(True)
-        self.tv_log.setRootIsDecorated(False)
-        self.tv_log.setIndentation(0)
-        self.tv_log.setExpandsOnDoubleClick(False)
-        self.tv_log.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.tv_log.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
-        self.tv_log.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.tv_log.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.tv_log.viewport().setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        self.tv_log.clicked.connect(self._history_clicked)
+        self.tv_calc_history.setModel(self.history_model)
+        self.tv_calc_history.setItemDelegate(HistoryDelegate(self.tv_calc_history))
+        self.tv_calc_history.setHeaderHidden(True)
+        self.tv_calc_history.setRootIsDecorated(False)
+        self.tv_calc_history.setIndentation(0)
+        self.tv_calc_history.setExpandsOnDoubleClick(False)
+        self.tv_calc_history.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.tv_calc_history.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
+        self.tv_calc_history.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tv_calc_history.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tv_calc_history.viewport().setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.tv_calc_history.clicked.connect(self._history_clicked)
 
-    def _strip_fixed_styles(self):
-        for b in self.findChildren(type(self.np_0)):
-            if b is not self.np_exec:
-                b.setStyleSheet("")
-            b.setMinimumSize(24, 24)
+    def _fixed_sizes(self):
+        unlimited = QtCore.QSize(QtWidgets.QWIDGETSIZE_MAX, QtWidgets.QWIDGETSIZE_MAX)
+        sizes = []
+        for widget in self.findChildren(QtWidgets.QWidget):
+            name = widget.objectName()
+            if not name or name.startswith("qt_") or widget in self.keypad_keys:
+                continue
+            minimum, maximum = widget.minimumSize(), widget.maximumSize()
+            if not minimum.isNull() or maximum != unlimited:
+                sizes.append((widget, minimum, maximum))
+        return sizes
 
     def _build_view_menu(self):
-        menu = self.menubar.addMenu("Ansicht")
-        theme_menu = menu.addMenu("Design")
-        group = QActionGroup(self)
-        for name in ("Hell", "Dunkel", "System"):
-            a = QAction(name, self, checkable=True)
-            a.triggered.connect(lambda _, n=name: self.apply_theme(n))
-            group.addAction(a)
-            theme_menu.addAction(a)
+        for switch in (self.btn_view_theme, self.act_view_light):
+            switch.toggled.connect(
+                lambda on: self.apply_theme(theme.LIGHT if on else theme.DARK)
+            )
 
-        scale_menu = menu.addMenu("Größe")
-        for pct in (75, 100, 125, 150, 200):
+        self.menu_view.addSeparator()
+        scale_menu = self.menu_view.addMenu("Größe")
+        for pct in SCALES:
             a = QAction(f"{pct} %", self)
             a.triggered.connect(lambda _, p=pct: self.apply_scale(p))
             scale_menu.addAction(a)
@@ -1769,34 +1893,52 @@ class Mainwindow(QtWidgets.QMainWindow):
         dialog = ChangePassword(self.connection, self)
         dialog.exec()
 
+    def _stored_theme(self):
+        return theme.LIGHT if self.settings.value("theme") == theme.LIGHT else theme.DARK
+
+    def _stored_scale(self):
+        try:
+            percent = int(self.settings.value("scale", 100))
+        except (TypeError, ValueError):
+            return 100
+        return max(MIN_SCALE, min(MAX_SCALE, percent))
+
     def apply_theme(self, name):
-        app = QtWidgets.QApplication.instance()
-        app.setStyle(QtWidgets.QStyleFactory.create("Fusion"))
-        if name == "Hell":
-            app.setPalette(make_palette(PALETTE_LIGHT))
-        elif name == "Dunkel":
-            app.setPalette(make_palette(PALETTE_DARK))
-        else:
-            app.setPalette(app.style().standardPalette())
-        self.settings.setValue("theme", name)
-        self._set_input(self.input_text)
-        self._update_credit_state()
-        self._style_tiles()
+        self.theme_name = theme.LIGHT if name == theme.LIGHT else theme.DARK
+        self.settings.setValue("theme", self.theme_name)
+        self._refresh_style()
 
     def apply_scale(self, percent):
-        percent = max(50, min(300, percent))
-        f = QFont(QtWidgets.QApplication.instance().font())
-        f.setPointSizeF(self.base_size * percent / 100)
-        QtWidgets.QApplication.instance().setFont(f)
-        side = int(24 * percent / 100)
-        for b in self.calculatorPanel_2.findChildren(QtWidgets.QPushButton):
-            b.setMinimumSize(side, side)
-        self.settings.setValue("scale", percent)
-        self._scale_numpad(percent)
+        self.scale = max(MIN_SCALE, min(MAX_SCALE, percent))
+        self.settings.setValue("scale", self.scale)
+        self._refresh_style()
+
+    def _refresh_style(self):
+        is_light = self.theme_name == theme.LIGHT
+        app = QtWidgets.QApplication.instance()
+        app.setPalette(make_palette(PALETTE_LIGHT if is_light else PALETTE_DARK))
+        font = QFont(app.font())
+        font.setPointSizeF(BASE_FONT_SIZE * self.scale / 100)
+        app.setFont(font)
+        for widget, minimum, maximum in self.base_sizes:
+            widget.setMinimumSize(theme.scaled_size(minimum, self.scale))
+            widget.setMaximumSize(theme.scaled_size(maximum, self.scale))
+        margin = theme.scaled(SPIN_TEXT_MARGIN, self.scale)
+        for box in self.findChildren(QtWidgets.QAbstractSpinBox):
+            box.lineEdit().setTextMargins(margin, 0, 0, 0)
+        self.setProperty("theme", self.theme_name)
+        self.setStyleSheet(theme.stylesheet(self.scale))
+        for switch in (self.btn_view_theme, self.act_view_light):
+            switch.blockSignals(True)
+            switch.setChecked(is_light)
+            switch.blockSignals(False)
+        self.key_size = None
+        self._fit_calculator()
 
     def custom_scale(self):
-        v, ok = QtWidgets.QInputDialog.getInt(self, "Größe", "Skalierung in %:",
-                                              int(self.settings.value("scale", 100)), 50, 300, 5)
+        v, ok = QtWidgets.QInputDialog.getInt(
+            self, "Größe", "Skalierung in %:", self.scale, MIN_SCALE, MAX_SCALE, 5
+        )
         if ok:
             self.apply_scale(v)
 
@@ -1804,7 +1946,6 @@ class Mainwindow(QtWidgets.QMainWindow):
         """Speicherlogik. Gibt True zurück, wenn erfolgreich gespeichert wurde."""
         try:
             self.connection.commit()
-            self.is_saved = True
             return True
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Fehler", f"Speichern fehlgeschlagen:\n{e}")
@@ -1814,35 +1955,8 @@ class Mainwindow(QtWidgets.QMainWindow):
     def closeEvent(self, event):
         if self.inherit_active:
             self._end_inherit("")
-
-        if not CHECK_IF_UNSAVED or self.is_saved:
-            self._close_db()
-            event.accept()
-            return
-
-        box = QtWidgets.QMessageBox(self)
-        box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
-        box.setWindowTitle("Ungespeicherte Berechnungen")
-        box.setText("Es gibt ungespeicherte Berechnungen. Möchten Sie diese speichern?")
-        box.setStandardButtons(
-            QtWidgets.QMessageBox.StandardButton.Save
-            | QtWidgets.QMessageBox.StandardButton.Discard
-            | QtWidgets.QMessageBox.StandardButton.Cancel
-        )
-        box.setDefaultButton(QtWidgets.QMessageBox.StandardButton.Save)
-        result = box.exec()
-
-        if result == QtWidgets.QMessageBox.StandardButton.Save:
-            if self.save():
-                self._close_db()
-                event.accept()
-            else:
-                event.ignore()
-        elif result == QtWidgets.QMessageBox.StandardButton.Discard:
-            self._close_db()
-            event.accept()
-        else:
-            event.ignore()
+        self._close_db()
+        event.accept()
 
     def _close_db(self):
         if self.connection is not None:

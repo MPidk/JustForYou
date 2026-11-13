@@ -11,8 +11,6 @@ PALETTE_DARK = {
     QPalette.ColorRole.Button: "#3C3F41", QPalette.ColorRole.ButtonText: "#EEEEEE",
 }
 
-CHECK_IF_UNSAVED=True
-
 INIT_DB_PASSWORD= "123"
 NOTIFY_MAX_DECRYPT_TRY=2
 MAX_DECRYPT_TRYS=3

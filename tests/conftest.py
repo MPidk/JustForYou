@@ -2,9 +2,10 @@ import os
 import sqlite3
 
 import pytest
-from PyQt6.QtCore import QEvent
+from PyQt6.QtCore import QEvent, QSettings
 from PyQt6.QtWidgets import QApplication
 
+from mainwindow import mainwindow
 from mainwindow.mainwindow import Mainwindow
 
 SCHEMA = """
@@ -26,11 +27,28 @@ def app():
 
 
 @pytest.fixture
-def window(app):
-    connection = sqlite3.connect(":memory:")
-    connection.executescript(SCHEMA)
-    created = Mainwindow(connection)
-    yield created
-    created.close()
-    created.deleteLater()
+def make_window(app, tmp_path, monkeypatch):
+    settings_file = str(tmp_path / "settings.ini")
+
+    def isolated_settings(*_names):
+        return QSettings(settings_file, QSettings.Format.IniFormat)
+
+    monkeypatch.setattr(mainwindow, "QSettings", isolated_settings)
+    created = []
+
+    def make(modules=None):
+        connection = sqlite3.connect(":memory:")
+        connection.executescript(SCHEMA)
+        created.append(Mainwindow(connection, modules))
+        return created[-1]
+
+    yield make
+    for window in created:
+        window.close()
+        window.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+
+
+@pytest.fixture
+def window(make_window):
+    return make_window()
