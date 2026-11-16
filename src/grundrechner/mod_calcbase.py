@@ -153,7 +153,8 @@ class ParameterDef:
             or (self.maximum is not None and value > self.maximum)
         )
         if problem:
-            raise ValidationError(f"{self.name}: Erlaubt ist eine {self.range_text()}.")
+            message = f"{self.name}: Erlaubt ist eine {self.range_text()}"
+            raise ValidationError(message if message.endswith(".") else message + ".")
         if self.digits != DECIMAL_DIGITS:
             text = format_number(abs(value)).replace(",", "")
             if any(digit not in self.digits for digit in text):

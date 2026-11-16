@@ -1,6 +1,5 @@
 import re
 
-from branchenmodule.mod_mathfunctions import MathFunctions
 from grundrechner.mod_calcbase import (
     CalculationError,
     CalculationResult,
@@ -10,18 +9,23 @@ from grundrechner.mod_calcbase import (
 )
 
 NUMBER_PATTERN = re.compile(r"[0-9]+/[0-9]+(?![.0-9])|[0-9]+(?:\.[0-9]+)?|\.[0-9]+")
-OPERATOR_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2, "^": 4}
+OPERATOR_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2}
 UNARY_PRECEDENCE = 3
-PREFIX_PRECEDENCE = 5
 INFINITY = float("inf")
+SCIENTIFIC_CHARACTERS = {"√": "Wurzel", "!": "Fakultät", "^": "Potenz"}
+VALUE_EXPECTED_AFTER = (None, "operator", "unary", "open")
 
 
 class BasicCalculator(CalculatorModule):
+    """
+    Grundrechner (/F170/–/F195/): Ziffern, Dezimalkomma, Vorzeichen,
+    + − × ÷, Klammern über beliebig viele Ebenen und Brüche ``a/b``.
+
+    Wissenschaftliche Funktionen (√, !, ^) gehören nach /A20/ in das
+    Branchenmodul „Mathematische Funktionen“ und werden hier abgelehnt.
+    """
 
     name = "Grundrechner"
-
-    def __init__(self):
-        self.math_functions = MathFunctions()
 
     def validate(self, expression: str) -> bool:
         """
@@ -82,10 +86,6 @@ class BasicCalculator(CalculatorModule):
         """
         Übernimmt das Ergebnis eines anderen Moduls als
         Zahlenwert für eine Nebenrechnung.
-
-        Beispiel:
-            kredit_result = ...
-            basic.use_module_result(kredit_result)
         """
 
         return result.as_parameter()
@@ -116,14 +116,18 @@ class BasicCalculator(CalculatorModule):
                 position += 1
                 continue
 
+            if character in SCIENTIFIC_CHARACTERS:
+                function = SCIENTIFIC_CHARACTERS[character]
+                raise ValidationError(
+                    f"„{character}“ ({function}) ist im Grundrechner nicht erlaubt. "
+                    "Erlaubt sind Ziffern, Dezimalkomma, Vorzeichen, + − × ÷ und "
+                    f"Klammern. Die {function} gibt es im Modul „Mathematische Funktionen“."
+                )
+
             if character in OPERATOR_PRECEDENCE:
                 tokens.append(("operator", character))
             elif character == "÷":
                 tokens.append(("operator", "/"))
-            elif character == "√":
-                tokens.append(("prefix", character))
-            elif character == "!":
-                tokens.append(("postfix", character))
             elif character == "(":
                 tokens.append(("open", character))
             elif character == ")":
@@ -165,11 +169,9 @@ class BasicCalculator(CalculatorModule):
         previous = None
 
         for kind, text in tokens:
-            value_expected = previous in (None, "operator", "unary", "prefix", "open")
-
-            if value_expected:
+            if previous in VALUE_EXPECTED_AFTER:
                 kind = self._check_value_position(kind, text, previous)
-            elif kind in ("number", "open", "prefix"):
+            elif kind in ("number", "open"):
                 raise ValidationError(
                     "Zwischen zwei Werten fehlt ein Operator."
                 )
@@ -188,7 +190,7 @@ class BasicCalculator(CalculatorModule):
             checked.append((kind, text))
             previous = kind
 
-        if previous in ("operator", "unary", "prefix", "open"):
+        if previous in ("operator", "unary", "open"):
             raise ValidationError(
                 "Der Ausdruck ist unvollständig."
             )
@@ -202,7 +204,7 @@ class BasicCalculator(CalculatorModule):
 
     @staticmethod
     def _check_value_position(kind: str, text: str, previous: str | None) -> str:
-        if kind in ("number", "open", "prefix"):
+        if kind in ("number", "open"):
             return kind
 
         if kind == "close":
@@ -210,13 +212,8 @@ class BasicCalculator(CalculatorModule):
                 "Vor einer schließenden Klammer fehlt ein Wert."
             )
 
-        if kind == "postfix":
-            raise ValidationError(
-                "Vor ! muss eine Zahl stehen."
-            )
-
         sign_allowed = (
-            previous in (None, "open", "prefix") and text in "+-"
+            previous in (None, "open") and text in ("+", "-")
         ) or (
             previous == "operator" and text == "-"
         )
@@ -235,25 +232,23 @@ class BasicCalculator(CalculatorModule):
         if kind == "unary":
             return UNARY_PRECEDENCE
 
-        if kind == "prefix":
-            return PREFIX_PRECEDENCE
-
         return OPERATOR_PRECEDENCE[text]
 
     def _to_postfix(
         self,
         tokens: list[tuple[str, str]]
     ) -> list[tuple[str, str]]:
+        """Shunting-Yard nach Dijkstra: Infix in umgekehrte polnische Notation."""
 
         output: list[tuple[str, str]] = []
         stack: list[tuple[str, str]] = []
 
         for token in tokens:
-            kind, text = token
+            kind = token[0]
 
-            if kind in ("number", "postfix"):
+            if kind == "number":
                 output.append(token)
-            elif kind in ("open", "unary", "prefix"):
+            elif kind in ("open", "unary"):
                 stack.append(token)
             elif kind == "close":
                 while stack[-1][0] != "open":
@@ -261,14 +256,12 @@ class BasicCalculator(CalculatorModule):
 
                 stack.pop()
             else:
-                while stack and stack[-1][0] != "open":
-                    top = self._precedence(stack[-1])
-                    current = self._precedence(token)
-
-                    if top > current or (top == current and text != "^"):
-                        output.append(stack.pop())
-                    else:
-                        break
+                while (
+                    stack
+                    and stack[-1][0] != "open"
+                    and self._precedence(stack[-1]) >= self._precedence(token)
+                ):
+                    output.append(stack.pop())
 
                 stack.append(token)
 
@@ -296,10 +289,6 @@ class BasicCalculator(CalculatorModule):
                 stack.append(self._number_value(text))
             elif kind == "unary":
                 stack[-1] = -stack[-1] if text == "-" else stack[-1]
-            elif kind == "prefix":
-                stack[-1] = self.math_functions.square_root(stack[-1])
-            elif kind == "postfix":
-                stack[-1] = self.math_functions.factorial(stack[-1]).value
             else:
                 right = stack.pop()
                 left = stack.pop()
@@ -307,7 +296,8 @@ class BasicCalculator(CalculatorModule):
 
         return stack[0]
 
-    def _apply(self, operator: str, left: float, right: float) -> float:
+    @staticmethod
+    def _apply(operator: str, left: float, right: float) -> float:
         if operator == "+":
             return left + right
 
@@ -316,9 +306,6 @@ class BasicCalculator(CalculatorModule):
 
         if operator == "*":
             return left * right
-
-        if operator == "^":
-            return self.math_functions.power_value(left, right)
 
         if right == 0:
             raise CalculationError(

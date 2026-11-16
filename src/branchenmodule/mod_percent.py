@@ -1,113 +1,185 @@
+"""Branchenmodul Prozentrechnung (/F200/–/F250/), Referenz für alle weiteren Module."""
+
+from collections.abc import Sequence
+
 from grundrechner.mod_calcbase import (
-    CalculationResult,
-    CalculatorModule,
-    ValidationError,
+    BranchFunction,
+    BranchModule,
+    CalculationError,
+    FunctionResult,
+    ParameterDef,
     format_euro,
+    format_number,
     round_cents,
     round_significant,
 )
 
-PERCENT_ADD = "%dazu"
-PERCENT_SUBTRACT = "%weg"
-PERCENT_OF = "%davon"
-PERCENT_RATE = "%Satz"
-GROSS_FROM_NET = "Brutto aus Netto"
-NET_FROM_GROSS = "Netto aus Brutto"
+GRUNDWERT = ParameterDef("Grundwert", minimum=0)
+GRUNDWERT_POSITIV = ParameterDef("Grundwert", minimum=0, minimum_exclusive=True)
+PROZENTSATZ = ParameterDef("Prozentsatz", unit="%", minimum=0)
+PROZENTSATZ_HOECHSTENS_100 = ParameterDef("Prozentsatz", unit="%", minimum=0, maximum=100)
+PROZENTWERT = ParameterDef("Prozentwert", minimum=0)
+NETTOPREIS = ParameterDef("Nettopreis", unit="€", minimum=0)
+BRUTTOPREIS = ParameterDef("Bruttopreis", unit="€", minimum=0)
+MWST_SATZ = ParameterDef("MwSt-Satz", unit="%", minimum=0)
 
-PERCENT_OPERATORS = (
-    PERCENT_ADD,
-    PERCENT_SUBTRACT,
-    PERCENT_OF,
-    PERCENT_RATE,
-    GROSS_FROM_NET,
-    NET_FROM_GROSS,
+
+def _finite(value: float) -> float:
+    if value != value or value in (float("inf"), float("-inf")):
+        raise CalculationError("Das Ergebnis ist zu groß und kann nicht dargestellt werden.")
+    return value
+
+
+def _rounded(value: float) -> float:
+    return round_significant(_finite(value))
+
+
+def _base_task(title: str, values: Sequence[float]) -> str:
+    return (
+        f"{title}: Grundwert {format_number(values[0])}, "
+        f"Prozentsatz {format_number(values[1])} %"
+    )
+
+
+def _prozent_dazu(values: Sequence[float]) -> FunctionResult:
+    base, rate = values
+    result = _rounded(base + base * rate / 100)
+    return FunctionResult(_base_task("% dazu", values), format_number(result), result)
+
+
+def _prozent_weg(values: Sequence[float]) -> FunctionResult:
+    base, rate = values
+    result = _rounded(base - base * rate / 100)
+    return FunctionResult(_base_task("% weg", values), format_number(result), result)
+
+
+def _prozent_davon(values: Sequence[float]) -> FunctionResult:
+    base, rate = values
+    result = _rounded(base * rate / 100)
+    return FunctionResult(_base_task("% davon", values), format_number(result), result)
+
+
+def _prozent_satz(values: Sequence[float]) -> FunctionResult:
+    base, part = values
+    result = _rounded(part / base * 100)
+    task = f"% Satz: Grundwert {format_number(base)}, Prozentwert {format_number(part)}"
+    return FunctionResult(task, f"{format_number(result)} %", result)
+
+
+def _vat_result(
+    title: str, label: str, values: Sequence[float], price: float, tax: float
+) -> FunctionResult:
+    return FunctionResult(
+        f"{title}: {label} {format_number(values[0])} €, MwSt-Satz {format_number(values[1])} %",
+        f"{format_euro(price)}; MwSt {format_euro(tax)}",
+        price,
+    )
+
+
+def _brutto_aus_netto(values: Sequence[float]) -> FunctionResult:
+    net, rate = values
+    tax = round_cents(_finite(net * rate / 100))
+    gross = round_cents(_finite(net + tax))
+    return _vat_result("Brutto aus Netto", "Nettopreis", values, gross, tax)
+
+
+def _netto_aus_brutto(values: Sequence[float]) -> FunctionResult:
+    gross, rate = values
+    net = round_cents(_finite(gross / (1 + rate / 100)))
+    tax = round_cents(gross - net)
+    return _vat_result("Netto aus Brutto", "Bruttopreis", values, net, tax)
+
+
+FUNCTIONS = (
+    BranchFunction(
+        key="prozent_dazu",
+        title="% dazu",
+        description="Grundwert um einen Prozentsatz erhöhen",
+        help_text=(
+            "Berechnet den vermehrten Grundwert, z. B. einen Preis nach einem Aufschlag. "
+            "Zuerst wird der Prozentwert bestimmt: Grundwert mal Prozentsatz geteilt durch 100. "
+            "Dieser Prozentwert wird zum Grundwert addiert. "
+            "Beispiel: 200 plus 19 % ergibt 200 + 38 = 238."
+        ),
+        parameters=(GRUNDWERT, PROZENTSATZ),
+        compute=_prozent_dazu,
+    ),
+    BranchFunction(
+        key="prozent_weg",
+        title="% weg",
+        description="Grundwert um einen Prozentsatz vermindern",
+        help_text=(
+            "Berechnet den verminderten Grundwert, z. B. einen Preis nach Rabatt. "
+            "Der Prozentwert ist Grundwert mal Prozentsatz geteilt durch 100 und wird vom "
+            "Grundwert abgezogen. Der Prozentsatz darf höchstens 100 % betragen. "
+            "Beispiel: 200 minus 15 % ergibt 200 − 30 = 170."
+        ),
+        parameters=(GRUNDWERT, PROZENTSATZ_HOECHSTENS_100),
+        compute=_prozent_weg,
+    ),
+    BranchFunction(
+        key="prozent_davon",
+        title="% davon",
+        description="Prozentwert vom Grundwert berechnen",
+        help_text=(
+            "Berechnet den Prozentwert, also den Anteil am Grundwert. "
+            "Prozentwert gleich Grundwert mal Prozentsatz geteilt durch 100. "
+            "Beispiel: 12 % von 250 sind 250 · 12 / 100 = 30."
+        ),
+        parameters=(GRUNDWERT, PROZENTSATZ),
+        compute=_prozent_davon,
+    ),
+    BranchFunction(
+        key="prozent_satz",
+        title="% Satz",
+        description="Prozentsatz aus Grundwert und Prozentwert",
+        help_text=(
+            "Berechnet, wie viel Prozent der Prozentwert vom Grundwert ausmacht. "
+            "Prozentsatz gleich Prozentwert geteilt durch Grundwert mal 100. "
+            "Der Grundwert muss größer als 0 sein, weil durch ihn geteilt wird. "
+            "Beispiel: 20 von 80 sind 20 / 80 · 100 = 25 %."
+        ),
+        parameters=(GRUNDWERT_POSITIV, PROZENTWERT),
+        compute=_prozent_satz,
+    ),
+    BranchFunction(
+        key="brutto_aus_netto",
+        title="Brutto aus Netto",
+        description="Bruttopreis und MwSt aus dem Nettopreis",
+        help_text=(
+            "Berechnet den Bruttopreis aus Nettopreis und Mehrwertsteuersatz. "
+            "Die Mehrwertsteuer ist Nettopreis mal MwSt-Satz geteilt durch 100, "
+            "auf Cent gerundet. Der Bruttopreis ist Nettopreis plus Mehrwertsteuer. "
+            "Beispiel: 100,00 € netto mit 19 % ergeben 19,00 € MwSt und 119,00 € brutto."
+        ),
+        parameters=(NETTOPREIS, MWST_SATZ),
+        compute=_brutto_aus_netto,
+    ),
+    BranchFunction(
+        key="netto_aus_brutto",
+        title="Netto aus Brutto",
+        description="Nettopreis und MwSt aus dem Bruttopreis",
+        help_text=(
+            "Berechnet den Nettopreis aus Bruttopreis und Mehrwertsteuersatz. "
+            "Der Nettopreis ist Bruttopreis geteilt durch (1 plus MwSt-Satz durch 100), "
+            "auf Cent gerundet. Die Mehrwertsteuer ist Bruttopreis minus Nettopreis. "
+            "Beispiel: 119,00 € brutto mit 19 % ergeben 100,00 € netto und 19,00 € MwSt."
+        ),
+        parameters=(BRUTTOPREIS, MWST_SATZ),
+        compute=_netto_aus_brutto,
+    ),
 )
 
 
-class PercentCalculator(CalculatorModule):
+class PercentModule(BranchModule):
+    """Prozentrechnung mit sechs Funktionen."""
 
-    name = "Prozentrechner"
+    key = "mod_percent"
+    title = "Prozentrechnung"
 
-    def calculate(
-        self,
-        operator: str,
-        first: float,
-        second: float
-    ) -> CalculationResult:
+    def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
+        return FUNCTIONS
 
-        if first < 0 or second < 0:
-            raise ValidationError(
-                "Negative Werte sind in der Prozentrechnung nicht erlaubt."
-            )
 
-        if operator == PERCENT_ADD:
-            return self._percent(first * (1 + second / 100), operator)
-
-        if operator == PERCENT_SUBTRACT:
-            if second > 100:
-                raise ValidationError(
-                    "Der Prozentsatz darf hier höchstens 100 % sein."
-                )
-
-            return self._percent(first * (1 - second / 100), operator)
-
-        if operator == PERCENT_OF:
-            return self._percent(first * second / 100, operator)
-
-        if operator == PERCENT_RATE:
-            if first == 0:
-                raise ValidationError(
-                    "Der Grundwert muss größer als 0 sein."
-                )
-
-            return self._percent(second / first * 100, operator, "%")
-
-        if operator == GROSS_FROM_NET:
-            return self._gross_from_net(first, second)
-
-        if operator == NET_FROM_GROSS:
-            return self._net_from_gross(first, second)
-
-        raise ValidationError(
-            f"Unbekannte Prozentfunktion: {operator}"
-        )
-
-    @staticmethod
-    def _percent(
-        value: float,
-        operator: str,
-        unit: str | None = None
-    ) -> CalculationResult:
-
-        return CalculationResult(
-            value=round_significant(value),
-            expression=operator,
-            unit=unit,
-            description="Prozentrechnung"
-        )
-
-    @staticmethod
-    def _gross_from_net(net: float, rate: float) -> CalculationResult:
-        tax = round_cents(net * rate / 100)
-        gross = round_cents(net + tax)
-
-        return CalculationResult(
-            value=gross,
-            expression=GROSS_FROM_NET,
-            unit="€",
-            description="Bruttopreis",
-            detail=f"MwSt {format_euro(tax)}"
-        )
-
-    @staticmethod
-    def _net_from_gross(gross: float, rate: float) -> CalculationResult:
-        net = round_cents(gross / (1 + rate / 100))
-        tax = round_cents(gross - net)
-
-        return CalculationResult(
-            value=net,
-            expression=NET_FROM_GROSS,
-            unit="€",
-            description="Nettopreis",
-            detail=f"MwSt {format_euro(tax)}"
-        )
+def branch_module() -> BranchModule:
+    return PercentModule()

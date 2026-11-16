@@ -1,5 +1,6 @@
 import pytest
 
+from grundrechner import mod_basiccalc
 from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import (
     CalculationError,
@@ -9,6 +10,13 @@ from grundrechner.mod_calcbase import (
     format_number,
     round_cents,
     round_significant,
+)
+from grundrechner.mod_fractions import (
+    fraction_parts,
+    fraction_text,
+    fraction_to_decimal,
+    gcd,
+    mixed_parts,
 )
 
 
@@ -79,15 +87,9 @@ def test_surplus_closing_bracket():
         ("+4", 4),
         ("10-2-3", 5),
         ("24/4/2", 3),
-        ("2^3^2", 512),
-        ("-2^2", -4),
-        ("2^-1", 0.5),
-        ("√25+1", 6),
-        ("√(9+16)", 5),
-        ("5!", 120),
-        ("(2+1)!", 6),
-        ("2^3!", 64),
-        ("-3!", -6),
+        ("2 × 3 ÷ 4", 1.5),
+        ("-2*3", -6),
+        ("−(−2)", 2),
     ],
 )
 def test_rules(expression, expected):
@@ -95,6 +97,7 @@ def test_rules(expression, expected):
 
 
 def test_l80_ten_bracket_levels():
+    assert BasicCalculator().calculate("(" * 10 + "1+1" + ")" * 10).value == 2
     assert BasicCalculator().calculate("(" * 50 + "1+1" + ")" * 50).value == 2
 
 
@@ -113,8 +116,6 @@ def test_l80_ten_bracket_levels():
         "a+1",
         "(+)",
         "*2",
-        "!",
-        "2√3",
     ],
 )
 def test_invalid_expressions(expression):
@@ -122,6 +123,38 @@ def test_invalid_expressions(expression):
     assert calculator.validate(expression) is False
     with pytest.raises(ValidationError):
         calculator.calculate(expression)
+
+
+@pytest.mark.parametrize(
+    ("expression", "name"),
+    [
+        ("√25", "Wurzel"),
+        ("√(9+16)", "Wurzel"),
+        ("5!", "Fakultät"),
+        ("(2+1)!", "Fakultät"),
+        ("2^3", "Potenz"),
+        ("2^-1", "Potenz"),
+        ("!", "Fakultät"),
+        ("2√3", "Wurzel"),
+    ],
+)
+def test_a20_scientific_characters_are_rejected(expression, name):
+    calculator = BasicCalculator()
+    assert calculator.validate(expression) is False
+    with pytest.raises(ValidationError, match=f"{name}.*nicht erlaubt"):
+        calculator.calculate(expression)
+
+
+def test_rejected_character_message_names_allowed_characters():
+    with pytest.raises(ValidationError) as error:
+        BasicCalculator().calculate("2^2")
+    assert "+ − × ÷" in str(error.value)
+    assert "Mathematische Funktionen" in str(error.value)
+
+
+def test_basic_calculator_has_no_math_functions():
+    assert not hasattr(mod_basiccalc, "MathFunctions")
+    assert not hasattr(BasicCalculator(), "math_functions")
 
 
 def test_empty_expression():
@@ -138,13 +171,7 @@ def test_validate_valid_expression():
     assert BasicCalculator().validate("1+1") is True
 
 
-@pytest.mark.parametrize("expression", ["171!", "(-8)^0,5"])
-def test_undefined_values_raise_validation_error(expression):
-    with pytest.raises(ValidationError):
-        BasicCalculator().calculate(expression)
-
-
-@pytest.mark.parametrize("expression", ["9^9^9", "1" + "0" * 400 + "*2"])
+@pytest.mark.parametrize("expression", ["9" * 300 + "*" + "9" * 300, "1" + "0" * 400 + "*2"])
 def test_too_large_values_raise_calculation_error(expression):
     with pytest.raises(CalculationError, match="zu groß"):
         BasicCalculator().calculate(expression)
@@ -161,13 +188,12 @@ def test_calculate_value_and_module_result():
     [
         ("8/1+2", 10),
         ("3÷1/8", 24),
-        ("2^1/2", 1.41421),
-        ("3/8^2", 0.140625),
+        ("3/8*2", 0.75),
         ("1/2+1/2", 1),
         ("−1/8", -0.125),
         ("1/2.5", 0.4),
-        ("5!/2", 60),
         ("24÷4÷2", 3),
+        ("2×3/4", 1.5),
     ],
 )
 def test_fraction_is_one_number(expression, expected):
@@ -177,3 +203,67 @@ def test_fraction_is_one_number(expression, expected):
 def test_fraction_with_zero_denominator():
     with pytest.raises(CalculationError, match="Division durch 0"):
         BasicCalculator().calculate("1/0")
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"), [(12, 18, 6), (7, 0, 7), (0, 5, 5), (-12, 18, 6), (17, 5, 1)]
+)
+def test_gcd_euclid(first, second, expected):
+    assert gcd(first, second) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0.125, (False, 1, 8)),
+        (-0.75, (True, 3, 4)),
+        (0, (False, 0, 1)),
+        (-0.0, (False, 0, 1)),
+        (2.0, (False, 2, 1)),
+        (1e20, (False, 10**20, 1)),
+        (0.333333, (False, 333333, 1000000)),
+    ],
+)
+def test_fraction_parts(value, expected):
+    assert fraction_parts(value) == expected
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_fraction_parts_rejects_invalid(value):
+    with pytest.raises(ValidationError):
+        fraction_parts(value)
+
+
+def test_mixed_parts():
+    assert mixed_parts(1.5) == (False, 1, 1, 2)
+    assert mixed_parts(-2.25) == (True, 2, 1, 4)
+    assert mixed_parts(0.5) == (False, 0, 1, 2)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0.125, "1/8"),
+        (1.5, "3/2 = 1 1/2"),
+        (-0.75, "-3/4"),
+        (-2.25, "-9/4 = -2 1/4"),
+        (3.0, "3"),
+        (0, "0"),
+    ],
+)
+def test_fraction_text(value, expected):
+    assert fraction_text(value) == expected
+
+
+def test_fraction_text_custom_minus():
+    assert fraction_text(-0.5, minus="−") == "−1/2"
+
+
+def test_fraction_to_decimal():
+    assert fraction_to_decimal(1, 3) == 0.333333
+    assert fraction_to_decimal(1, 2, whole=1) == 1.5
+    assert fraction_to_decimal(3, 4, negative=True) == -0.75
+    with pytest.raises(CalculationError, match="Division durch 0"):
+        fraction_to_decimal(1, 0)
+    with pytest.raises(ValidationError):
+        fraction_to_decimal(-1, 2)
