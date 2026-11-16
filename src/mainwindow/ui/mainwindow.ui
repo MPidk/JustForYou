@@ -23,7 +23,7 @@
    <string>dark</string>
   </property>
   <widget class="QWidget" name="centralwidget">
-   <layout class="QHBoxLayout" name="lay_main" stretch="5,4,3">
+   <layout class="QHBoxLayout" name="lay_main">
     <property name="spacing">
      <number>18</number>
     </property>
@@ -40,6 +40,16 @@
      <number>14</number>
     </property>
     <item>
+     <widget class="QSplitter" name="spl_main">
+      <property name="orientation">
+       <enum>Qt::Orientation::Horizontal</enum>
+      </property>
+      <property name="handleWidth">
+       <number>18</number>
+      </property>
+      <property name="childrenCollapsible">
+       <bool>false</bool>
+      </property>
      <widget class="QWidget" name="wdg_modules">
       <property name="sizePolicy">
        <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
@@ -81,8 +91,6 @@
        </item>
       </layout>
      </widget>
-    </item>
-    <item>
      <widget class="QFrame" name="frm_calc_body">
       <property name="sizePolicy">
        <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
@@ -189,6 +197,14 @@
         </widget>
        </item>
        <item>
+        <widget class="QStackedWidget" name="stk_calc">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <widget class="QWidget" name="page_keypad">
         <layout class="QGridLayout" name="lay_calc_keypad">
          <property name="horizontalSpacing">
           <number>12</number>
@@ -1085,11 +1101,11 @@
           </widget>
          </item>
         </layout>
+         </widget>
+        </widget>
        </item>
       </layout>
      </widget>
-    </item>
-    <item>
      <widget class="QTreeView" name="tv_calc_history">
       <property name="minimumSize">
        <size>
@@ -1100,6 +1116,7 @@
       <property name="alternatingRowColors">
        <bool>true</bool>
       </property>
+     </widget>
      </widget>
     </item>
    </layout>

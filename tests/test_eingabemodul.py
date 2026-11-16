@@ -1,11 +1,20 @@
 import os
 
 import pytest
-from PyQt6 import QtCore, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtTest import QTest
 
-from eingabemodul.input_dialog import InputDialog, ask_values, parse_number, zahl_abfragen
+from eingabemodul.input_dialog import InputDialog, ask_values, zahl_abfragen
+from eingabemodul.input_panel import InputPanel, list_entries, parse_number
 from eingabemodul.side_calculator import NR_PREFIX, SideCalculatorDialog
+from eingabemodul.widgets import (
+    SOFT_HYPHEN,
+    ButtonGrid,
+    make_button,
+    make_key,
+    needed_size,
+    wrap_label,
+)
 from grundrechner.mod_calcbase import (
     BranchFunction,
     FunctionResult,
@@ -65,6 +74,15 @@ DATA = BranchFunction(
     ),
     compute=_result,
 )
+CURRENCIES = ("EUR", "USD", "GBP", "CHF", "JPY", "CNY", "PLN", "SEK")
+CURRENCY = BranchFunction(
+    key="waehrung",
+    title="Währung",
+    description="",
+    help_text="",
+    parameters=(ParameterDef("Quellwährung", choices=CURRENCIES), ParameterDef("Betrag")),
+    compute=_result,
+)
 GRADES = BranchFunction(
     key="notenauswertung",
     title="Notenauswertung",
@@ -73,6 +91,16 @@ GRADES = BranchFunction(
     parameters=(ParameterDef("Note", minimum=1, maximum=6, integer=True),),
     compute=_result,
     repeat_last=True,
+)
+GRADE_LIST = BranchFunction(
+    key="notenliste",
+    title="Notenauswertung",
+    description="",
+    help_text="Durchschnitt = Summe der Noten / Anzahl",
+    parameters=(ParameterDef("Note", minimum=1, maximum=6, integer=True),),
+    compute=_result,
+    repeat_last=True,
+    list_input=True,
 )
 INTERVAL = BranchFunction(
     key="intervall",
@@ -92,19 +120,33 @@ def qt_app():
 
 
 @pytest.fixture
-def make_dialog(qt_app):
+def make_panel(qt_app):
+    """Eingabefeld in einem eigenen Fenster; ``panel.finished_values``/``panel.cancel_count``."""
     created = []
 
     def make(function, callback=None):
-        dialog = InputDialog(function, on_side_calculation=callback)
-        dialog.show()
-        created.append(dialog)
-        return dialog
+        host = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(host)
+        panel = InputPanel()
+        layout.addWidget(panel)
+        panel.finished_values = []
+        panel.cancel_count = 0
+
+        def cancelled():
+            panel.cancel_count += 1
+
+        panel.finished.connect(panel.finished_values.append)
+        panel.cancelled.connect(cancelled)
+        host.resize(420, 640)
+        host.show()
+        panel.start(function, callback)
+        created.append(host)
+        return panel
 
     yield make
-    for dialog in created:
-        dialog.hide()
-        dialog.deleteLater()
+    for host in created:
+        host.hide()
+        host.deleteLater()
 
 
 @pytest.fixture
@@ -123,20 +165,20 @@ def make_side(qt_app):
         dialog.deleteLater()
 
 
-def key(dialog, name):
-    button = dialog.findChild(QtWidgets.QPushButton, name)
+def key(widget, name):
+    button = widget.findChild(QtWidgets.QPushButton, name)
     assert button is not None, name
     return button
 
 
-def press(dialog, *names):
+def press(widget, *names):
     for name in names:
-        key(dialog, name).click()
+        key(widget, name).click()
 
 
-def enter(dialog, text):
-    dialog.le_value.setText(text)
-    dialog.btn_ok.click()
+def enter(panel, text):
+    panel.le_value.setText(text)
+    panel.btn_ok.click()
 
 
 def test_parse_number_reads_german_decimal_comma():
@@ -150,187 +192,370 @@ def test_parse_number_reads_german_decimal_comma():
             parse_number(text)
 
 
-def test_shows_parameter_unit_range_and_progress(make_dialog):
-    dialog = make_dialog(LOAN)
-
-    assert dialog.windowTitle() == "Ratenkredit"
-    assert dialog.lbl_progress.text() == "Parameter 1 von 3"
-    assert dialog.lbl_parameter.text() == "Kreditbetrag (€)"
-    assert "größer als 0" in dialog.lbl_range.text()
-    assert dialog.lbl_unit.text() == "€"
-    assert dialog.lst_values.isHidden()
+def test_list_entries_split_at_comma_semicolon_and_space():
+    assert list_entries("1, 2;3  4") == [(0, "1"), (3, "2"), (5, "3"), (8, "4")]
+    assert list_entries(" , ") == []
 
 
-def test_locks_sign_and_comma_from_parameter(make_dialog):
-    dialog = make_dialog(LOAN)
-    assert not key(dialog, "btn_key_sign").isEnabled()
-    assert key(dialog, "btn_key_comma").isEnabled()
+def test_shows_title_parameter_unit_range_and_progress(make_panel):
+    panel = make_panel(LOAN)
 
-    enter(dialog, "12000")
-    enter(dialog, "10")
-    assert dialog.lbl_progress.text() == "Parameter 3 von 3"
-    assert not key(dialog, "btn_key_comma").isEnabled()
+    assert panel.is_active()
+    assert panel.lbl_title.text() == "Ratenkredit"
+    assert panel.lbl_title.toolTip() == LOAN.description
+    assert panel.lbl_description.isHidden()
+    assert panel.lbl_progress.text() == "Parameter 1 von 3"
+    assert panel.lbl_parameter.text() == "Kreditbetrag (€)"
+    assert "größer als 0" in panel.lbl_range.text()
+    assert panel.lbl_unit.text() == "€"
+    assert panel.lst_values.isHidden()
 
-    assert key(make_dialog(TEMPERATURE), "btn_key_sign").isEnabled()
+
+def test_idle_panel_ignores_input(qt_app):
+    panel = InputPanel()
+    assert not panel.is_active()
+    assert panel.current_parameter() is None
+    assert not panel.wdg_input.isEnabled()
+    assert panel.offer_value(5) is False
+    assert panel.confirm() is False
+    assert panel.finish() is False
+    panel.deleteLater()
 
 
-def test_locks_digits_outside_parameter_digits(make_dialog):
-    dialog = make_dialog(BINARY)
+def test_locks_sign_and_comma_from_parameter(make_panel):
+    panel = make_panel(LOAN)
+    assert not key(panel, "btn_key_sign").isEnabled()
+    assert key(panel, "btn_key_comma").isEnabled()
 
-    assert key(dialog, "btn_key_0").isEnabled()
-    assert key(dialog, "btn_key_1").isEnabled()
+    enter(panel, "12000")
+    enter(panel, "10")
+    assert panel.lbl_progress.text() == "Parameter 3 von 3"
+    assert not key(panel, "btn_key_comma").isEnabled()
+
+    assert key(make_panel(TEMPERATURE), "btn_key_sign").isEnabled()
+
+
+def test_locks_digits_outside_parameter_digits(make_panel):
+    panel = make_panel(BINARY)
+
+    assert key(panel, "btn_key_0").isEnabled()
+    assert key(panel, "btn_key_1").isEnabled()
     for digit in "23456789":
-        assert not key(dialog, f"btn_key_{digit}").isEnabled()
-    press(dialog, "btn_key_1", "btn_key_2", "btn_key_0")
-    assert dialog.le_value.text() == "10"
+        assert not key(panel, f"btn_key_{digit}").isEnabled()
+    press(panel, "btn_key_1", "btn_key_2", "btn_key_0")
+    assert panel.le_value.text() == "10"
 
 
-def test_physical_keyboard_respects_locks(make_dialog):
-    binary = make_dialog(BINARY)
+def test_physical_keyboard_respects_locks(make_panel):
+    binary = make_panel(BINARY)
     QTest.keyClicks(binary.le_value, "1021,5-")
     assert binary.le_value.text() == "101"
     assert "nicht möglich" in binary.lbl_error.text()
 
-    signed = make_dialog(TEMPERATURE)
+    signed = make_panel(TEMPERATURE)
     QTest.keyClicks(signed.le_value, "-12.5")
     assert signed.le_value.text() == "-12,5"
 
-    loan = make_dialog(LOAN)
+    loan = make_panel(LOAN)
     QTest.keyClicks(loan.le_value, ".5x")
     assert loan.le_value.text() == "0,5"
 
 
-def test_screen_keys_edit_the_field(make_dialog):
-    dialog = make_dialog(TEMPERATURE)
+def test_screen_keys_edit_the_field(make_panel):
+    panel = make_panel(TEMPERATURE)
 
-    press(dialog, "btn_key_1", "btn_key_2", "btn_key_comma", "btn_key_5", "btn_key_sign")
-    assert dialog.le_value.text() == "-12,5"
-    press(dialog, "btn_key_sign", "btn_key_backspace")
-    assert dialog.le_value.text() == "12,"
-    press(dialog, "btn_key_clear")
-    assert dialog.le_value.text() == ""
-
-
-def test_invalid_value_shows_range_and_asks_again(make_dialog):
-    dialog = make_dialog(LOAN)
-    enter(dialog, "12000")
-
-    enter(dialog, "150")
-    assert dialog.lbl_progress.text() == "Parameter 2 von 3"
-    assert "0 bis 100" in dialog.lbl_error.text()
-    assert dialog.lbl_error.isVisible()
-    assert dialog.le_value.property("state") == "error"
-    assert dialog.values() == [12000]
-
-    enter(dialog, "10")
-    assert dialog.lbl_progress.text() == "Parameter 3 von 3"
-    assert dialog.lbl_error.isHidden()
-    assert dialog.le_value.property("state") == ""
+    press(panel, "btn_key_1", "btn_key_2", "btn_key_comma", "btn_key_5", "btn_key_sign")
+    assert panel.le_value.text() == "-12,5"
+    press(panel, "btn_key_sign", "btn_key_backspace")
+    assert panel.le_value.text() == "12,"
+    press(panel, "btn_key_clear")
+    assert panel.le_value.text() == ""
 
 
-def test_empty_input_reports_error_with_range(make_dialog):
-    dialog = make_dialog(LOAN)
-    dialog.btn_ok.click()
+def test_invalid_value_shows_range_and_asks_again(make_panel):
+    panel = make_panel(LOAN)
+    enter(panel, "12000")
 
-    assert "Bitte einen Wert eingeben" in dialog.lbl_error.text()
-    assert "größer als 0" in dialog.lbl_error.text()
+    enter(panel, "150")
+    assert panel.lbl_progress.text() == "Parameter 2 von 3"
+    assert "0 bis 100" in panel.lbl_error.text()
+    assert panel.lbl_error.isVisible()
+    assert panel.le_value.property("state") == "error"
+    assert panel.values() == [12000]
 
-
-def test_function_check_rejects_combination(make_dialog):
-    dialog = make_dialog(INTERVAL)
-    enter(dialog, "5")
-    enter(dialog, "3")
-
-    assert "größer als der Anfang" in dialog.lbl_error.text()
-    assert dialog.values() == [5]
-    enter(dialog, "7")
-    assert dialog.result() == ACCEPTED
-    assert dialog.values() == [5, 7]
+    enter(panel, "10")
+    assert panel.lbl_progress.text() == "Parameter 3 von 3"
+    assert panel.lbl_error.isHidden()
+    assert panel.le_value.property("state") == ""
 
 
-def test_enter_confirms_and_lists_previous_values(make_dialog):
-    dialog = make_dialog(LOAN)
-    QTest.keyClicks(dialog.le_value, "12000")
-    QTest.keyClick(dialog.le_value, QtCore.Qt.Key.Key_Return)
+def test_empty_input_reports_error_with_range(make_panel):
+    panel = make_panel(LOAN)
+    panel.btn_ok.click()
 
-    assert dialog.lst_values.item(0).text() == "Kreditbetrag: 12000 €"
-    QTest.keyClicks(dialog.le_value, "10,5")
-    QTest.keyClick(dialog.le_value, QtCore.Qt.Key.Key_Enter)
-    assert dialog.lst_values.item(1).text() == "Zinssatz: 10,5 %"
-    QTest.keyClicks(dialog.le_value, "12")
-    QTest.keyClick(dialog.le_value, QtCore.Qt.Key.Key_Return)
-
-    assert dialog.result() == ACCEPTED
-    assert dialog.values() == [12000, 10.5, 12]
+    assert "Bitte einen Wert eingeben" in panel.lbl_error.text()
+    assert "größer als 0" in panel.lbl_error.text()
 
 
-def test_escape_cancels(make_dialog):
-    dialog = make_dialog(LOAN)
-    QTest.keyClick(dialog.le_value, QtCore.Qt.Key.Key_Escape)
+def test_function_check_rejects_combination(make_panel):
+    panel = make_panel(INTERVAL)
+    enter(panel, "5")
+    enter(panel, "3")
 
-    assert dialog.result() == REJECTED
-    assert not dialog.isVisible()
-
-
-def test_choices_show_buttons_instead_of_keypad(make_dialog):
-    dialog = make_dialog(DATA)
-    enter(dialog, "1")
-
-    assert dialog.lbl_progress.text() == "Parameter 2 von 2"
-    assert dialog.frm_keypad.isHidden()
-    assert dialog.le_value.isHidden()
-    assert not dialog.frm_choices.isHidden()
-    assert not dialog.btn_side.isEnabled()
-    assert dialog.btn_side.isHidden()
-    assert key(dialog, "btn_choice_1").text() == "KiB"
-
-    key(dialog, "btn_choice_2").click()
-    assert dialog.result() == ACCEPTED
-    assert dialog.values() == [1, 2]
-    assert dialog.lst_values.item(1).text() == "Einheit: MiB"
+    assert "größer als der Anfang" in panel.lbl_error.text()
+    assert panel.values() == [5]
+    enter(panel, "7")
+    assert panel.finished_values == [[5, 7]]
+    assert not panel.is_active()
 
 
-def test_repeat_last_counts_values_and_finishes(make_dialog):
-    dialog = make_dialog(GRADES)
+def test_enter_confirms_and_lists_previous_values(make_panel):
+    panel = make_panel(LOAN)
+    QTest.keyClicks(panel.le_value, "12000")
+    QTest.keyClick(panel.le_value, QtCore.Qt.Key.Key_Return)
 
-    assert "Note 1" in dialog.lbl_progress.text()
-    assert not dialog.btn_done.isHidden()
-    assert not dialog.btn_done.isEnabled()
-    dialog.le_value.setText("2")
-    assert dialog.btn_done.isEnabled()
-    dialog.btn_ok.click()
-    assert "Note 2" in dialog.lbl_progress.text()
-    assert dialog.btn_done.isEnabled()
+    assert panel.lst_values.item(0).text() == "Kreditbetrag: 12000 €"
+    QTest.keyClicks(panel.le_value, "10,5")
+    QTest.keyClick(panel.le_value, QtCore.Qt.Key.Key_Enter)
+    assert panel.lst_values.item(1).text() == "Zinssatz: 10,5 %"
+    QTest.keyClicks(panel.le_value, "12")
+    QTest.keyClick(panel.le_value, QtCore.Qt.Key.Key_Return)
 
-    enter(dialog, "7")
-    assert "1 bis 6" in dialog.lbl_error.text()
-    dialog.le_value.setText("3")
-    dialog.btn_done.click()
-
-    assert dialog.result() == ACCEPTED
-    assert dialog.values() == [2, 3]
-    assert dialog.lst_values.item(1).text() == "Note 2: 3"
+    assert panel.finished_values == [[12000, 10.5, 12]]
 
 
-def test_done_hidden_for_fixed_parameter_count(make_dialog):
-    assert make_dialog(LOAN).btn_done.isHidden()
+def test_escape_and_cancel_button_cancel(make_panel):
+    panel = make_panel(LOAN)
+    QTest.keyClick(panel.le_value, QtCore.Qt.Key.Key_Escape)
+    assert panel.cancel_count == 1
+    assert not panel.is_active()
+    assert not panel.wdg_input.isEnabled()
+
+    other = make_panel(LOAN)
+    enter(other, "12000")
+    other.btn_cancel.click()
+    assert other.cancel_count == 1
+    assert other.finished_values == []
 
 
-def test_help_shows_help_text_and_current_range(make_dialog, monkeypatch):
+def test_start_again_discards_running_input(make_panel):
+    panel = make_panel(LOAN)
+    enter(panel, "12000")
+    panel.start(TEMPERATURE)
+
+    assert panel.values() == []
+    assert panel.lbl_title.text() == "Temperatur"
+    assert panel.cancel_count == 0
+
+
+def test_few_choices_show_buttons_instead_of_keypad(make_panel):
+    panel = make_panel(DATA)
+    enter(panel, "1")
+
+    assert panel.lbl_progress.text() == "Parameter 2 von 2"
+    assert panel.frm_keypad.isHidden()
+    assert panel.le_value.isHidden()
+    assert not panel.grd_choices.isHidden()
+    assert panel.frm_select.isHidden()
+    assert panel.btn_side.isHidden()
+    assert key(panel, "btn_choice_1").text() == "KiB"
+
+    key(panel, "btn_choice_2").click()
+    assert panel.finished_values == [[1, 2]]
+    assert panel.lst_values.item(1).text() == "Einheit: MiB"
+
+
+def test_many_choices_show_a_dropdown(make_panel):
+    panel = make_panel(CURRENCY)
+
+    assert not panel.frm_select.isHidden()
+    assert panel.grd_choices.isHidden()
+    assert panel.grd_choices.buttons() == []
+    assert panel.frm_keypad.isHidden()
+    items = [panel.cmb_choice.itemText(index) for index in range(panel.cmb_choice.count())]
+    assert items == list(CURRENCIES)
+
+    panel.cmb_choice.setCurrentIndex(CURRENCIES.index("CHF"))
+    panel.btn_choice_ok.click()
+    assert panel.values() == [3]
+    assert panel.lst_values.item(0).text() == "Quellwährung: CHF"
+    assert panel.frm_select.isHidden()
+    assert not panel.le_value.isHidden()
+
+
+def test_enter_takes_the_dropdown_choice(make_panel):
+    panel = make_panel(CURRENCY)
+    panel.cmb_choice.setCurrentIndex(1)
+    QTest.keyClick(panel.cmb_choice, QtCore.Qt.Key.Key_Return)
+    assert panel.values() == [1]
+
+
+def test_repeat_last_counts_values_and_finishes(make_panel):
+    panel = make_panel(GRADES)
+
+    assert "Note 1" in panel.lbl_progress.text()
+    assert not panel.btn_done.isHidden()
+    assert not panel.btn_done.isEnabled()
+    panel.le_value.setText("2")
+    assert panel.btn_done.isEnabled()
+    panel.btn_ok.click()
+    assert "Note 2" in panel.lbl_progress.text()
+    assert panel.btn_done.isEnabled()
+
+    enter(panel, "7")
+    assert "1 bis 6" in panel.lbl_error.text()
+    panel.le_value.setText("3")
+    panel.btn_done.click()
+
+    assert panel.finished_values == [[2, 3]]
+    assert panel.lst_values.item(1).text() == "Note 2: 3"
+
+
+def test_comma_is_a_decimal_comma_without_list_input(make_panel):
+    panel = make_panel(GRADES)
+    QTest.keyClicks(panel.le_value, "1,")
+    assert panel.le_value.text() == "1"
+    assert "Komma" in panel.lbl_error.text()
+
+
+def test_list_input_takes_all_values_at_once(make_panel):
+    panel = make_panel(GRADE_LIST)
+    assert "mehrere Werte mit Komma trennen" in panel.lbl_range.text()
+    assert panel.le_value.placeholderText() == "z. B. 1, 2, 2, 3"
+
+    QTest.keyClicks(panel.le_value, "1,2;2 3")
+    assert panel.le_value.text() == "1, 2, 2, 3"
+    assert panel.btn_done.isEnabled()
+    panel.btn_ok.click()
+    assert panel.values() == [1, 2, 2, 3]
+    assert panel.lst_values.count() == 4
+    assert "Note 5" in panel.lbl_progress.text()
+
+    enter(panel, "4")
+    panel.btn_done.click()
+    assert panel.finished_values == [[1, 2, 2, 3, 4]]
+
+
+def test_list_input_names_the_invalid_entry(make_panel):
+    panel = make_panel(GRADE_LIST)
+    enter(panel, "1, 7, 2")
+
+    assert "Eintrag 2 „7“" in panel.lbl_error.text()
+    assert "1 bis 6" in panel.lbl_error.text()
+    assert panel.values() == []
+    assert panel.le_value.selectedText() == "7"
+
+
+def test_list_comma_key_separates_values(make_panel):
+    panel = make_panel(GRADE_LIST)
+    press(panel, "btn_key_1", "btn_key_comma", "btn_key_comma", "btn_key_2")
+    assert panel.le_value.text() == "1, 2"
+    assert key(panel, "btn_key_comma").toolTip() == "Trenner zwischen mehreren Werten"
+    panel.btn_done.click()
+    assert panel.finished_values == [[1, 2]]
+
+
+def test_done_hidden_for_fixed_parameter_count(make_panel):
+    assert make_panel(LOAN).btn_done.isHidden()
+
+
+def test_help_shows_help_text_and_current_range(make_panel, monkeypatch):
     shown = []
     monkeypatch.setattr(
         QtWidgets.QMessageBox, "information", lambda *args: shown.append(args)
     )
-    dialog = make_dialog(LOAN)
-    enter(dialog, "12000")
-    dialog.btn_help.click()
+    panel = make_panel(LOAN)
+    enter(panel, "12000")
+    panel.btn_help.click()
 
     parent, title, text = shown[0]
-    assert parent is dialog
+    assert parent is panel
     assert "Ratenkredit" in title
     assert LOAN.help_text in text
     assert "Zinssatz (%)" in text
     assert "Zahl von 0 bis 100 %" in text
+
+
+def test_help_for_list_input_explains_the_list(make_panel):
+    assert "„1, 2, 2, 3“" in make_panel(GRADE_LIST).help_text()
+
+
+def test_offer_value_puts_number_into_field_without_confirming(make_panel):
+    panel = make_panel(LOAN)
+    assert panel.offer_value(12000.5) is True
+    assert panel.le_value.text() == "12000,5"
+    assert panel.values() == []
+    panel.btn_ok.click()
+    assert panel.values() == [12000.5]
+
+
+def test_offer_value_rejects_value_outside_the_parameter(make_panel):
+    panel = make_panel(LOAN)
+    enter(panel, "12000")
+    enter(panel, "10")
+    panel.le_value.setText("1")
+    assert panel.offer_value(12.5) is False
+    assert panel.le_value.text() == "1"
+    assert "12,5 lässt sich nicht übernehmen" in panel.lbl_error.text()
+    assert "ganze Zahl" in panel.lbl_error.text()
+
+
+def test_offer_value_appends_to_a_list(make_panel):
+    panel = make_panel(GRADE_LIST)
+    panel.le_value.setText("1, 2")
+    assert panel.offer_value(3) is True
+    assert panel.le_value.text() == "1, 2, 3"
+
+
+def test_offer_value_during_a_choice_shows_hint(make_panel):
+    panel = make_panel(DATA)
+    enter(panel, "1")
+    assert panel.accepts_numbers() is False
+    assert panel.offer_value(2) is False
+    assert "ist eine Auswahl" in panel.lbl_error.text()
+
+
+def test_handle_key_types_into_the_field_from_outside(make_panel):
+    panel = make_panel(LOAN)
+    for char in "12":
+        event = QtGui.QKeyEvent(
+            QtCore.QEvent.Type.KeyPress, ord(char), QtCore.Qt.KeyboardModifier.NoModifier, char
+        )
+        assert panel.handle_key(event) is True
+    assert panel.le_value.text() == "12"
+    copy = QtGui.QKeyEvent(
+        QtCore.QEvent.Type.KeyPress, QtCore.Qt.Key.Key_C, QtCore.Qt.KeyboardModifier.ControlModifier
+    )
+    assert panel.handle_key(copy) is False
+    escape = QtGui.QKeyEvent(
+        QtCore.QEvent.Type.KeyPress, QtCore.Qt.Key.Key_Escape, QtCore.Qt.KeyboardModifier.NoModifier
+    )
+    assert panel.handle_key(escape) is True
+    assert panel.cancel_count == 1
+    assert panel.handle_key(escape) is False
+
+
+def test_panel_takes_its_keys_before_window_shortcuts(make_panel):
+    panel = make_panel(LOAN)
+    window = panel.window()
+    fired = []
+    shortcut = QtGui.QShortcut(QtGui.QKeySequence("5"), window)
+    shortcut.activated.connect(lambda: fired.append(True))
+    panel.le_value.setFocus()
+    QTest.keyClick(panel.le_value, QtCore.Qt.Key.Key_5)
+    assert panel.le_value.text() == "5"
+    assert fired == []
+
+
+def test_dialog_wraps_the_panel(qt_app):
+    dialog = InputDialog(LOAN)
+    try:
+        assert dialog.windowTitle() == "Ratenkredit"
+        assert dialog.panel.lbl_title.isHidden()
+        assert not dialog.panel.lbl_description.isHidden()
+        assert dialog.current_parameter().name == "Kreditbetrag"
+    finally:
+        dialog.deleteLater()
 
 
 def test_ask_values_returns_values(qt_app, monkeypatch):
@@ -350,7 +575,7 @@ def test_ask_values_returns_none_on_cancel(qt_app, monkeypatch):
     def run(dialog):
         dialog.type_text("12000")
         dialog.confirm()
-        dialog.btn_cancel.click()
+        dialog.panel.btn_cancel.click()
         return dialog.result()
 
     monkeypatch.setattr(InputDialog, "exec", run)
@@ -362,7 +587,7 @@ def test_zahl_abfragen_asks_exactly_one_parameter(qt_app, monkeypatch):
     seen = []
 
     def run(dialog):
-        seen.append(dialog.lbl_progress.text())
+        seen.append(dialog.panel.lbl_progress.text())
         dialog.type_text("42")
         dialog.confirm()
         return dialog.result()
@@ -440,7 +665,7 @@ def test_side_calculator_discard_keeps_history_entry(make_side):
     assert calls == [("NR: 2+2", "4")]
 
 
-def test_side_calculation_fills_input_field(make_dialog, monkeypatch):
+def test_side_calculation_fills_input_field(make_panel, monkeypatch):
     calls = []
 
     def run(side):
@@ -449,18 +674,18 @@ def test_side_calculation_fills_input_field(make_dialog, monkeypatch):
         return side.result()
 
     monkeypatch.setattr(SideCalculatorDialog, "exec", run)
-    dialog = make_dialog(LOAN, lambda task, result: calls.append((task, result)))
-    enter(dialog, "12000")
-    dialog.btn_side.click()
+    panel = make_panel(LOAN, lambda task, result: calls.append((task, result)))
+    enter(panel, "12000")
+    panel.btn_side.click()
 
-    assert dialog.le_value.text() == "150"
+    assert panel.le_value.text() == "150"
     assert calls == [("NR: 150×1", "150")]
-    dialog.btn_ok.click()
-    assert "0 bis 100" in dialog.lbl_error.text()
-    assert dialog.values() == [12000]
+    panel.btn_ok.click()
+    assert "0 bis 100" in panel.lbl_error.text()
+    assert panel.values() == [12000]
 
 
-def test_discarded_side_calculation_leaves_field(make_dialog, monkeypatch):
+def test_discarded_side_calculation_leaves_field(make_panel, monkeypatch):
     calls = []
 
     def run(side):
@@ -469,11 +694,11 @@ def test_discarded_side_calculation_leaves_field(make_dialog, monkeypatch):
         return side.result()
 
     monkeypatch.setattr(SideCalculatorDialog, "exec", run)
-    dialog = make_dialog(LOAN, lambda task, result: calls.append((task, result)))
-    dialog.le_value.setText("5")
-    dialog.btn_side.click()
+    panel = make_panel(LOAN, lambda task, result: calls.append((task, result)))
+    panel.le_value.setText("5")
+    panel.btn_side.click()
 
-    assert dialog.le_value.text() == "5"
+    assert panel.le_value.text() == "5"
     assert calls == [("NR: 2+2", "4")]
 
 
@@ -484,3 +709,59 @@ def test_side_calculator_continues_with_very_small_result(make_side):
     dialog.type_text("*2=")
     assert dialog.result_value == 2e-10
     assert len(calls) == 2
+
+
+def chars_fit(width):
+    return lambda text: len(text) <= width
+
+
+def test_wrap_label_breaks_at_spaces_hyphens_and_soft_hyphens():
+    assert wrap_label("Hilfe anzeigen", chars_fit(20)) == "Hilfe anzeigen"
+    assert wrap_label("Hilfe anzeigen", chars_fit(8)) == "Hilfe\nanzeigen"
+    assert wrap_label(f"Neben{SOFT_HYPHEN}rechnung", chars_fit(8)) == "Neben-\nrechnung"
+    assert wrap_label("Ein-Aus", chars_fit(4)) == "Ein-\nAus"
+    assert wrap_label("Nebenrechnung", chars_fit(6)) is None
+    assert wrap_label("Nebenrechnung", chars_fit(6), split_words=True) == "Neben-\nrechn-\nung"
+
+
+@pytest.mark.parametrize("points", [10, 24, 32])
+def test_button_grid_never_cuts_texts(qt_app, points):
+    host = QtWidgets.QWidget()
+    host.setStyleSheet(f"QWidget {{ font-size: {points}pt; }}")
+    layout = QtWidgets.QVBoxLayout(host)
+    grid = ButtonGrid("grd_test", 4)
+    labels = (f"Neben{SOFT_HYPHEN}rechnung", "Hilfe", "Fertig", f"Ab{SOFT_HYPHEN}brechen")
+    buttons = [make_button(f"btn_{index}", label.replace(SOFT_HYPHEN, "")) for index, label in
+               enumerate(labels)]
+    for button, label in zip(buttons, labels, strict=True):
+        grid.add_button(button, label)
+    layout.addWidget(grid)
+    try:
+        for width in (300, 420, 900):
+            host.resize(width, 600)
+            host.show()
+            for _ in range(3):
+                QtWidgets.QApplication.processEvents()
+            for button in buttons:
+                needed = needed_size(button, button.text())
+                assert button.width() >= needed.width(), (width, button.text())
+                assert button.height() >= needed.height(), (width, button.text())
+                assert button.geometry().right() < grid.width()
+    finally:
+        host.deleteLater()
+
+
+def test_keys_grow_with_their_font(qt_app):
+    host = QtWidgets.QWidget()
+    host.setStyleSheet("QWidget { font-size: 32pt; }")
+    key_button = make_key("btn_key_backspace", "⌫", "func")
+    key_button.setParent(host)
+    host.show()
+    try:
+        key_button.ensurePolished()
+        hint = key_button.minimumSizeHint()
+        text = key_button.fontMetrics().horizontalAdvance("⌫")
+        assert hint.width() >= text
+        assert hint.height() >= key_button.fontMetrics().height()
+    finally:
+        host.deleteLater()

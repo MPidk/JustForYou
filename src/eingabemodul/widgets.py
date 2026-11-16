@@ -1,15 +1,29 @@
-"""Gemeinsame Bausteine für die Dialoge des Eingabemoduls."""
+"""Gemeinsame Bausteine für das Eingabefeld und die Dialoge des Eingabemoduls."""
 
-from PyQt6 import QtCore, QtWidgets
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import override
+
+from PyQt6 import QtCore, QtGui, QtWidgets
 
 KEY_MIN_WIDTH = 64
 KEY_MIN_HEIGHT = 52
 BUTTON_MIN_HEIGHT = 44
 FIELD_MIN_HEIGHT = 48
+GRID_SPACING = 8
+SOFT_HYPHEN = "­"
+MIN_PIECE = "MM-"
 DIALOG_STYLE = (
     'QLineEdit[state="error"] { border: 2px solid #FF453A; }\n'
+    'QPushButton[key="true"] { padding: 0px 4px; }\n'
     "QPushButton:disabled { color: rgba(128, 128, 128, 170); background: transparent;"
     " border: 2px dashed rgba(128, 128, 128, 130); }"
+)
+REFIT_EVENTS = (
+    QtCore.QEvent.Type.FontChange,
+    QtCore.QEvent.Type.StyleChange,
+    QtCore.QEvent.Type.ShowToParent,
+    QtCore.QEvent.Type.HideToParent,
 )
 
 
@@ -31,17 +45,48 @@ def make_label(name: str, text: str = "", role: str = "") -> QtWidgets.QLabel:
     return label
 
 
-def make_key(name: str, text: str, role: str, tooltip: str = "") -> QtWidgets.QPushButton:
+class KeyButton(QtWidgets.QPushButton):
+    """
+    Taste, die nie kleiner wird, als ihr Text bei der aktuellen Schrift braucht.
+
+    Die Mindestgröße folgt aus Schrift, Rahmen und Innenabstand des Stils, damit
+    auch bei 32 pt kein Tastentext abgeschnitten wird; kleiner als
+    ``minimum_width`` × ``minimum_height`` wird sie nie.
+    """
+
+    minimum_width = KEY_MIN_WIDTH
+    minimum_height = KEY_MIN_HEIGHT
+
+    @override
+    def sizeHint(self) -> QtCore.QSize:
+        floor = QtCore.QSize(self.minimum_width, self.minimum_height)
+        return super().sizeHint().expandedTo(floor)
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return self.sizeHint()
+
+
+def make_key(
+    name: str,
+    text: str,
+    role: str,
+    tooltip: str = "",
+    min_height: int = KEY_MIN_HEIGHT,
+    min_width: int = KEY_MIN_WIDTH,
+) -> KeyButton:
     """
     Taste der Bildschirmtastatur.
 
     Tasten nehmen keinen Fokus an, damit das Eingabefeld ihn behält und
     die physische Tastatur nach einem Klick weiter dort schreibt.
     """
-    button = QtWidgets.QPushButton(text)
+    button = KeyButton(text)
+    button.minimum_height = min_height
+    button.minimum_width = min_width
     button.setObjectName(name)
     button.setProperty("role", role)
-    button.setMinimumSize(KEY_MIN_WIDTH, KEY_MIN_HEIGHT)
+    button.setProperty("key", True)
     expanding = QtWidgets.QSizePolicy.Policy.Expanding
     button.setSizePolicy(expanding, expanding)
     button.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
@@ -62,3 +107,313 @@ def make_button(name: str, text: str, role: str = "", tooltip: str = "") -> QtWi
     if tooltip:
         button.setToolTip(tooltip)
     return button
+
+
+def plain(label: str) -> str:
+    """Beschriftung ohne weiche Trennstellen, so wie sie in einer Zeile erscheint."""
+    return label.replace(SOFT_HYPHEN, "")
+
+
+def needed_size(button: QtWidgets.QPushButton, text: str) -> QtCore.QSize:
+    """Größe, die ``button`` für ``text`` braucht: Schrift, Rahmen und Innenabstand laut Stil."""
+    button.ensurePolished()
+    option = QtWidgets.QStyleOptionButton()
+    button.initStyleOption(option)
+    option.text = text
+    flags = QtCore.Qt.TextFlag.TextShowMnemonic.value
+    content = button.fontMetrics().size(flags, text)
+    contents = QtWidgets.QStyle.ContentsType.CT_PushButton
+    size = button.style().sizeFromContents(contents, option, content, button)
+    return QtCore.QSize(size).expandedTo(QtCore.QSize(1, button.minimumHeight()))
+
+
+def _pieces(label: str) -> list[tuple[str, str]]:
+    """
+    Zerlegt ``label`` in umbrechbare Stücke mit ihrer Verbindung zum nächsten Stück.
+
+    Die Verbindung ist ein Leerzeichen, nichts (nach einem Bindestrich) oder eine
+    weiche Trennstelle, die am Zeilenende als „-“ erscheint.
+    """
+    pieces: list[tuple[str, str]] = []
+    for word in label.split():
+        current = ""
+        for char in word:
+            if char == SOFT_HYPHEN:
+                if current:
+                    pieces.append((current, SOFT_HYPHEN))
+                    current = ""
+            elif char == "-" and current:
+                pieces.append((current + "-", ""))
+                current = ""
+            else:
+                current += char
+        if current:
+            pieces.append((current, " "))
+        elif pieces:
+            pieces[-1] = (pieces[-1][0], " ")
+    return pieces
+
+
+def _line(pieces: list[tuple[str, str]]) -> str:
+    text = ""
+    for index, (piece, joiner) in enumerate(pieces):
+        text += piece
+        last = index == len(pieces) - 1
+        if last and joiner == SOFT_HYPHEN:
+            text += "-"
+        elif not last and joiner == " ":
+            text += " "
+    return text
+
+
+def _split_word(word: str, fits: Callable[[str], bool]) -> list[str]:
+    """Trennt ein zu langes Wort hart mit „-“ in Stücke, die jeweils passen."""
+    lines: list[str] = []
+    rest = word
+    while len(rest) > 1 and not fits(rest):
+        cut = 1
+        while cut < len(rest) - 1 and fits(rest[: cut + 1] + "-"):
+            cut += 1
+        lines.append(rest[:cut] + "-")
+        rest = rest[cut:]
+    if rest:
+        lines.append(rest)
+    return lines
+
+
+def wrap_label(label: str, fits: Callable[[str], bool], split_words: bool = False) -> str | None:
+    """
+    Bricht ``label`` an Leerzeichen, Bindestrichen und weichen Trennstellen um.
+
+    Jede Zeile soll ``fits`` erfüllen. Passt ein einzelnes Wort nicht, wird es
+    mit ``split_words`` hart getrennt, sonst ist das Ergebnis None.
+    """
+    lines: list[str] = []
+    current: list[tuple[str, str]] = []
+    for piece in _pieces(label):
+        if current and fits(_line([*current, piece])):
+            current.append(piece)
+            continue
+        if current:
+            lines.append(_line(current))
+        current = [piece]
+        if not fits(_line(current)):
+            if not split_words:
+                return None
+            lines.extend(_split_word(_line(current), fits))
+            current = []
+    if current:
+        lines.append(_line(current))
+    return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class GridPlan:
+    """Anordnung einer ``ButtonGrid`` für eine bestimmte Breite."""
+
+    columns: int
+    texts: tuple[str, ...]
+    rows: tuple[int, ...]
+
+    @property
+    def height(self) -> int:
+        return sum(self.rows) + GRID_SPACING * max(0, len(self.rows) - 1)
+
+
+class ButtonGrid(QtWidgets.QWidget):
+    """
+    Schaltflächen in höchstens ``max_columns`` Spalten, so niedrig wie möglich.
+
+    Texte brechen bei Bedarf an Leerzeichen, Bindestrichen und weichen
+    Trennstellen (``SOFT_HYPHEN``) um, oder die Schaltflächen rücken untereinander;
+    gewählt wird die Anordnung mit der geringsten Gesamthöhe, bei Gleichstand die
+    ohne Umbruch. So wird kein Text abgeschnitten, auch nicht bei 32 pt. Die Höhe
+    hängt von der Breite ab (``heightForWidth``).
+    """
+
+    def __init__(
+        self, name: str, max_columns: int, parent: QtWidgets.QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName(name)
+        self.max_columns = max(1, max_columns)
+        self._buttons: list[QtWidgets.QPushButton] = []
+        self._labels: list[str] = []
+        self._plans: dict[int, GridPlan] = {}
+        self._timer = QtCore.QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(0)
+        self._timer.timeout.connect(self._arrange)
+        preferred = QtWidgets.QSizePolicy.Policy.Preferred
+        policy = QtWidgets.QSizePolicy(preferred, preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def add_button(
+        self, button: QtWidgets.QPushButton, label: str | None = None
+    ) -> QtWidgets.QPushButton:
+        """Nimmt ``button`` auf; ``label`` darf weiche Trennstellen enthalten."""
+        text = button.text() if label is None else label
+        button.setParent(self)
+        button.setText(plain(text))
+        self._buttons.append(button)
+        self._labels.append(text)
+        button.installEventFilter(self)
+        self._changed()
+        return button
+
+    def buttons(self) -> list[QtWidgets.QPushButton]:
+        return list(self._buttons)
+
+    def clear(self) -> None:
+        """Entfernt alle Schaltflächen (sicher auch aus deren eigenem clicked-Signal heraus)."""
+        for button in self._buttons:
+            button.removeEventFilter(self)
+            button.hide()
+            button.setObjectName("")
+            button.deleteLater()
+        self._buttons = []
+        self._labels = []
+        self._changed()
+
+    def plan(self, width: int) -> GridPlan:
+        """Spalten, Texte und Zeilenhöhen für die Breite ``width``."""
+        width = max(1, width)
+        if width not in self._plans:
+            self._plans[width] = self._make_plan(width)
+        return self._plans[width]
+
+    def _visible(self) -> list[tuple[QtWidgets.QPushButton, str]]:
+        return [
+            (button, label)
+            for button, label in zip(self._buttons, self._labels, strict=True)
+            if button.isVisibleTo(self)
+        ]
+
+    def _make_plan(self, width: int) -> GridPlan:
+        entries = self._visible()
+        if not entries:
+            return GridPlan(1, (), ())
+        count = len(entries)
+        best: GridPlan | None = None
+        for wrap in (False, True):
+            for most in range(min(self.max_columns, count), 0, -1):
+                rows = -(-count // most)
+                columns = -(-count // rows)
+                cell = (width - (columns - 1) * GRID_SPACING) // columns
+                texts = [_fit(button, label, cell, wrap) for button, label in entries]
+                fitted = [text for text in texts if text is not None]
+                if len(fitted) == count:
+                    plan = self._finish(entries, columns, fitted)
+                    if best is None or plan.height < best.height:
+                        best = plan
+        if best is not None:
+            return best
+        forced = [
+            wrap_label(label, _fits_in(button, width), split_words=True) or plain(label)
+            for button, label in entries
+        ]
+        return self._finish(entries, 1, forced)
+
+    def _finish(
+        self, entries: list[tuple[QtWidgets.QPushButton, str]], columns: int, texts: list[str]
+    ) -> GridPlan:
+        rows = []
+        for start in range(0, len(entries), columns):
+            row = range(start, min(start + columns, len(entries)))
+            rows.append(max(needed_size(entries[index][0], texts[index]).height() for index in row))
+        return GridPlan(columns, tuple(texts), tuple(rows))
+
+    def _arrange(self) -> None:
+        entries = self._visible()
+        width = self.width()
+        plan = self.plan(width)
+        top = 0
+        for row, height in enumerate(plan.rows):
+            for column in range(plan.columns):
+                index = row * plan.columns + column
+                if index >= len(entries):
+                    break
+                button = entries[index][0]
+                if button.text() != plan.texts[index]:
+                    button.setText(plan.texts[index])
+                left = column * (width + GRID_SPACING) // plan.columns
+                right = (column + 1) * (width + GRID_SPACING) // plan.columns - GRID_SPACING
+                button.setGeometry(left, top, right - left, height)
+            top += height + GRID_SPACING
+        if plan.height != self.height():
+            self.updateGeometry()
+
+    def _changed(self) -> None:
+        self._plans.clear()
+        self.updateGeometry()
+        self._timer.start()
+
+    @override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if event.type() in REFIT_EVENTS:
+            self._changed()
+        return bool(super().eventFilter(watched, event))
+
+    @override
+    def changeEvent(self, event: QtCore.QEvent) -> None:
+        if event.type() in REFIT_EVENTS:
+            self._changed()
+        super().changeEvent(event)
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._arrange()
+
+    @override
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        super().showEvent(event)
+        self._arrange()
+
+    @override
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    @override
+    def heightForWidth(self, width: int) -> int:
+        return self.plan(width).height
+
+    @override
+    def sizeHint(self) -> QtCore.QSize:
+        entries = self._visible()
+        if not entries:
+            return QtCore.QSize(0, 0)
+        rows = -(-len(entries) // min(self.max_columns, len(entries)))
+        columns = -(-len(entries) // rows)
+        widest = max(needed_size(button, plain(label)).width() for button, label in entries)
+        width = columns * widest + (columns - 1) * GRID_SPACING
+        return QtCore.QSize(width, self.heightForWidth(width))
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        """
+        Schmal genug für jede Spalte: notfalls werden Wörter hart getrennt.
+
+        Eine Mindestbreite aus dem längsten Wort würde bei großer Schrift in
+        einer schmalen Spalte den ganzen Inhalt seitlich abschneiden.
+        """
+        entries = self._visible()
+        if not entries:
+            return QtCore.QSize(0, 0)
+        width = max(needed_size(button, MIN_PIECE).width() for button, _label in entries)
+        return QtCore.QSize(width, self.heightForWidth(width))
+
+
+def _fits_in(button: QtWidgets.QPushButton, width: int) -> Callable[[str], bool]:
+    return lambda text: needed_size(button, text).width() <= width
+
+
+def _fit(button: QtWidgets.QPushButton, label: str, width: int, wrap: bool) -> str | None:
+    """Text für ``button`` in der Breite ``width``: einzeilig, mit ``wrap`` auch umbrochen."""
+    fits = _fits_in(button, width)
+    if fits(plain(label)):
+        return plain(label)
+    if not wrap:
+        return None
+    return wrap_label(label, fits)

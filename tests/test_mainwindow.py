@@ -19,10 +19,11 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QPushButton
+from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton
 
 from branchenmodule import mod_finance
 from eingabemodul.input_dialog import InputDialog
+from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import SideCalculatorDialog
 from grundrechner.mod_calcbase import CalculationError
 from mainwindow import mainwindow
@@ -30,6 +31,7 @@ from mainwindow.appearance_dialog import Appearance, AppearanceDialog
 from mainwindow.mainwindow import (
     BRANCH_ROLE,
     COUNT_ROLE,
+    ITEMS_ROLE,
     KEY_MAX,
     KEY_MIN,
     MODULE_BRANCHES,
@@ -37,6 +39,7 @@ from mainwindow.mainwindow import (
     SEGMENT_FAMILY,
     TIME_ROLE,
     WEEKDAYS,
+    Mainwindow,
     StockChart,
     make_palette,
 )
@@ -116,18 +119,27 @@ def warnings(monkeypatch):
 
 @pytest.fixture
 def asked(monkeypatch):
-    """Ersetzt das Eingabemodul: Antworten je Funktions-Key, fehlende Antwort = Abbruch."""
+    """
+    Ersetzt die Eingabe im Eingabemodul: Antworten je Funktions-Key.
+
+    Eine Antwort beendet die Eingabe sofort mit diesen Werten, eine fehlende
+    Antwort bricht ab. Eine Funktion als Antwort bekommt den Rückruf für
+    Nebenrechnungen und liefert die Werte (oder None).
+    """
     calls = []
     replies = {}
 
-    def fake_ask_values(function, parent=None, on_side_calculation=None):
-        calls.append(SimpleNamespace(function=function, parent=parent, side=on_side_calculation))
+    def fake_start(panel, function, on_side_calculation=None):
+        calls.append(SimpleNamespace(function=function, panel=panel, side=on_side_calculation))
         reply = replies.get(function.key)
         if callable(reply):
-            return reply(on_side_calculation)
-        return None if reply is None else list(reply)
+            reply = reply(on_side_calculation)
+        if reply is None:
+            panel.cancelled.emit()
+        else:
+            panel.finished.emit(list(reply))
 
-    monkeypatch.setattr(mainwindow, "ask_values", fake_ask_values)
+    monkeypatch.setattr(InputPanel, "start", fake_start)
     return SimpleNamespace(calls=calls, replies=replies)
 
 
@@ -309,7 +321,7 @@ def test_function_click_saves_entry_and_shows_result(window, asked):
     asked.replies["prozent_dazu"] = [200, 19]
     function_button(window, MOD_PERCENT, "prozent_dazu").click()
     assert history(window) == [("% dazu: Grundwert 200, Prozentsatz 19 %", "238", 4)]
-    assert asked.calls[0].parent is window
+    assert asked.calls[0].panel is window.input_panel
     assert window.last_result == 238
     assert window.input_text.endswith("\n= 238")
     assert window.just_calculated is True
@@ -539,21 +551,20 @@ def polished_size(widget):
 
 
 def test_t90_font_size_applies_at_once_to_all_open_windows(window):
-    dialog = InputDialog(window.modules[MOD_PERCENT].function("prozent_dazu"), window)
-    dialog.show()
+    window.start_function(MOD_PERCENT, window.modules[MOD_PERCENT].function("prozent_dazu"))
     side = SideCalculatorDialog(window)
     side.show()
     QApplication.processEvents()
     window.apply_appearance(appearance(window, 24))
     QApplication.processEvents()
+    panel = window.input_panel
     assert polished_size(window.status_calc_count) == 24
     assert polished_size(window.menubar) == 24
-    assert polished_size(dialog.lbl_range) == 24
-    assert polished_size(dialog.le_value) == 24
+    assert polished_size(panel.lbl_range) == 24
+    assert polished_size(panel.le_value) == 24
     assert polished_size(side.lbl_result) == 24
     assert QApplication.font().pointSize() == 24
     assert "font-size: 24pt" in window.styleSheet()
-    dialog.close()
     side.close()
 
 
@@ -574,35 +585,54 @@ def test_appearance_is_saved_and_restored(window, make_window):
     assert "font-size: 24pt" in again.styleSheet()
 
 
-def test_appearance_dialog_preview_and_cancel(window, make_window, monkeypatch):
+def test_appearance_dialog_changes_only_its_preview_until_apply(window, make_window, monkeypatch):
     seen = []
 
-    def preview_then_cancel(dialog):
+    def change_then_cancel(dialog):
         dialog.spn_size.setValue(24)
-        seen.append(window.appearance.size)
-        dialog.reject()
-        return QDialog.DialogCode.Rejected
+        dialog.set_background("#336699")
+        preview = dialog.frm_preview.styleSheet()
+        seen.append((window.appearance, "font-size: 24pt" in preview, "#336699" in preview))
+        dialog.btn_cancel.click()
+        return dialog.result()
 
-    monkeypatch.setattr(AppearanceDialog, "exec", preview_then_cancel)
+    before = window.appearance
+    monkeypatch.setattr(AppearanceDialog, "exec", change_then_cancel)
     window.open_appearance()
-    assert seen == [24]
-    assert window.appearance.size == 10
+    assert seen == [(before, True, True)]
+    assert window.appearance == before
     assert "font-size: 10pt" in window.styleSheet()
     assert make_window().appearance.size == 10
 
 
-def test_appearance_dialog_ok_applies_and_saves(window, make_window, monkeypatch):
+def test_appearance_dialog_apply_applies_and_saves(window, make_window, monkeypatch):
     def choose(dialog):
         dialog.spn_size.setValue(18)
         dialog.set_background("#FFF2CC")
-        dialog.accept()
-        return QDialog.DialogCode.Accepted
+        dialog.btn_apply.click()
+        return dialog.result()
 
     monkeypatch.setattr(AppearanceDialog, "exec", choose)
     window.act_appearance.trigger()
     assert window.appearance.size == 18
     assert window.appearance.background == "#FFF2CC"
+    assert "font-size: 18pt" in window.styleSheet()
     assert make_window().appearance.background == "#FFF2CC"
+
+
+def test_appearance_dialog_reset_brings_back_the_defaults(window, monkeypatch):
+    window.apply_appearance(Appearance("Courier New", 24, "#336699"))
+
+    def reset_and_apply(dialog):
+        dialog.btn_reset.click()
+        assert window.appearance.size == 24
+        dialog.btn_apply.click()
+        return dialog.result()
+
+    monkeypatch.setattr(AppearanceDialog, "exec", reset_and_apply)
+    window.open_appearance()
+    defaults = window.default_appearance()
+    assert window.appearance == Appearance(defaults.family, 10, BACKGROUNDS[window.theme_name])
 
 
 def test_background_reaches_window_and_dialogs(window):
@@ -612,8 +642,9 @@ def test_background_reaches_window_and_dialogs(window):
     QApplication.processEvents()
     assert dialog.grab().toImage().pixelColor(3, 3) == QColor("#336699")
     assert window.centralWidget().grab().toImage().pixelColor(3, 3) == QColor("#336699")
-    dialog.lbl_parameter.ensurePolished()
-    assert dialog.lbl_parameter.palette().color(QPalette.ColorRole.WindowText) == QColor("#FFFFFF")
+    label = dialog.panel.lbl_parameter
+    label.ensurePolished()
+    assert label.palette().color(QPalette.ColorRole.WindowText) == QColor("#FFFFFF")
     dialog.close()
 
 
@@ -877,24 +908,77 @@ def test_click_replaces_stacked_fraction_display(window):
     assert window.showing_fraction is False
 
 
-def test_click_on_other_module_entry_only_shows_hint(window, asked):
+@pytest.fixture
+def picks(window, monkeypatch):
+    """Ersetzt das Auswahlmenü für Einträge mit mehreren Werten: wählt ``picks.index``."""
+    state = SimpleNamespace(offered=[], index=0)
+
+    def choose(items, _position):
+        state.offered.append([(item.label, item.value) for item in items])
+        return None if state.index is None else items[state.index]
+
+    monkeypatch.setattr(window, "choose_item", choose)
+    return state
+
+
+def test_module_result_saves_its_single_values(window, asked):
     asked.replies["prozent_dazu"] = [200, 19]
     function_button(window, MOD_PERCENT, "prozent_dazu").click()
-    press(window, "9")
+    stored = window.connection.execute("SELECT items FROM CALCULATIONS;").fetchone()[0]
+    assert json.loads(stored) == [["Vermehrter Grundwert", "238", 238], ["Prozentwert", "38", 38]]
+    labels = [item.label for item in entry_index(window, 0, 0).data(ITEMS_ROLE)]
+    assert labels == ["Vermehrter Grundwert", "Prozentwert"]
+
+
+def test_click_on_module_entry_asks_which_value_and_replaces_typed_number(window, asked, picks):
+    asked.replies["prozent_dazu"] = [200, 19]
+    function_button(window, MOD_PERCENT, "prozent_dazu").click()
+    press(window, "5+9")
+    picks.index = 1
     window._history_clicked(entry_index(window, 0, 0))
-    assert window.input_text == "9"
-    assert "nicht ins Rechenfeld" in window.status_bar.currentMessage()
+    assert picks.offered == [[("Vermehrter Grundwert", 238), ("Prozentwert", 38)]]
+    assert window.input_text == "5+38"
+    press(window, "=")
+    assert history(window)[-1] == ("5+38", "43", 1)
 
 
-def test_click_on_primes_entry_only_shows_hint(window, asked):
+def test_closing_the_value_menu_changes_nothing(window, asked, picks):
+    asked.replies["prozent_dazu"] = [200, 19]
+    function_button(window, MOD_PERCENT, "prozent_dazu").click()
+    press(window, "7")
+    picks.index = None
+    window._history_clicked(entry_index(window, 0, 0))
+    assert window.input_text == "7"
+
+
+def test_negative_value_is_taken_in_brackets(window, picks):
+    window.connection.execute(
+        "INSERT INTO CALCULATIONS (calculation, result, branch_id, items) VALUES (?, ?, 4, ?);",
+        ("Prozentrechnung", "−5", '[["Differenz", "−5", -5]]'),
+    )
+    window.connection.commit()
+    window.refresh_list()
+    press(window, "3*")
+    window._history_clicked(entry_index(window, 0, 0))
+    assert window.input_text == "3×(−5)"
+    assert picks.offered == []
+
+
+def test_click_on_primes_entry_takes_the_count(window, asked):
     asked.replies["primzahlen"] = [0, 10]
     function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
     window._history_clicked(entry_index(window, 0, 0))
-    assert "Primzahlen" in window.input_text
-    assert "nicht ins Rechenfeld" in window.status_bar.currentMessage()
+    assert window.input_text == "4"
 
 
-def test_old_percent_entry_is_not_loaded(window):
+def test_long_primes_list_is_stored_only_once(window, asked):
+    asked.replies["primzahlen"] = [0, 1000]
+    function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
+    stored = window.connection.execute("SELECT items FROM CALCULATIONS;").fetchone()[0]
+    assert json.loads(stored) == [["Anzahl", "168", 168]]
+
+
+def test_old_entry_without_items_offers_its_plain_number(window):
     window.connection.execute(
         "INSERT INTO CALCULATIONS (calculation, result, branch_id) VALUES (?, ?, 4);",
         ("200 %dazu 19", "238"),
@@ -902,7 +986,29 @@ def test_old_percent_entry_is_not_loaded(window):
     window.connection.commit()
     window.refresh_list()
     window._history_clicked(entry_index(window, 0, 0))
-    assert window.input_text == ""
+    assert window.input_text == "238"
+
+
+def test_old_entry_with_text_result_only_shows_hint(window):
+    window.connection.execute(
+        "INSERT INTO CALCULATIONS (calculation, result, branch_id) VALUES (?, ?, 5);",
+        ("Kredit", "Rate 1054,99 €; Schlussrate 1055,00 €"),
+    )
+    window.connection.commit()
+    window.refresh_list()
+    press(window, "9")
+    window._history_clicked(entry_index(window, 0, 0))
+    assert window.input_text == "9"
+    assert "keinen Zahlenwert" in window.status_bar.currentMessage()
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [("15,4", 15.4), ("−3", -3), ("-6", -6), ("1,5E+20", 1.5e20), ("3/4", 0.75),
+     ("-1 1/2", -1.5), ("1/0", None), ("238 €", None), ("1.024", None), ("", None)],
+)
+def test_plain_result_reads_only_pure_numbers(result, expected):
+    assert Mainwindow._plain_result(result) == expected
 
 
 def test_answer_is_saved_as_number(window):
@@ -940,22 +1046,51 @@ def test_l60_ten_thousand_entries_stay_fast(window):
     assert time.perf_counter() - start < 0.5
 
 
-def test_long_results_are_shortened_in_the_history(window, asked):
+def result_table(window):
+    table = window.tbl_result
+    return [
+        (table.item(row, 0).text(), table.item(row, 1).text()) for row in range(table.rowCount())
+    ]
+
+
+def test_long_results_are_shortened_in_the_history_and_the_table(window, asked):
     asked.replies["primzahlen"] = [0, 1000000]
     function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
     assert len(entry_index(window, 0, 0).data(RESULT_ROLE)) < 310
     assert entry_index(window, 0, 0).data(QtCore.Qt.ItemDataRole.ToolTipRole)
     assert history(window)[0][0] == "Primzahlen von 0 bis 1000000"
-    text = window.input_text
-    assert len(text) < 2100
-    assert text.endswith("…")
+    assert window.input_text == "Primzahlen von 0 bis 1000000\n= 78498"
+    rows = result_table(window)
+    assert rows[0] == ("Anzahl", "78498")
+    assert len(rows[1][1]) < 2100
+    assert rows[1][1].endswith("…")
     assert window.last_result == 78498
 
 
-def test_short_primes_list_is_shown_in_full(window, asked):
+def test_result_with_several_values_shows_a_table_instead_of_the_keypad(window, asked):
     asked.replies["primzahlen"] = [10, 30]
     function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
-    assert window.input_text.endswith("11, 13, 17, 19, 23, 29")
+    assert window.stk_calc.currentWidget() is window.page_result
+    assert window.lbl_result_title.text() == "PRIMZAHLEN"
+    assert result_table(window) == [("Anzahl", "6"), ("Primzahlen", "11, 13, 17, 19, 23, 29")]
+    assert window.input_text.endswith("\n= 6")
+    window.btn_result_back.click()
+    assert window.stk_calc.currentWidget() is window.page_keypad
+
+
+def test_typing_after_a_table_result_brings_back_the_keypad(window, asked):
+    asked.replies["primzahlen"] = [10, 30]
+    function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
+    press(window, "+1=")
+    assert window.stk_calc.currentWidget() is window.page_keypad
+    assert history(window)[-1] == ("6+1", "7", 1)
+
+
+def test_result_with_one_value_stays_in_the_display(window, asked):
+    asked.replies["fakultaet"] = [5]
+    function_button(window, MOD_MATHFUNCTIONS, "fakultaet").click()
+    assert window.stk_calc.currentWidget() is window.page_keypad
+    assert window.input_text.endswith("\n= 120")
 
 
 def test_f40_clear_history_asks_first(window, monkeypatch):
@@ -1419,9 +1554,12 @@ def test_long_module_result_keeps_the_result_visible(window, asked):
     resize(window, 1100, 740)
     asked.replies["ratenkredit_laufzeit"] = [12000, 10, 12]
     function_button(window, MOD_CREDIT, "ratenkredit_laufzeit").click()
+    for _ in range(3):
+        QApplication.processEvents()
     display = window.te_calc_display
     scroll = display.verticalScrollBar()
     assert scroll.value() == scroll.maximum()
+    assert window.input_text.endswith("\n= 1054,99 €")
     assert history(window)[0][2] == 5
 
 
@@ -1447,3 +1585,179 @@ def test_repeated_fraction_toggle_saves_only_once(window):
     for _ in range(4):
         window.btn_calc_frac_toggle.click()
     assert history(window) == [("1÷8", "0,125", 1), ("0,125", "1/8", 1)]
+
+
+def start(window, module, function):
+    window.start_function(module, window.modules[module].function(function))
+    return window.input_panel
+
+
+def test_function_input_replaces_the_keypad_and_keeps_the_display(window):
+    press(window, "7")
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    assert window.stk_calc.currentWidget() is panel
+    assert window.te_calc_display.isVisible()
+    assert panel.is_active()
+    assert panel.lbl_title.text() == "% dazu"
+    assert window.input_text == "7"
+
+    for text in ("200", "19"):
+        panel.type_text(text)
+        panel.confirm()
+    assert window.stk_calc.currentWidget() is window.page_result
+    assert history(window) == [("% dazu: Grundwert 200, Prozentsatz 19 %", "238", 4)]
+    assert window.input_text.endswith("\n= 238")
+    assert result_table(window) == [("Vermehrter Grundwert", "238"), ("Prozentwert", "38")]
+
+
+def test_cancel_in_the_panel_returns_to_the_keypad(window):
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    panel.type_text("200")
+    panel.confirm()
+    panel.btn_cancel.click()
+    assert window.stk_calc.currentWidget() is window.page_keypad
+    assert window.pending_function is None
+    assert history(window) == []
+    assert "abgebrochen" in window.status_bar.currentMessage()
+
+
+def test_starting_another_function_replaces_the_running_input(window):
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    panel.type_text("200")
+    panel.confirm()
+    start(window, MOD_MATHFUNCTIONS, "fakultaet")
+    assert panel.values() == []
+    panel.type_text("5")
+    panel.confirm()
+    assert history(window) == [("Fakultät: 5!", "120", 7)]
+    assert window.stk_calc.currentWidget() is window.page_keypad
+
+
+def test_keyboard_goes_to_the_panel_while_input_runs(window):
+    activate(window)
+    press(window, "9")
+    panel = start(window, MOD_MATHFUNCTIONS, "fakultaet")
+    window.setFocus()
+    QTest.keyClicks(window, "5+")
+    assert panel.le_value.text() == "5"
+    assert window.input_text == "9"
+    QTest.keyClick(window, QtCore.Qt.Key.Key_Return)
+    assert history(window) == [("Fakultät: 5!", "120", 7)]
+    QTest.keyClicks(window, "+1")
+    QTest.keyClick(window, QtCore.Qt.Key.Key_Return)
+    assert history(window)[-1] == ("120+1", "121", 1)
+
+
+def test_escape_cancels_the_running_input(window):
+    activate(window)
+    panel = start(window, MOD_MATHFUNCTIONS, "fakultaet")
+    QTest.keyClick(window, QtCore.Qt.Key.Key_Escape)
+    assert not panel.is_active()
+    assert window.stk_calc.currentWidget() is window.page_keypad
+
+
+def test_history_value_goes_into_the_running_input(window):
+    press(window, "2+3=")
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    window._history_clicked(entry_index(window, 0, 0))
+    assert panel.le_value.text() == "5"
+    assert panel.values() == []
+    assert window.input_text == "2+3\n= 5"
+    panel.confirm()
+    assert panel.values() == [5]
+
+
+def test_history_entry_with_several_values_asks_during_input(window, picks):
+    window.connection.execute(
+        "INSERT INTO CALCULATIONS (calculation, result, branch_id, items) VALUES (?, ?, 5, ?);",
+        (
+            "Ratenkredit",
+            "Rate 1054,99 €; Zinsen gesamt 659,89 €",
+            '[["Rate", "1054,99 €", 1054.99], ["Zinsen gesamt", "659,89 €", 659.89]]',
+        ),
+    )
+    window.connection.commit()
+    window.refresh_list()
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    picks.index = 1
+    window._history_clicked(entry_index(window, 0, 0))
+    assert picks.offered == [[("Rate", 1054.99), ("Zinsen gesamt", 659.89)]]
+    assert panel.le_value.text() == "659,89"
+    assert panel.values() == []
+
+
+def test_history_value_that_does_not_fit_is_not_taken(window):
+    press(window, "2,5=")
+    panel = start(window, MOD_CREDIT, "ratenkredit_laufzeit")
+    for text in ("12000", "10"):
+        panel.type_text(text)
+        panel.confirm()
+    window._history_clicked(entry_index(window, 0, 0))
+    assert panel.le_value.text() == ""
+    assert "lässt sich nicht übernehmen" in panel.lbl_error.text()
+
+
+def test_history_click_during_a_choice_shows_hint(window):
+    press(window, "2+3=")
+    panel = start(window, MOD_FINANCE, "waehrung")
+    window._history_clicked(entry_index(window, 0, 0))
+    assert "ist eine Auswahl" in panel.lbl_error.text()
+    assert panel.values() == []
+
+
+def test_currencies_are_chosen_from_a_dropdown(window):
+    panel = start(window, MOD_FINANCE, "waehrung")
+    assert not panel.frm_select.isHidden()
+    assert panel.cmb_choice.count() == len(
+        window.modules[MOD_FINANCE].function("waehrung").parameters[0].choices
+    )
+    assert panel.grd_choices.isHidden()
+
+
+def test_grades_are_entered_as_a_list(make_window):
+    window = make_window({MOD_GRADES: all_branch_modules()[MOD_GRADES]})
+    panel = start(window, MOD_GRADES, "notenauswertung")
+    panel.type_text("1,2,2,3")
+    assert panel.le_value.text() == "1, 2, 2, 3"
+    panel.btn_done.click()
+    assert history(window)[0][0] == "Notenauswertung (Noten): 1; 2; 2; 3"
+    assert window.stk_calc.currentWidget() is window.page_result
+
+
+def test_column_widths_are_saved_and_restored(window, make_window):
+    window.showNormal()
+    window.resize(1500, 900)
+    for _ in range(3):
+        QApplication.processEvents()
+    total = sum(window.spl_main.sizes())
+    window.spl_main.setSizes([total - 700, 350, 350])
+    QApplication.processEvents()
+    wanted = window.spl_main.sizes()
+    window.spl_main.splitterMoved.emit(0, 1)
+    again = make_window()
+    again.showNormal()
+    again.resize(1500, 900)
+    for _ in range(3):
+        QApplication.processEvents()
+    assert again.spl_main.sizes() == wanted
+
+
+def test_calculator_column_is_never_wider_than_its_keys(window):
+    resize(window, 1500, 900)
+    sizes = window.spl_main.sizes()
+    window.spl_main.setSizes([sizes[0] - 400, sizes[1] + 400, sizes[2]])
+    for _ in range(3):
+        QApplication.processEvents()
+    assert window.frm_calc_body.width() <= window.frm_calc_body.maximumWidth()
+    assert window.btn_calc_7.width() == window.key_size
+
+
+def test_narrow_calculator_column_gets_smaller_keys(window):
+    resize(window, 1900, 1050)
+    large = window.key_size
+    sizes = window.spl_main.sizes()
+    window.spl_main.setSizes([sizes[0] + sizes[1] - 300, 300, sizes[2]])
+    for _ in range(3):
+        QApplication.processEvents()
+    assert KEY_MIN <= window.key_size < large
+    assert window.btn_calc_7.width() == window.key_size

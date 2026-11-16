@@ -15,6 +15,7 @@ from PyQt6.QtGui import (
     QAction,
     QColor,
     QFont,
+    QFontDatabase,
     QFontMetrics,
     QFontMetricsF,
     QImage,
@@ -32,10 +33,11 @@ from PyQt6.QtGui import (
     QTextImageFormat,
 )
 
-from database.storage import settings_path
+from database.storage import items_from_json, items_to_json, settings_path
 from db_encryption.change_password import ChangePassword
-from eingabemodul.input_dialog import ask_values
+from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import NR_PREFIX
+from eingabemodul.widgets import SOFT_HYPHEN, ButtonGrid, make_button
 from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import (
     BranchFunction,
@@ -43,6 +45,7 @@ from grundrechner.mod_calcbase import (
     CalculationResult,
     CalculatorError,
     FunctionResult,
+    ResultItem,
     format_euro,
     format_number,
     format_plain,
@@ -109,12 +112,20 @@ SETTING_FONT_FAMILY = "font_family"
 SETTING_FONT_SIZE = "font_size"
 SETTING_BACKGROUND = "background"
 SETTING_MODE = "mode/{key}"
+SETTING_SPLITTER = "layout/columns"
+SPLITTER_STRETCH = (5, 4, 3)
+MODULES_MIN_WIDTH = 430
 MAX_INPUT_DISPLAY = 2000
 RESULT_ROLE = QtCore.Qt.ItemDataRole.UserRole
 TIME_ROLE = QtCore.Qt.ItemDataRole.UserRole + 1
 BRANCH_ROLE = QtCore.Qt.ItemDataRole.UserRole + 2
 COUNT_ROLE = QtCore.Qt.ItemDataRole.UserRole + 3
 DAY_ROLE = QtCore.Qt.ItemDataRole.UserRole + 4
+ITEMS_ROLE = QtCore.Qt.ItemDataRole.UserRole + 5
+ITEM_TEXT_LIMIT = 80
+RESULT_HEADERS = ("Bezeichnung", "Wert")
+PLAIN_RESULT = re.compile(r"[-−]?[0-9]+(?:,[0-9]+)?(?:E[+-][0-9]+)?")
+NO_VALUE_MESSAGE = "Dieser Eintrag enthält keinen Zahlenwert zum Übernehmen."
 ALIGN_LEFT = QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter
 ALIGN_RIGHT = QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -620,7 +631,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         uic.loadUi(str(UI_FILE), self)
         self.keypad_keys = [
             button
-            for button in self.frm_calc_body.findChildren(QtWidgets.QPushButton)
+            for button in self.page_keypad.findChildren(QtWidgets.QPushButton)
             if button.property("role") in KEY_ROLES
         ]
         self.key_size: int | None = None
@@ -640,6 +651,8 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.status_calc_count = QtWidgets.QLabel()
         self.status_bar.addPermanentWidget(self.status_calc_count)
         self.settings = QSettings(str(settings_path()), QtCore.QSettings.Format.IniFormat)
+        self._setup_splitter()
+        self._setup_calc_pages()
         self._ensure_branches()
         self._setup_history()
         self.refresh_list()
@@ -656,6 +669,119 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._setup_keyboard()
         self.te_calc_display.installEventFilter(self)
         self.centralWidget().installEventFilter(self)
+        self.frm_calc_body.installEventFilter(self)
+
+    def _setup_splitter(self) -> None:
+        """
+        Module | Rechner | Ergebnisliste: Breiten per Maus änderbar und gespeichert.
+
+        Ohne gespeicherte Breiten gilt das Verhältnis ``SPLITTER_STRETCH``. Die
+        gesetzten Größen bestimmen auch, wie der Splitter beim Vergrößern des
+        Fensters verteilt; ohne sie richtet er sich nach den Size-Hints.
+        """
+        for index, stretch in enumerate(SPLITTER_STRETCH):
+            self.spl_main.setStretchFactor(index, stretch)
+        state = self.settings.value(SETTING_SPLITTER)
+        if not isinstance(state, QtCore.QByteArray) or not self.spl_main.restoreState(state):
+            self.spl_main.setSizes([1000 * stretch for stretch in SPLITTER_STRETCH])
+        self.spl_main.splitterMoved.connect(self._save_splitter)
+
+    def _save_splitter(self) -> None:
+        self.settings.setValue(SETTING_SPLITTER, self.spl_main.saveState())
+
+    def _setup_calc_pages(self) -> None:
+        """
+        Das Rechnergehäuse zeigt unter der Anzeige die Tastatur, das Eingabemodul
+        oder die Tabelle eines Ergebnisses mit mehreren Werten (Kap. 7.2).
+
+        Die Seiten zählen nicht für die Größe des Stapels; wie viel Höhe die
+        Anzeige abgibt, regelt allein ``_fit_calculator`` über ihre Maximalhöhe.
+        """
+        self.pending_function: tuple[str, BranchFunction] | None = None
+        self.input_panel = InputPanel()
+        self.input_panel.finished.connect(self._input_finished)
+        self.input_panel.cancelled.connect(self._input_cancelled)
+        self.stk_calc.addWidget(self.input_panel)
+        self.stk_calc.addWidget(self._build_result_page())
+        ignored = QtWidgets.QSizePolicy.Policy.Ignored
+        for index in range(self.stk_calc.count()):
+            self.stk_calc.widget(index).setSizePolicy(ignored, ignored)
+        self._select_calc_page(self.page_keypad)
+        self.input_panel.installEventFilter(self)
+        self.input_panel.wdg_input.installEventFilter(self)
+        for button in self.keypad_keys:
+            button.clicked.connect(self.show_keypad)
+
+    def _build_result_page(self) -> QtWidgets.QWidget:
+        self.page_result = QtWidgets.QWidget()
+        self.page_result.setObjectName("page_result")
+        layout = QtWidgets.QVBoxLayout(self.page_result)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self.lbl_result_title = make_label("", "section")
+        self.lbl_result_title.setObjectName("lbl_result_title")
+        layout.addWidget(self.lbl_result_title)
+        self.tbl_result = QtWidgets.QTableWidget(0, len(RESULT_HEADERS))
+        self.tbl_result.setObjectName("tbl_result")
+        self.tbl_result.setHorizontalHeaderLabels(RESULT_HEADERS)
+        self.tbl_result.verticalHeader().hide()
+        self.tbl_result.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tbl_result.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
+        self.tbl_result.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.tbl_result.setShowGrid(False)
+        self.tbl_result.setWordWrap(True)
+        self.tbl_result.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        header = self.tbl_result.horizontalHeader()
+        header.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
+        header.setDefaultAlignment(ALIGN_LEFT)
+        rows = self.tbl_result.verticalHeader()
+        rows.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+        layout.addWidget(self.tbl_result, 1)
+        self.grd_result_back = ButtonGrid("grd_result_back", 1)
+        self.btn_result_back = make_button(
+            "btn_result_back",
+            "Zurück zur Tastatur",
+            "tool",
+            "Tabelle schließen und mit dem Grundrechner weiterrechnen",
+        )
+        self.btn_result_back.setAutoDefault(False)
+        self.btn_result_back.clicked.connect(self.show_keypad)
+        self.grd_result_back.add_button(self.btn_result_back, f"Zurück zur Tas{SOFT_HYPHEN}tatur")
+        layout.addWidget(self.grd_result_back)
+        return self.page_result
+
+    def show_keypad(self) -> None:
+        """Tastatur des Grundrechners zeigen (beendet keine laufende Eingabe)."""
+        if self.stk_calc.currentWidget() is self.page_result:
+            self._show_calc_page(self.page_keypad)
+
+    def _show_calc_page(self, page: QtWidgets.QWidget) -> None:
+        """Seite im Rechnergehäuse zeigen und Tasten und Display neu einpassen."""
+        self._select_calc_page(page)
+        self.fit_timer.start()
+
+    def _select_calc_page(self, page: QtWidgets.QWidget) -> None:
+        self.stk_calc.setCurrentWidget(page)
+
+    def _show_result_table(self, title: str, items: Sequence[ResultItem]) -> None:
+        """Ergebnis mit mehreren Werten als Tabelle „Bezeichnung | Wert“ unter der Anzeige."""
+        self.lbl_result_title.setText(title.upper())
+        self.tbl_result.setRowCount(len(items))
+        for row, item in enumerate(items):
+            label = QtWidgets.QTableWidgetItem(item.label)
+            value = QtWidgets.QTableWidgetItem(self._shortened(item.text))
+            value.setTextAlignment(ALIGN_RIGHT)
+            value.setToolTip(self._shortened(item.text, MAX_DISPLAY_LENGTH))
+            self.tbl_result.setItem(row, 0, label)
+            self.tbl_result.setItem(row, 1, value)
+        self.tbl_result.scrollToTop()
+        self._show_calc_page(self.page_result)
+
+    @staticmethod
+    def _shortened(text: str, limit: int = MAX_INPUT_DISPLAY) -> str:
+        if len(text) <= limit:
+            return text
+        return text[:limit].rsplit(", ", 1)[0] + " …"
 
     def _setup_display(self):
         option = self.te_calc_display.document().defaultTextOption()
@@ -670,14 +796,20 @@ class Mainwindow(QtWidgets.QMainWindow):
             button.setSizePolicy(expanding, expanding)
 
     def _calculator_space(self):
-        """Breite und Höhe, die das Rechnergehäuse für Tasten und Display hat."""
-        main = self.lay_main
-        outer = main.contentsMargins()
+        """
+        Breite und Höhe, die das Rechnergehäuse für Tasten und Display hat.
+
+        Die Breite ist die, die der Splitter dem Gehäuse gerade gibt; vor dem
+        ersten Layout gilt der Anteil laut ``SPLITTER_STRETCH``.
+        """
+        outer = self.lay_main.contentsMargins()
         central = self.centralWidget()
-        spacing = (main.count() - 1) * main.spacing()
-        width = central.width() - outer.left() - outer.right() - spacing
-        stretch = [main.stretch(index) for index in range(main.count())]
-        share = width * stretch[main.indexOf(self.frm_calc_body)] / sum(stretch)
+        splitter = self.spl_main
+        share = float(splitter.sizes()[splitter.indexOf(self.frm_calc_body)])
+        if share <= 0:
+            handles = (splitter.count() - 1) * splitter.handleWidth()
+            width = central.width() - outer.left() - outer.right() - handles
+            share = width * SPLITTER_STRETCH[1] / sum(SPLITTER_STRETCH)
 
         frame = self.frm_calc_body
         body = self.lay_calc_body
@@ -694,32 +826,70 @@ class Mainwindow(QtWidgets.QMainWindow):
         height = central.height() - outer.top() - outer.bottom() - chrome_height
         return share - chrome_width, height, chrome_width
 
+    @staticmethod
+    def _keypad_extent(count: int, key: int) -> int:
+        """Breite bzw. Höhe von ``count`` Tasten samt gerundeten Abständen, wie im Layout."""
+        return count * key + (count - 1) * round(key * KEY_GAP_SHARE)
+
     def _key_size(self, width, height):
-        """Tastengröße wie clamp(): so groß, wie Fensterhöhe und Rechneranteil erlauben."""
+        """
+        Tastengröße wie clamp(): so groß, wie Fensterhöhe und Rechneranteil erlauben.
+
+        Die Tasten müssen samt gerundeter Abstände in die Breite passen; schon ein
+        Pixel zu wenig macht eine Spalte schmaler, und Qt zeichnet sie dann eckig.
+        """
         keypad = self.lay_calc_keypad
         columns, rows = keypad.columnCount(), keypad.rowCount()
         keypad_rows = rows + (rows - 1) * KEY_GAP_SHARE
         display = self.te_calc_display
         chrome = display.height() - display.viewport().height()
         chrome += 2 * display.document().documentMargin()
-        from_width = width / (columns + (columns - 1) * KEY_GAP_SHARE)
         from_height = min(
             (height - display.minimumHeight()) / keypad_rows,
             (height - chrome) / (keypad_rows + DISPLAY_KEY_RESERVE),
         )
-        key = int(min(from_width, from_height)) // 2 * 2
-        return max(KEY_MIN, min(KEY_MAX, key))
+        key = int(min(from_height, KEY_MAX)) // 2 * 2
+        while key > KEY_MIN and self._keypad_extent(columns, key) > width:
+            key -= 2
+        return max(KEY_MIN, key)
 
     def _fit_calculator(self):
-        width, height, chrome_width = self._calculator_space()
-        key = self._key_size(width, height)
-        gap = round(key * KEY_GAP_SHARE)
+        """
+        Tasten so groß wie möglich (``_key_size``), Display bekommt die restliche Höhe.
+
+        Breiter als für die größten Tasten, die die Höhe erlaubt, wird das Gehäuse
+        nicht; schmaler ziehen lässt es sich bis zur kleinsten Tastengröße. Beides
+        mindestens so breit, wie das Eingabemodul ohne Abschneiden braucht (wichtig
+        bei großer Schrift); ebenso bleibt die Modulspalte so breit wie ihr Inhalt.
+        Während einer Parametereingabe gibt das Display so viel Höhe ab, wie das
+        Eingabemodul braucht, höchstens bis auf seine Mindesthöhe.
+        """
         keypad = self.lay_calc_keypad
         columns, rows = keypad.columnCount(), keypad.rowCount()
+        width, height, chrome_width = self._calculator_space()
+        widest = self._key_size(float(QtWidgets.QWIDGETSIZE_MAX), height)
+        panel = self.input_panel.minimum_width()
+        body = self.frm_calc_body
+        maximum = max(self._keypad_extent(columns, widest), panel) + chrome_width
+        minimum = max(self._keypad_extent(columns, KEY_MIN), panel) + chrome_width
+        modules = max(MODULES_MIN_WIDTH, self.lay_modules.minimumSize().width())
+        if (
+            body.maximumWidth() != maximum
+            or body.minimumWidth() != minimum
+            or self.wdg_modules.minimumWidth() != modules
+        ):
+            body.setMinimumWidth(minimum)
+            body.setMaximumWidth(maximum)
+            self.wdg_modules.setMinimumWidth(modules)
+            self.spl_main.refresh()
+            width, height, chrome_width = self._calculator_space()
+        key = self._key_size(width, height)
+        gap = round(key * KEY_GAP_SHARE)
         display = self.te_calc_display
-        display.setMaximumHeight(
-            max(display.minimumHeight(), int(height) - rows * key - (rows - 1) * gap)
-        )
+        free = int(height) - self._keypad_extent(rows, key)
+        if self.stk_calc.currentWidget() is self.input_panel:
+            free = min(free, int(height) - self.input_panel.sizeHint().height())
+        display.setMaximumHeight(max(display.minimumHeight(), free))
         if key != self.key_size:
             self.key_size = key
             keypad.setHorizontalSpacing(gap)
@@ -727,7 +897,6 @@ class Mainwindow(QtWidgets.QMainWindow):
             for button in self.keypad_keys:
                 button.setMinimumSize(KEY_MIN, KEY_MIN)
                 button.setMaximumSize(key, key)
-            self.frm_calc_body.setMaximumWidth(columns * key + (columns - 1) * gap + chrome_width)
             self.frm_calc_body.setStyleSheet(theme.keypad_stylesheet(key))
         self._render_display()
 
@@ -821,11 +990,11 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     def start_function(self, key: str, function: BranchFunction) -> None:
         """
-        Funktion eines Branchenmoduls ausführen (Kap. 7.2).
+        Funktion eines Branchenmoduls starten (Kap. 7.2).
 
-        Das Eingabemodul fragt die Parameter ab; Abbruch erzeugt keinen
-        Eintrag (/T80/), ein Rechenfehler nur eine Meldung (/M120/).
-        Funktionen mit Netzwerkzugriff laufen im Hintergrund.
+        Das Eingabemodul ersetzt im Rechnergehäuse die Tastatur und fragt die
+        Parameter ab; die Anzeige bleibt sichtbar. Eine laufende Eingabe wird
+        dabei verworfen. Gerechnet wird in ``_input_finished``.
         """
         page = self.module_pages[key]
         self.show_module(key)
@@ -833,10 +1002,35 @@ class Mainwindow(QtWidgets.QMainWindow):
         if button is not None and not button.isEnabled():
             self.status_bar.showMessage(f"„{function.title}“ läuft noch.", STATUS_MESSAGE_TIME)
             return
-        values = ask_values(function, self, on_side_calculation=self._save_side_calculation)
-        if values is None:
-            self.status_bar.showMessage("Berechnung abgebrochen.", STATUS_MESSAGE_TIME)
+        self.pending_function = (key, function)
+        self._show_calc_page(self.input_panel)
+        self._set_shortcuts_enabled(False)
+        self.input_panel.start(function, self._save_side_calculation)
+
+    def _close_input(self) -> tuple[str, BranchFunction] | None:
+        pending = self.pending_function
+        self.pending_function = None
+        self._show_calc_page(self.page_keypad)
+        self._set_shortcuts_enabled(True)
+        return pending
+
+    def _input_cancelled(self) -> None:
+        """Abbruch im Eingabemodul: kein Eintrag (/T80/), zurück zur Tastatur."""
+        self._close_input()
+        self.status_bar.showMessage("Berechnung abgebrochen.", STATUS_MESSAGE_TIME)
+
+    def _input_finished(self, values: list[float]) -> None:
+        """
+        Alle Parameter sind eingegeben: rechnen und das Ergebnis zeigen.
+
+        Ein Rechenfehler erzeugt nur eine Meldung (/M120/). Funktionen mit
+        Netzwerkzugriff laufen im Hintergrund.
+        """
+        pending = self._close_input()
+        if pending is None:
             return
+        key, function = pending
+        button = self.module_pages[key].buttons.get(function.key)
 
         def show(result: FunctionResult) -> None:
             self._show_function_result(key, function, values, result)
@@ -851,14 +1045,59 @@ class Mainwindow(QtWidgets.QMainWindow):
             return
         show(result)
 
+    def _set_shortcuts_enabled(self, enabled: bool) -> None:
+        """Während der Parametereingabe gehören die Tasten dem Eingabemodul."""
+        for shortcut in self.key_shortcuts:
+            shortcut.setEnabled(enabled)
+
     def _show_function_result(
         self, key: str, function: BranchFunction, values: Sequence[float], result: FunctionResult
     ) -> None:
-        self._save_calculation(result.task, result.result, MODULE_BRANCHES[key])
+        """
+        Ergebnis speichern und zeigen.
+
+        Ergebnisse mit mehreren Einzelwerten erscheinen zusätzlich als Tabelle
+        statt der Tastatur; die Anzeige zeigt dann nur den wichtigsten Wert.
+        Läuft gerade eine andere Eingabe, bleibt das Eingabemodul sichtbar.
+        """
+        self._save_calculation(
+            result.task, result.result, MODULE_BRANCHES[key], self._stored_items(result)
+        )
         self.last_result = result.value
-        self._show_result(result.task, result.result)
+        if len(result.items) > 1:
+            self._show_result(result.task, self._main_text(result))
+            if not self.input_panel.is_active():
+                self._show_result_table(function.title, result.items)
+        else:
+            self._show_result(result.task, result.result)
         if key == MOD_FINANCE and function.key == STOCK_FUNCTION:
             self._show_stock_history(function, values, result.extra)
+
+    @staticmethod
+    def _main_text(result: FunctionResult) -> str:
+        """Text des Einzelwerts, der ``result.value`` ist (für die große Anzeige)."""
+        for item in result.items:
+            if item.value is not None and item.value == result.value:
+                return item.text
+        return format_number(result.value)
+
+    @staticmethod
+    def _stored_items(result: FunctionResult) -> tuple[ResultItem, ...]:
+        """
+        Einzelwerte für die Spalte ITEMS.
+
+        Ohne Einzelwerte gilt ``value`` als einziger Wert. Lange Texte (z. B. die
+        Primzahlliste) stehen schon im Ergebnistext und werden nicht doppelt
+        gespeichert: ohne Zahlenwert entfällt der Eintrag, sonst bleibt nur der Wert.
+        """
+        items = result.items or (ResultItem("Ergebnis", result.result, result.value),)
+        stored = []
+        for item in items:
+            if len(item.text) <= ITEM_TEXT_LIMIT:
+                stored.append(item)
+            elif item.value is not None:
+                stored.append(ResultItem(item.label, "", item.value))
+        return tuple(stored)
 
     def _show_result(self, task: str, result: str) -> None:
         shown = result
@@ -886,8 +1125,21 @@ class Mainwindow(QtWidgets.QMainWindow):
         if event.type() == QtCore.QEvent.Type.Resize and obj in (
             self.centralWidget(),
             self.te_calc_display,
+            self.frm_calc_body,
         ):
             self.fit_timer.start()
+        if (
+            event.type() == QtCore.QEvent.Type.LayoutRequest
+            and obj in (self.input_panel, self.input_panel.wdg_input)
+            and self.stk_calc.currentWidget() is self.input_panel
+        ):
+            self.fit_timer.start()
+        if (
+            obj is self.te_calc_display
+            and event.type() == QtCore.QEvent.Type.KeyPress
+            and self.input_panel.is_active()
+        ):
+            return self.input_panel.handle_key(event)
         if (
             obj is self.te_calc_display
             and event.type() == QtCore.QEvent.Type.KeyPress
@@ -1321,13 +1573,17 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.connection.commit()
         self.refresh_list()
 
-    def _save_calculation(self, expression: str, value: str, branch_id: int):
+    def _save_calculation(
+        self, expression: str, value: str, branch_id: int, items: Sequence[ResultItem] = ()
+    ):
+        """Eintrag in der Ergebnisliste; ``items`` landen als JSON in der Spalte ITEMS."""
+        stored = items_to_json(items) if items else None
         try:
             cur = self.connection.cursor()
             cur.execute(
-                "INSERT INTO CALCULATIONS (calculation, result, branch_id) "
-                "VALUES (?, ?, ?);",
-                (expression, value, branch_id),
+                "INSERT INTO CALCULATIONS (calculation, result, branch_id, items) "
+                "VALUES (?, ?, ?, ?);",
+                (expression, value, branch_id, stored),
             )
             self.connection.commit()
         except Exception as e:
@@ -1336,7 +1592,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             )
             return
 
-        self._add_history_entry(expression, value, branch_id)
+        self._add_history_entry(expression, value, branch_id, tuple(items))
 
     def _insert(self, text: str, is_operator: bool = False):
         """
@@ -1360,7 +1616,7 @@ class Mainwindow(QtWidgets.QMainWindow):
 
         cur.execute(
             "SELECT c.calculation, substr(c.result, 1, ?), "
-            "datetime(c.created_on, 'localtime'), b.branch "
+            "datetime(c.created_on, 'localtime'), b.branch, c.items "
             "FROM CALCULATIONS c JOIN REF_BRANCHES b ON c.branch_id = b.id order by c.id desc;",
             (MAX_DISPLAY_LENGTH + 1,),
         )
@@ -1373,8 +1629,12 @@ class Mainwindow(QtWidgets.QMainWindow):
             header = QStandardItem(self._day_label(day))
             header.setData(day, DAY_ROLE)
             header.setData(len(entries), COUNT_ROLE)
-            for calculation, result, created_on, branch in entries:
-                header.appendRow(self._history_entry(calculation, result, created_on, branch))
+            for calculation, result, created_on, branch, items in entries:
+                header.appendRow(
+                    self._history_entry(
+                        calculation, result, created_on, branch, items_from_json(items)
+                    )
+                )
             self.history_model.appendRow(header)
             if self.day_states.get(day, position == 0):
                 self.tv_calc_history.expand(header.index())
@@ -1386,7 +1646,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             "gespeicherte Berechnungen: " + str(self.get_calculation_count())
         )
 
-    def _add_history_entry(self, calculation, result, branch_id):
+    def _add_history_entry(self, calculation, result, branch_id, items=()):
         now = datetime.now()
         day = now.strftime("%Y-%m-%d")
         header = self.history_model.item(0)
@@ -1402,14 +1662,18 @@ class Mainwindow(QtWidgets.QMainWindow):
                 self.tv_calc_history.setExpanded(previous.index(), is_open)
 
         entry = self._history_entry(
-            calculation, result, now.strftime("%Y-%m-%d %H:%M:%S"), BRANCH_NAMES[branch_id]
+            calculation,
+            result,
+            now.strftime("%Y-%m-%d %H:%M:%S"),
+            BRANCH_NAMES[branch_id],
+            items,
         )
         header.insertRow(0, entry)
         header.setData(header.data(COUNT_ROLE) + 1, COUNT_ROLE)
         self._update_calculation_count()
 
     @staticmethod
-    def _history_entry(calculation, result, created_on, branch):
+    def _history_entry(calculation, result, created_on, branch, items=()):
         shortened = result
         if len(result) > MAX_DISPLAY_LENGTH:
             shortened = result[:MAX_DISPLAY_LENGTH] + " …"
@@ -1418,6 +1682,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         entry.setData(shortened, RESULT_ROLE)
         entry.setData(created_on[11:16], TIME_ROLE)
         entry.setData(branch, BRANCH_ROLE)
+        entry.setData(tuple(items), ITEMS_ROLE)
         if len(calculation) + len(result) > TOOLTIP_FROM_LENGTH:
             entry.setToolTip(f"<p>{escape(calculation)}<br><b>{escape(shortened)}</b></p>")
         return entry
@@ -1441,18 +1706,112 @@ class Mainwindow(QtWidgets.QMainWindow):
             self._toggle_day(index)
 
     def _load_history_entry(self, index):
-        """Nur Grundrechner-Einträge (auch Nebenrechnungen) lassen sich weiterrechnen."""
+        """
+        Eintrag der Ergebnisliste übernehmen.
+
+        Während einer Parametereingabe kommt ein Wert des Eintrags ins Eingabefeld
+        (geprüft wird mit „OK“). Sonst lädt ein Grundrechner-Eintrag (auch eine
+        Nebenrechnung) seinen Ausdruck, alle anderen geben einen Wert ins Rechenfeld.
+        Hat ein Eintrag mehrere Werte, fragt ein Menü, welcher gemeint ist.
+        """
+        if self.input_panel.is_active():
+            self._offer_history_value(index)
+            return
         calculation = index.data().removeprefix(NR_PREFIX)
         is_basic = index.data(BRANCH_ROLE) == BRANCH_NAMES[BRANCH_BASIC]
-        if not is_basic or not self._is_calculation(calculation):
-            self.status_bar.showMessage(
-                "Dieser Eintrag lässt sich nicht ins Rechenfeld übernehmen.", STATUS_MESSAGE_TIME
-            )
+        if is_basic and self._is_calculation(calculation):
+            self.show_keypad()
+            self._set_input(calculation)
+            self.just_calculated = False
+            self.showing_fraction = False
             return
+        item = self._history_value(index)
+        if item is not None and item.value is not None:
+            self.show_keypad()
+            self._insert_value(item.value)
 
-        self._set_input(calculation)
-        self.just_calculated = False
+    def _insert_value(self, value: float) -> None:
+        """
+        Wert ins Rechenfeld: ersetzt eine gerade getippte Zahl, sonst wird er angehängt.
+
+        Negative Werte stehen in Klammern, damit sie nach einem Operator eindeutig sind.
+        """
+        text = format_plain(value)
+        if value < 0:
+            text = f"({text})"
         self.showing_fraction = False
+        if self.just_calculated:
+            self.just_calculated = False
+            self._set_input(text)
+            return
+        match = TRAILING_NUMBER.search(self.input_text)
+        start = len(self.input_text) if match is None else match.start()
+        self._set_input(self.input_text[:start] + text)
+
+    def _offer_history_value(self, index) -> None:
+        panel = self.input_panel
+        if not panel.accepts_numbers():
+            panel.show_choice_hint()
+            return
+        item = self._history_value(index)
+        if item is not None and item.value is not None:
+            panel.offer_value(item.value)
+
+    def _history_value(self, index) -> ResultItem | None:
+        """
+        Der Wert, den ein Eintrag zum Übernehmen anbietet, oder None.
+
+        Einträge ohne gespeicherte Einzelwerte (ältere Datenbanken, Grundrechner)
+        bieten ihr Ergebnis an, wenn es eine reine Zahl ist.
+        """
+        items = [item for item in index.data(ITEMS_ROLE) or () if item.value is not None]
+        if not items:
+            value = self._plain_result(index.data(RESULT_ROLE))
+            if value is None:
+                self.status_bar.showMessage(NO_VALUE_MESSAGE, STATUS_MESSAGE_TIME)
+                return None
+            return ResultItem("Ergebnis", index.data(RESULT_ROLE), value)
+        if len(items) == 1:
+            return items[0]
+        rect = self.tv_calc_history.visualRect(index)
+        position = self.tv_calc_history.viewport().mapToGlobal(rect.bottomLeft())
+        return self.choose_item(items, position)
+
+    def choose_item(
+        self, items: Sequence[ResultItem], position: QtCore.QPoint
+    ) -> ResultItem | None:
+        """Menü mit den Einzelwerten eines Eintrags; None, wenn nichts gewählt wurde."""
+        menu = QtWidgets.QMenu(self)
+        menu.setObjectName("menu_take_value")
+        menu.setToolTipsVisible(True)
+        title = menu.addAction("Welcher Wert soll übernommen werden?")
+        title.setEnabled(False)
+        menu.addSeparator()
+        for position_in_list, item in enumerate(items):
+            shown = item.text or format_number(item.value or 0.0)
+            action = menu.addAction(f"{item.label}: {shown}")
+            action.setData(position_in_list)
+        try:
+            chosen = menu.exec(position)
+            picked = None if chosen is None else chosen.data()
+        finally:
+            menu.deleteLater()
+        return items[picked] if isinstance(picked, int) else None
+
+    @staticmethod
+    def _plain_result(text: str | None) -> float | None:
+        """Zahlenwert eines Ergebnistexts, der nur aus einer Zahl oder einem Bruch besteht."""
+        cleaned = (text or "").strip()
+        if PLAIN_RESULT.fullmatch(cleaned):
+            return float(cleaned.replace("−", "-").replace(",", "."))
+        match = FRACTION_TEXT.fullmatch(cleaned)
+        if match is None:
+            return None
+        sign, whole, numerator, denominator = match.groups()
+        if int(denominator) == 0:
+            return None
+        value = int(whole or 0) + fraction_to_decimal(int(numerator), int(denominator))
+        return -value if sign else value
 
     def _is_calculation(self, calculation):
         try:
@@ -1530,20 +1889,24 @@ class Mainwindow(QtWidgets.QMainWindow):
             background = theme.BACKGROUNDS[self.theme_name]
         return Appearance(family, clamp_font_size(appearance.size), background)
 
+    def default_appearance(self) -> Appearance:
+        """Standarddarstellung für „Zurücksetzen“: Systemschrift, 10 pt, Hintergrund des Themes."""
+        family = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
+        return Appearance(family, theme.BASE_FONT_SIZE, theme.BACKGROUNDS[self.theme_name])
+
     def open_appearance(self) -> None:
-        """Darstellungsdialog; jede Änderung wirkt sofort auf alle offenen Fenster (/T90/)."""
-        dialog = AppearanceDialog(self.appearance, self)
-        dialog.previewed.connect(self.preview_appearance)
+        """
+        Darstellungsdialog: Änderungen zeigt nur seine Vorschau.
+
+        Erst „Übernehmen“ wendet sie auf alle offenen Fenster an (/T90/) und
+        speichert sie; „Abbrechen“ lässt das Programm unverändert.
+        """
+        dialog = AppearanceDialog(self.appearance, self.default_appearance(), self)
         try:
             if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
                 self.apply_appearance(dialog.appearance())
         finally:
             dialog.deleteLater()
-
-    def preview_appearance(self, appearance: Appearance) -> None:
-        """Vorschau aus dem Darstellungsdialog: sofort anwenden, noch nicht speichern."""
-        self.appearance = self._checked_appearance(appearance)
-        self._refresh_style()
 
     def apply_appearance(self, appearance: Appearance) -> None:
         """Darstellung anwenden und für den nächsten Start speichern (/M100/, /W30/)."""
@@ -1585,7 +1948,15 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._fit_calculator()
 
     @override
+    def keyPressEvent(self, event):
+        """Tasten ohne Ziel landen während einer Parametereingabe im Eingabemodul."""
+        if self.input_panel.is_active() and self.input_panel.handle_key(event):
+            return
+        super().keyPressEvent(event)
+
+    @override
     def closeEvent(self, event):
+        self._save_splitter()
         self._close_db()
         event.accept()
 

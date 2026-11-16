@@ -212,6 +212,8 @@ QPushButton[role="module"]:checked {
 
 /* ---------- Branchenmodul: Funktionen als große Schaltflächen ---------- */
 QLabel[role="heading"] { color: #FFFFFF; font-size: 20px; font-weight: 700; }
+QWidget#pnl_input QLabel[role="heading"] { font-size: 17px; }
+QWidget#pnl_input QPushButton[role="tool"] { font-size: 14px; }
 QScrollArea[role="functions"],
 QScrollArea[role="functions"] > QWidget#qt_scrollarea_viewport,
 QWidget#wdg_function_list { background: transparent; border: none; }
