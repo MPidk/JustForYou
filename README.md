@@ -13,5 +13,76 @@ WINDOWS - Rechnermodul
     .venv\Scripts\Activate.ps1
     python -m pip install -e ".[dev]"
 starten via: python -m ruff check;
-typprüfung via: python -m mypy, vorher sollte: pip install mypy ausgeführt werden
+typprüfung via: python -m mypy (mypy ist in den dev-Extras enthalten)
 
+## Starten aus dem Quellcode
+
+    python main.py
+
+## Datenablage
+
+Ergebnisliste und Einstellungen liegen im Benutzerprofil unter
+`%APPDATA%\JustForYou` (Pflichtenheft Kap. 8):
+
+| Datei | Inhalt |
+|---|---|
+| `ergebnisliste.db` | Ergebnisliste, mit SQLCipher (AES) verschlüsselt |
+| `einstellungen.ini` | Einstellungen der Oberfläche (QSettings im INI-Format) |
+
+Mit der Umgebungsvariable `JFY_DATA_DIR` lässt sich ein anderer Ordner wählen,
+z. B. zum Testen:
+
+    $env:JFY_DATA_DIR = "$env:TEMP\jfy-test"
+    python main.py
+
+Die frühere Datei `src/database/database_encr.db` wird nicht mehr verwendet.
+
+## Erster Start
+
+Gibt es noch keine Ergebnisliste, fragt JustForYou zuerst nach einem neuen
+Passwort (mindestens 4 Zeichen, mit Wiederholung) und legt damit die
+verschlüsselte Ergebnisliste an. Bei jedem weiteren Start wird dieses Passwort
+abgefragt. Nach drei falschen Eingaben wird die Ergebnisliste gelöscht. Das
+Passwort lässt sich im Programm unter den Einstellungen ändern.
+
+## Modulauswahl (höchstens 3 Branchenmodule)
+
+Welche Branchenmodule ein Kunde erhält, steht in
+`src/modulregister/build_config.py`:
+
+    CUSTOMER_MODULES = ("mod_percent", "mod_credit", "mod_mathfunctions")
+
+Mögliche Module: `mod_percent`, `mod_credit`, `mod_mathfunctions`, `mod_grades`,
+`mod_it`, `mod_finance`. Je Kunde sind höchstens drei Module erlaubt; mehr
+Module oder unbekannte Namen führen zu einer Fehlermeldung. Beim Start wird
+jedes gewählte Modul mit einer Beispielrechnung geprüft und nur geladen, wenn
+es vorhanden ist und richtig rechnet. Fremde Module werden nicht nachgeladen.
+
+Im Quellcode-Betrieb kann die Auswahl zum Ausprobieren ersetzt werden
+(in der .exe wird die Variable ignoriert):
+
+    $env:JFY_MODULES = "mod_grades,mod_it,mod_finance"
+    python main.py
+
+## .exe bauen
+
+    python -m pip install -e ".[build]"
+    pyinstaller justforyou.spec
+
+Das Ergebnis ist der Ordner `dist\JustForYou` mit `JustForYou.exe` und den
+Bibliotheken; er wird ohne Installationsprogramm als Ganzes ausgeliefert. In die
+.exe kommen nur die Module aus `build_config.py`.
+
+Nach dem Kopieren auf den Zielrechner einmal die Module prüfen lassen:
+
+    $p = Start-Process dist\JustForYou\JustForYou.exe -ArgumentList "--register-modules" -Wait -PassThru
+    $p.ExitCode
+
+Exit-Code 0 bedeutet: alle gewählten Module sind vorhanden und rechnen richtig.
+Das Ergebnis steht zusätzlich in `modules.db` neben der .exe. Diese Datei ist nur
+ein Protokoll, sie schaltet keine Module frei.
+
+## Tests und Coverage
+
+    python -m pytest
+    python -m pytest --cov=src --cov-report=term-missing

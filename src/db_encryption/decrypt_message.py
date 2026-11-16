@@ -1,78 +1,40 @@
-import os
 import sys
 from pathlib import Path
 
 from config import MAX_DECRYPT_TRYS, NOTIFY_MAX_DECRYPT_TRY
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSlot
-from sqlcipher3 import dbapi2 as sqlite
+
+from database.storage import database_path, open_database
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "decrypt_message.ui"
 
-DB_PATH = BASE_DIR.parents[1] /  "src" / "database" / "database_encr.db"
-
 
 class DecryptMessage(QtWidgets.QDialog):
-    def __init__(self):
+    def __init__(self, path: Path | None = None):
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
+        self.setWindowTitle("Ergebnisliste entsperren")
 
+        self.db_path = path or database_path()
         self.pw_trys = 0
         self.pb_decrypt.setValue(0)
         self.le_password.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
 
         self.connection = None
-        self.password = None
+        self.password: str | None = None
 
         self.bb_decrypt.accepted.connect(self.try_decrypt)
         self.bb_decrypt.rejected.connect(self.reject)
 
     def _try_open_database(self, password: str):
-        if not DB_PATH.exists():
-            QtWidgets.QMessageBox.critical(self, "Fehler", f"DB nicht gefunden:\n{DB_PATH}")
-            return None
-
-        def open_with_pragmas(pragmas):
-            conn = sqlite.connect(str(DB_PATH))
-            cur = conn.cursor()
-            for p in pragmas:
-                cur.execute(p)
-
-            cur.execute(
-                "SELECT name FROM sqlite_master "
-                "WHERE type='table' AND name='CALCULATIONS';"
+        if not self.db_path.is_file():
+            QtWidgets.QMessageBox.critical(
+                self, "Fehler", f"DB nicht gefunden:\n{self.db_path}"
             )
-            row = cur.fetchone()
-            if not row:
-                raise sqlite.DatabaseError("Tabelle CALCULATIONS fehlt")
-            return conn
-
-        safe_pw = password.replace("'", "''")
-
-        candidates = [
-            [f"PRAGMA key = '{safe_pw}';"],
-            [f"PRAGMA key = '{safe_pw}';", "PRAGMA cipher_compatibility = 3;"],
-            [
-                f"PRAGMA key = '{safe_pw}';",
-                "PRAGMA cipher_page_size = 1024;",
-                "PRAGMA kdf_iter = 64000;",
-                "PRAGMA cipher_hmac_algorithm = HMAC_SHA1;",
-                "PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA1;",
-            ],
-        ]
-
-        for pragmas in candidates:
-            conn = None
-            try:
-                conn = open_with_pragmas(pragmas)
-                return conn
-            except Exception as e:
-                print("Decrypt-Versuch fehlgeschlagen:", pragmas, "->", e)
-                if conn is not None:
-                    conn.close()
-
-        return None
+            return None
+        return open_database(self.db_path, password)
 
     def try_decrypt(self):
         pw = self.le_password.text()
@@ -96,7 +58,7 @@ class DecryptMessage(QtWidgets.QDialog):
                 )
                 return
             if self.pw_trys >= MAX_DECRYPT_TRYS:
-                os.remove(str(DB_PATH))
+                self.db_path.unlink(missing_ok=True)
                 self.pb_decrypt.setValue(100)
                 QtWidgets.QMessageBox.critical(
                     self,

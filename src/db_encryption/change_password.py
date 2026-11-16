@@ -1,6 +1,9 @@
 from PyQt6 import QtWidgets
 from sqlcipher3 import dbapi2 as sqlite
 
+from database import storage
+from db_encryption.setup_password import password_problem
+
 
 class ChangePassword(QtWidgets.QDialog):
     def __init__(self, connection, parent=None):
@@ -53,16 +56,9 @@ class ChangePassword(QtWidgets.QDialog):
         new_password = self.le_password.text()
         confirmation = self.le_password_confirm.text()
 
-        if not new_password:
-            QtWidgets.QMessageBox.warning(
-                self, "Fehler", "Bitte ein neues Passwort eingeben."
-            )
-            return
-
-        if new_password != confirmation:
-            QtWidgets.QMessageBox.warning(
-                self, "Fehler", "Die Passwörter stimmen nicht überein."
-            )
+        problem = password_problem(new_password, confirmation)
+        if problem is not None:
+            QtWidgets.QMessageBox.warning(self, "Fehler", problem)
             self.le_password_confirm.clear()
             self.le_password_confirm.setFocus()
             return
@@ -71,16 +67,8 @@ class ChangePassword(QtWidgets.QDialog):
         QtWidgets.QApplication.processEvents()
 
         try:
-            self.connection.commit()
-
-            escaped_password = new_password.replace("'", "''")
-            cur = self.connection.cursor()
-            cur.execute(f"PRAGMA rekey = '{escaped_password}';")
-
-            cur.execute("SELECT name FROM sqlite_master LIMIT 1;")
-            cur.fetchone()
-
-        except sqlite.DatabaseError as error:
+            storage.change_password(self.connection, new_password)
+        except (ValueError, sqlite.DatabaseError) as error:
             self.pb_progress.setValue(0)
             QtWidgets.QMessageBox.critical(
                 self, "Fehler", f"Passwortänderung fehlgeschlagen:\n{error}"

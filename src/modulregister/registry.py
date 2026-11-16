@@ -1,6 +1,17 @@
-import contextlib
+"""
+Modulregister: welche Branchenmodule beim Programmstart geladen werden.
+
+Die Auswahl steht fest in der Build-Konfiguration (``build_config``). Geladen
+wird ein Modul nur, wenn es gewählt, vorhanden und im Selbsttest korrekt ist.
+Der Selbsttest nutzt ausschließlich die Schnittstelle ``branch_module()``.
+``modules.db`` ist nur das Protokoll von ``--register-modules`` und schaltet
+keine Module frei.
+"""
+
 import importlib
 import importlib.util
+import math
+import os
 import sqlite3
 import sys
 from collections.abc import Callable, Sequence
@@ -9,13 +20,22 @@ from datetime import datetime
 from pathlib import Path
 from types import ModuleType
 
-PACKAGE = "branchenmodule"
-REGISTRY_FILE = "modules.db"
+from grundrechner.mod_calcbase import BranchModule, ParameterDef
+from modulregister.build_config import CUSTOMER_MODULES, MAX_BRANCH_MODULES
 
+PACKAGE = "branchenmodule"
+FACTORY = "branch_module"
+REGISTRY_FILE = "modules.db"
+MODULES_ENV = "JFY_MODULES"
+
+MOD_PERCENT = "mod_percent"
 MOD_CREDIT = "mod_credit"
-MOD_FINANCE = "mod_finance"
+MOD_MATHFUNCTIONS = "mod_mathfunctions"
 MOD_GRADES = "mod_grades"
 MOD_IT = "mod_it"
+MOD_FINANCE = "mod_finance"
+
+GRADES_MODE = "Noten 1–6"
 
 STATUS_ACTIVE = "aktiv"
 STATUS_MISSING = "fehlt"
@@ -31,48 +51,115 @@ CREATE TABLE IF NOT EXISTS MODULES (
 """
 
 
-def _check_credit(module: ModuleType) -> bool:
-    result = module.CreditCalculator().calculate_single_repayment(1000, 12, 12)
-    return bool(result.value == 1120)
+class ModuleSelectionError(ValueError):
+    """Die Modulauswahl ist ungültig: unbekannter Schlüssel, doppelt oder zu viele Module."""
 
 
-def _check_finance(module: ModuleType) -> bool:
-    result = module.FinanceCalculator().calculate("EUR", 100, "EUR")
-    return "EUR" in module.CURRENCIES and result.value == 100
+def _choice(parameter: ParameterDef, label: str) -> float:
+    for index, choice in enumerate(parameter.choices):
+        if choice == label or choice.startswith(f"{label} "):
+            return float(index)
+    raise ValueError(f"Auswahl {label!r} fehlt")
 
 
-def _check_grades(module: ModuleType) -> bool:
-    calculator = module.GradeCalculator()
-    calculator.read_grades_from_string("10 11 12")
-    return bool(calculator.get_count() == 3 and calculator.get_recommended_grade() == "2")
+def _equals(value: float, expected: float) -> bool:
+    return math.isclose(value, expected, rel_tol=1e-9, abs_tol=1e-9)
 
 
-def _check_it(module: ModuleType) -> bool:
-    return bool(module.ITCalculator.bytes_to_mib(1024**2) == 1)
+def _check_percent(module: BranchModule) -> bool:
+    return _equals(module.function("prozent_dazu").run([200, 19]).value, 238)
+
+
+def _check_credit(module: BranchModule) -> bool:
+    return _equals(module.function("einmalige_rueckzahlung").run([1000, 12, 12]).value, 1120)
+
+
+def _check_mathfunctions(module: BranchModule) -> bool:
+    return _equals(module.function("fakultaet").run([5]).value, 120)
+
+
+def _check_grades(module: BranchModule) -> bool:
+    function = module.function("notenauswertung", GRADES_MODE)
+    return _equals(function.run([1, 2, 2, 3]).value, 2.0)
+
+
+def _check_it(module: BranchModule) -> bool:
+    function = module.function("datenmengen")
+    unit = _choice(function.parameters[1], "MiB")
+    return _equals(function.run([1, unit]).value, 1024**2)
+
+
+def _check_finance(module: BranchModule) -> bool:
+    function = module.function("waehrung")
+    source = _choice(function.parameters[0], "EUR")
+    target = _choice(function.parameters[1], "EUR")
+    return _equals(function.run([source, target, 100]).value, 100)
 
 
 @dataclass(frozen=True)
 class ModuleSpec:
-    """Ein Branchenmodul, das die Anwendung kennt und freischalten darf."""
+    """Ein Branchenmodul, das die Anwendung kennt, mit seinem Selbsttest."""
 
     key: str
     title: str
-    check: Callable[[ModuleType], bool]
+    check: Callable[[BranchModule], bool]
 
 
-OPTIONAL_MODULES: tuple[ModuleSpec, ...] = (
+KNOWN_MODULES: tuple[ModuleSpec, ...] = (
+    ModuleSpec(MOD_PERCENT, "Prozentrechnung", _check_percent),
     ModuleSpec(MOD_CREDIT, "Kreditberechnung", _check_credit),
-    ModuleSpec(MOD_FINANCE, "Finanzberechnungen", _check_finance),
-    ModuleSpec(MOD_GRADES, "Notenberechnung", _check_grades),
-    ModuleSpec(MOD_IT, "IT-Berechnung", _check_it),
+    ModuleSpec(MOD_MATHFUNCTIONS, "Mathematische Funktionen", _check_mathfunctions),
+    ModuleSpec(MOD_GRADES, "Schule", _check_grades),
+    ModuleSpec(MOD_IT, "Informationstechnik", _check_it),
+    ModuleSpec(MOD_FINANCE, "Finanzrechner", _check_finance),
 )
+
+
+def is_frozen() -> bool:
+    """True in der mit PyInstaller gebauten .exe."""
+    return bool(getattr(sys, "frozen", False))
 
 
 def registry_path() -> Path:
     """Ablage neben der .exe, im Quellcode-Betrieb im Projektordner."""
-    if getattr(sys, "frozen", False):
+    if is_frozen():
         return Path(sys.executable).resolve().parent / REGISTRY_FILE
     return Path(__file__).resolve().parents[2] / REGISTRY_FILE
+
+
+def selected_keys() -> tuple[str, ...]:
+    """
+    Gewählte Module aus der Build-Konfiguration.
+
+    Nur im Quellcode-Betrieb ersetzt die Umgebungsvariable ``JFY_MODULES``
+    (kommagetrennt) die Auswahl; in der .exe wird sie ignoriert.
+    """
+    raw = None if is_frozen() else os.environ.get(MODULES_ENV)
+    if raw is None:
+        return tuple(CUSTOMER_MODULES)
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+def validate_selection(
+    keys: Sequence[str], specs: Sequence[ModuleSpec] = KNOWN_MODULES
+) -> tuple[ModuleSpec, ...]:
+    """Prüft die Auswahl und liefert die Module in derselben Reihenfolge."""
+    known = {spec.key: spec for spec in specs}
+    unknown = [key for key in keys if key not in known]
+    if unknown:
+        raise ModuleSelectionError(
+            f"Unbekannte Branchenmodule: {', '.join(unknown)}. "
+            f"Erlaubt sind: {', '.join(known)}."
+        )
+    duplicates = sorted({key for key in keys if list(keys).count(key) > 1})
+    if duplicates:
+        raise ModuleSelectionError(f"Doppelt gewählte Branchenmodule: {', '.join(duplicates)}.")
+    if len(keys) > MAX_BRANCH_MODULES:
+        raise ModuleSelectionError(
+            f"Je Kunde sind höchstens {MAX_BRANCH_MODULES} Branchenmodule erlaubt, "
+            f"gewählt sind {len(keys)}: {', '.join(keys)}."
+        )
+    return tuple(known[key] for key in keys)
 
 
 def _import(key: str) -> ModuleType | None:
@@ -86,19 +173,45 @@ def _import(key: str) -> ModuleType | None:
     return importlib.import_module(name)
 
 
-def check_module(spec: ModuleSpec) -> str:
-    """Prüft, ob die Moduldatei vorhanden ist und mit einer Beispielrechnung funktioniert."""
+def _instantiate(spec: ModuleSpec) -> tuple[str, BranchModule | None]:
     try:
         module = _import(spec.key)
     except Exception:
-        return STATUS_BROKEN
+        return STATUS_BROKEN, None
     if module is None:
-        return STATUS_MISSING
+        return STATUS_MISSING, None
     try:
-        works = spec.check(module)
+        instance = getattr(module, FACTORY)()
+        works = isinstance(instance, BranchModule) and bool(spec.check(instance))
     except Exception:
-        return STATUS_BROKEN
-    return STATUS_ACTIVE if works else STATUS_BROKEN
+        return STATUS_BROKEN, None
+    if not works:
+        return STATUS_BROKEN, None
+    return STATUS_ACTIVE, instance
+
+
+def check_module(spec: ModuleSpec) -> str:
+    """Prüft, ob die Moduldatei vorhanden ist und ihren Selbsttest besteht."""
+    return _instantiate(spec)[0]
+
+
+def load_branch_modules(
+    selection: Sequence[str] | None = None, specs: Sequence[ModuleSpec] = KNOWN_MODULES
+) -> dict[str, BranchModule]:
+    """
+    Branchenmodule für das Hauptfenster.
+
+    Ohne ``selection`` gilt ``selected_keys()``. Geladen werden nur gewählte
+    Module, die vorhanden sind und den Selbsttest bestehen, in der Reihenfolge
+    der Auswahl. ``modules.db`` wird dabei weder gelesen noch geschrieben.
+    """
+    chosen = validate_selection(selected_keys() if selection is None else selection, specs)
+    modules: dict[str, BranchModule] = {}
+    for spec in chosen:
+        _status, instance = _instantiate(spec)
+        if instance is not None:
+            modules[spec.key] = instance
+    return modules
 
 
 def save_statuses(path: Path, specs: Sequence[ModuleSpec], statuses: dict[str, str]) -> None:
@@ -115,60 +228,28 @@ def save_statuses(path: Path, specs: Sequence[ModuleSpec], statuses: dict[str, s
 
 
 def register_modules(
-    path: Path | None = None, specs: Sequence[ModuleSpec] = OPTIONAL_MODULES
+    path: Path | None = None,
+    *,
+    selection: Sequence[str] | None = None,
+    specs: Sequence[ModuleSpec] = KNOWN_MODULES,
 ) -> dict[str, str]:
-    """Wird bei der Installation aufgerufen: prüfen und das Ergebnis dauerhaft speichern."""
-    statuses = {spec.key: check_module(spec) for spec in specs}
-    save_statuses(path or registry_path(), specs, statuses)
+    """Bei der Installation: gewählte Module prüfen und das Ergebnis protokollieren."""
+    chosen = validate_selection(selected_keys() if selection is None else selection, specs)
+    statuses = {spec.key: check_module(spec) for spec in chosen}
+    save_statuses(path or registry_path(), chosen, statuses)
     return statuses
 
 
-def registered_modules(path: Path) -> set[str] | None:
-    """Liefert die freigeschalteten Module oder None, wenn noch nicht registriert wurde."""
-    if not path.exists():
-        return None
-    connection = sqlite3.connect(path)
-    try:
-        rows = connection.execute(
-            "SELECT MODULE FROM MODULES WHERE STATUS = ?;", (STATUS_ACTIVE,)
-        ).fetchall()
-    except sqlite3.DatabaseError:
-        return None
-    finally:
-        connection.close()
-    return {row[0] for row in rows}
-
-
-def load_modules(
-    path: Path | None = None, specs: Sequence[ModuleSpec] = OPTIONAL_MODULES
-) -> dict[str, ModuleType]:
-    """Lädt beim Programmstart nur die registrierten Module, ohne sie erneut zu prüfen."""
-    path = path or registry_path()
-    active = registered_modules(path)
-    if active is None:
-        statuses = {spec.key: check_module(spec) for spec in specs}
-        with contextlib.suppress(sqlite3.Error):
-            save_statuses(path, specs, statuses)
-        active = {key for key, status in statuses.items() if status == STATUS_ACTIVE}
-
-    modules = {}
-    for spec in specs:
-        if spec.key not in active:
-            continue
-        try:
-            module = _import(spec.key)
-        except Exception:
-            continue
-        if module is not None:
-            modules[spec.key] = module
-    return modules
-
-
-def import_all(specs: Sequence[ModuleSpec] = OPTIONAL_MODULES) -> dict[str, ModuleType]:
-    """Alle vorhandenen Module ohne Register, z. B. für Tests."""
+def import_all(specs: Sequence[ModuleSpec] = KNOWN_MODULES) -> dict[str, ModuleType]:
+    """Alle vorhandenen Moduldateien ohne Auswahl und Selbsttest, z. B. für Tests."""
     modules = {}
     for spec in specs:
         module = _import(spec.key)
         if module is not None:
             modules[spec.key] = module
     return modules
+
+
+def all_branch_modules(specs: Sequence[ModuleSpec] = KNOWN_MODULES) -> dict[str, BranchModule]:
+    """Alle vorhandenen Module über ``branch_module()``, ohne Auswahl und Limit (Tests)."""
+    return {key: getattr(module, FACTORY)() for key, module in import_all(specs).items()}
