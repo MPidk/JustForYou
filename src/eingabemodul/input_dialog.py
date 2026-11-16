@@ -30,6 +30,7 @@ SideCallback = Callable[[str, str], None]
 NUMBER = re.compile(r"-?(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)(?:E[+-]?[0-9]+)?")
 ENTER_KEYS = (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter)
 CHOICE_COLUMNS = 3
+MAX_CHOICE_ROWS = 6
 VALUE_ROWS = 4
 KEYPAD = (
     (
@@ -287,11 +288,12 @@ class InputDialog(QtWidgets.QDialog):
             self.lay_choices.removeWidget(button)
             button.deleteLater()
         self._choice_buttons = []
+        columns = max(CHOICE_COLUMNS, -(-len(choices) // MAX_CHOICE_ROWS))
         for index, text in enumerate(choices):
             button = make_button(f"btn_choice_{index}", text, "digit")
             button.setMinimumHeight(52)
             button.clicked.connect(partial(self.choose, index))
-            self.lay_choices.addWidget(button, index // CHOICE_COLUMNS, index % CHOICE_COLUMNS)
+            self.lay_choices.addWidget(button, index // columns, index % columns)
             self._choice_buttons.append(button)
 
     def _refresh_values(self) -> None:

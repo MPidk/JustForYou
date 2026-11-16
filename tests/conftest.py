@@ -5,6 +5,7 @@ import pytest
 from PyQt6.QtCore import QEvent, QSettings
 from PyQt6.QtWidgets import QApplication
 
+from database.storage import DATA_DIR_ENV
 from mainwindow import mainwindow
 from mainwindow.mainwindow import Mainwindow
 
@@ -28,6 +29,7 @@ def app():
 
 @pytest.fixture
 def make_window(app, tmp_path, monkeypatch):
+    monkeypatch.setenv(DATA_DIR_ENV, str(tmp_path / "daten"))
     settings_file = str(tmp_path / "settings.ini")
 
     def isolated_settings(*_names):
