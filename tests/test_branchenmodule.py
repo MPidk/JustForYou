@@ -283,7 +283,8 @@ def test_term_from_rate_inverts_installment(values):
     installment = run(mod_credit, "ratenkredit_laufzeit", values)
     term = run(mod_credit, "ratenkredit_rate", [values[0], values[1], installment.value])
     assert term.value == values[2]
-    assert term.result.split("; ", 1)[1] == installment.result.split("; ", 1)[1]
+    assert term.result.split("; ")[-1] == installment.result.split("; ")[-1]
+    assert "Schlussrate" in term.result
 
 
 def test_rate_one_cent_too_low_needs_extra_month():
@@ -293,7 +294,7 @@ def test_rate_one_cent_too_low_needs_extra_month():
 
 def test_term_from_rate_without_final_difference():
     result = run(mod_credit, "ratenkredit_rate", [1200, 0, 100])
-    assert result.result == "Laufzeit 12 Monate; Zinsen gesamt 0,00 €"
+    assert result.result == "Laufzeit 12 Monate; Schlussrate 100,00 €; Zinsen gesamt 0,00 €"
 
 
 def test_term_rate_must_exceed_monthly_interest():
@@ -755,3 +756,8 @@ def test_stock_history_after_deadline(monkeypatch):
 
 def test_removed_finance_apis():
     assert not hasattr(mod_finance, "FinanceCalculator")
+
+
+def test_f320_always_names_the_final_rate():
+    result = run(mod_credit, "ratenkredit_rate", [1000, 0, 250])
+    assert result.result == "Laufzeit 4 Monate; Schlussrate 250,00 €; Zinsen gesamt 0,00 €"

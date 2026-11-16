@@ -475,3 +475,12 @@ def test_discarded_side_calculation_leaves_field(make_dialog, monkeypatch):
 
     assert dialog.le_value.text() == "5"
     assert calls == [("NR: 2+2", "4")]
+
+
+def test_side_calculator_continues_with_very_small_result(make_side):
+    calls = []
+    dialog = make_side(lambda task, result: calls.append((task, result)))
+    dialog.type_text("1/10000000000=")
+    dialog.type_text("*2=")
+    assert dialog.result_value == 2e-10
+    assert len(calls) == 2

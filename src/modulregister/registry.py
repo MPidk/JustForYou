@@ -10,7 +10,6 @@ keine Module frei.
 
 import importlib
 import importlib.util
-import math
 import os
 import sqlite3
 import sys
@@ -63,7 +62,7 @@ def _choice(parameter: ParameterDef, label: str) -> float:
 
 
 def _equals(value: float, expected: float) -> bool:
-    return math.isclose(value, expected, rel_tol=1e-9, abs_tol=1e-9)
+    return abs(value - expected) <= 1e-9 * max(1.0, abs(expected))
 
 
 def _check_percent(module: BranchModule) -> bool:

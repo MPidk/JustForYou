@@ -1433,3 +1433,17 @@ def test_spin_box_arrows_use_bundled_icons(window):
     paths = re.findall(r'url\("([^"]+)"\)', window.styleSheet())
     assert any("chevron-up" in path for path in paths)
     assert all(Path(path).is_file() for path in paths)
+
+
+def test_ans_works_with_very_small_results(window):
+    press(window, "1/10000000000=")
+    press(window, "*2=")
+    assert window.last_result == 2e-10
+    assert history(window)[-1][1] == "2E-10"
+
+
+def test_repeated_fraction_toggle_saves_only_once(window):
+    press(window, "1/8=")
+    for _ in range(4):
+        window.btn_calc_frac_toggle.click()
+    assert history(window) == [("1÷8", "0,125", 1), ("0,125", "1/8", 1)]

@@ -106,12 +106,15 @@ def _term_plan(amount: float, interest: float, rate: float) -> tuple[int, float]
 
 
 def _plan_summary(
-    first: str, amount: float, rate: float, months: int, final: float
+    first: str, amount: float, rate: float, months: int, final: float, always_final: bool = False
 ) -> str:
-    """Ergebnistext; die Schlussrate wird nur genannt, wenn sie von der Rate abweicht."""
+    """
+    Ergebnistext. Bei /F310/ wird die Schlussrate nur genannt, wenn sie von der
+    Rate abweicht; bei /F320/ ist sie immer Teil der Ausgabe.
+    """
     total_interest = max(0.0, round_cents((months - 1) * rate + final - amount))
     parts = [first]
-    if final != rate:
+    if always_final or final != rate:
         parts.append(f"Schlussrate {format_euro(final)}")
     parts.append(f"Zinsen gesamt {format_euro(total_interest)}")
     return "; ".join(parts)
@@ -145,7 +148,9 @@ def _ratenkredit_rate(values: Sequence[float]) -> FunctionResult:
     months, final = _term_plan(amount, interest, rate)
     return FunctionResult(
         _credit_task("Ratenkredit", amount, interest, f"Rate {format_number(rate)} €"),
-        _plan_summary(f"Laufzeit {_months_text(months)}", amount, rate, months, final),
+        _plan_summary(
+            f"Laufzeit {_months_text(months)}", amount, rate, months, final, always_final=True
+        ),
         float(months),
     )
 

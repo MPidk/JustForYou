@@ -14,7 +14,7 @@ from eingabemodul.widgets import (
     set_state,
 )
 from grundrechner.mod_basiccalc import BasicCalculator
-from grundrechner.mod_calcbase import CalculatorError, format_number
+from grundrechner.mod_calcbase import CalculatorError, format_number, format_plain
 
 NR_PREFIX = "NR: "
 DIGITS = "0123456789"
@@ -175,8 +175,8 @@ class SideCalculatorDialog(QtWidgets.QDialog):
             self.calculate()
             return
         if char in OPERATORS:
-            if self._just_calculated:
-                self.le_expression.setText(self.result_text.replace("-", "−"))
+            if self._just_calculated and self.result_value is not None:
+                self.le_expression.setText(format_plain(self.result_value))
             self.le_expression.insert(OPERATORS[char])
             return
         if char in DIGITS or char in ",.()":

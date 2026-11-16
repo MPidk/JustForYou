@@ -45,6 +45,7 @@ from grundrechner.mod_calcbase import (
     FunctionResult,
     format_euro,
     format_number,
+    format_plain,
 )
 from grundrechner.mod_fractions import fraction_parts, fraction_to_decimal, mixed_parts
 from mainwindow import theme
@@ -1181,7 +1182,7 @@ class Mainwindow(QtWidgets.QMainWindow):
                     self, "Hinweis", "Es gibt noch kein vorheriges Ergebnis (Ans)."
                 )
                 return
-            expression_calc = expression.replace("Ans", f"({self.last_result})")
+            expression_calc = expression.replace("Ans", f"({format_plain(self.last_result)})")
             answer = format_number(self.last_result)
             answer = f"({answer})" if self.last_result < 0 else answer
             expression = expression.replace("Ans", answer)
@@ -1234,7 +1235,13 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._set_input(f"{decimal_text} = {fraction_text}")
         self.showing_fraction = True
         self.just_calculated = True
-        self._save_calculation(decimal_text, fraction_text, BRANCH_BASIC)
+        if not self._is_last_entry(decimal_text, fraction_text):
+            self._save_calculation(decimal_text, fraction_text, BRANCH_BASIC)
+
+    def _is_last_entry(self, calculation, result):
+        cur = self.connection.cursor()
+        cur.execute("SELECT calculation, result FROM CALCULATIONS ORDER BY id DESC LIMIT 1;")
+        return cur.fetchone() == (calculation, result)
 
     def _run_in_background(self, work, on_finished, button):
         if button is not None:

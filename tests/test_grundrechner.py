@@ -267,3 +267,12 @@ def test_fraction_to_decimal():
         fraction_to_decimal(1, 0)
     with pytest.raises(ValidationError):
         fraction_to_decimal(-1, 2)
+
+
+def test_format_plain_never_uses_exponent():
+    from grundrechner.mod_calcbase import format_plain
+
+    assert format_plain(1e-10) == "0,0000000001"
+    assert format_plain(-2.5e16) == "−25000000000000000"
+    assert format_plain(36.0) == "36"
+    assert BasicCalculator().calculate(f"({format_plain(1e-10)})×2").value == 2e-10

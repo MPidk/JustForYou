@@ -33,6 +33,12 @@ def format_number(value: float) -> str:
     return sign + format(number, "f").replace(".", ",")
 
 
+def format_plain(value: float) -> str:
+    """Zahl ohne Exponentschreibweise mit Dezimalkomma, z. B. für Ans in Ausdrücken."""
+    text = format(Decimal(repr(float(value))).normalize(), "f")
+    return text.replace("-", "−").replace(".", ",")
+
+
 def format_cents(value: float) -> str:
     rounded = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return format(rounded, "f").replace(".", ",")
