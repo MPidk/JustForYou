@@ -170,19 +170,37 @@ class ParameterDef:
 
 
 @dataclass(frozen=True)
+class ResultItem:
+    """
+    Ein beschrifteter Einzelwert eines Ergebnisses, z. B. ("Binär", "1010₂", 10).
+
+    ``value`` ist der Zahlenwert, den der Benutzer in eine andere Eingabe
+    übernehmen kann; None, wenn der Eintrag keinen sinnvollen Zahlenwert hat.
+    """
+
+    label: str
+    text: str
+    value: float | None = None
+
+
+@dataclass(frozen=True)
 class FunctionResult:
     """
     Ergebnis einer Branchenfunktion für die Ergebnisliste.
 
     ``task`` ist der Aufgabentext, ``result`` der formatierte Ergebnistext,
     ``value`` der wichtigste Zahlenwert (für Ans und Nebenrechnungen),
-    ``extra`` optionale Zusatzdaten für die Oberfläche (z. B. Kursverlauf).
+    ``extra`` optionale Zusatzdaten für die Oberfläche (z. B. Kursverlauf),
+    ``items`` alle Einzelwerte mit Beschriftung für die übersichtliche Anzeige
+    und das Übernehmen aus der Ergebnisliste. Ist ``items`` leer, gilt das
+    Ergebnis als ein einziger Wert ``value``.
     """
 
     task: str
     result: str
     value: float
     extra: object = None
+    items: tuple[ResultItem, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -195,7 +213,10 @@ class BranchFunction:
     ``adjust`` passt einen Parameter abhängig von bisherigen Werten an,
     ``check`` prüft die bisher eingegebenen Werte gemeinsam und wirft
     ``ValidationError``. ``background`` kennzeichnet Funktionen mit
-    Netzwerkzugriff, die nicht im GUI-Thread laufen dürfen.
+    Netzwerkzugriff, die nicht im GUI-Thread laufen dürfen. Mit
+    ``list_input`` darf der wiederholte letzte Parameter auch als Liste
+    eingegeben werden (z. B. „1, 2, 2, 3“); das setzt ``repeat_last`` und
+    einen ganzzahligen Parameter voraus, damit das Komma eindeutig trennt.
     """
 
     key: str
@@ -208,6 +229,7 @@ class BranchFunction:
     adjust: Callable[[int, Sequence[float], ParameterDef], ParameterDef] | None = None
     check: Callable[[Sequence[float]], None] | None = None
     background: bool = False
+    list_input: bool = False
 
     def parameter(self, index: int, values: Sequence[float]) -> ParameterDef:
         """Parameter Nummer ``index`` (ab 0) nach den bisherigen ``values``."""
