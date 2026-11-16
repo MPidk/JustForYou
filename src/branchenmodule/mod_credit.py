@@ -3,6 +3,8 @@ from grundrechner.mod_calcbase import (
     CalculationResult,
     CalculatorModule,
     ValidationError,
+    format_euro,
+    round_cents,
 )
 
 
@@ -10,7 +12,59 @@ class CreditCalculator(CalculatorModule):
 
     name = "Kreditrechner"
 
-    def calculate(
+    def calculate_single_repayment(
+        self,
+        kreditbetrag: float,
+        zinssatz: float,
+        laufzeit: int,
+    ) -> CalculationResult:
+
+        self._validate_values(kreditbetrag, zinssatz, laufzeit, None, False, None, None)
+        zinsen = kreditbetrag * zinssatz / 100 * laufzeit / 12
+
+        return CalculationResult(
+            value=round_cents(kreditbetrag + zinsen),
+            expression="Einmalige Rückzahlung",
+            unit="€",
+            description="Rückzahlungsbetrag",
+            detail=f"Zinsen gesamt {format_euro(zinsen)}"
+        )
+
+    def calculate_final_installment(
+        self,
+        kreditbetrag: float,
+        zinssatz: float,
+        ratenhoehe: float,
+        laufzeit: int,
+    ) -> float:
+
+        monthly = self._monthly_rate(zinssatz)
+        balance = kreditbetrag
+
+        for _ in range(laufzeit - 1):
+            balance = balance * (1 + monthly) - ratenhoehe
+
+        return round_cents(balance * (1 + monthly))
+
+    @staticmethod
+    def calculate_total_interest(
+        kreditbetrag: float,
+        ratenhoehe: float,
+        anzahl_raten: int,
+        schlussrate: float = 0,
+    ) -> float:
+
+        return round_cents(round_cents(ratenhoehe) * anzahl_raten + schlussrate - kreditbetrag)
+
+    def calculate(self, *args, **kwargs) -> CalculationResult:
+        try:
+            return self._calculate_missing_value(*args, **kwargs)
+        except OverflowError as error:
+            raise CalculationError(
+                "Mit diesen Werten wird das Ergebnis zu groß."
+            ) from error
+
+    def _calculate_missing_value(
         self,
         kreditbetrag: float | None = None,
         zinssatz: float | None = None,
@@ -184,8 +238,6 @@ class CreditCalculator(CalculatorModule):
             "ratenhoehe": ratenhoehe,
         }
 
-        # Die Zielrate ist nur dann ein echter Parameter,
-        # wenn ein Kredit mit Schlussrate berechnet werden soll.
         if is_zielrate:
             parameters["zielrate"] = zielrate
 
@@ -324,11 +376,10 @@ class CreditCalculator(CalculatorModule):
         r = self._monthly_rate(annual_rate)
 
         if r == 0:
-            return (
-                principal - final_payment
-            ) / payment
+            return -int(
+                -(principal - final_payment) // payment
+            )
 
-        # Ganzzahlige Monatslaufzeit suchen.
         balance = principal
         months = 0
 
@@ -359,7 +410,6 @@ class CreditCalculator(CalculatorModule):
         final_payment=0
     ):
 
-        # Binäre Suche für den monatlichen Zinssatz.
         low = -0.9999
         high = 1.0
 

@@ -33,3 +33,12 @@ python_version = "3.13"
 files = ["src"]
 mypy_path = "src"
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["PyQt6.*"]
+follow_imports = "skip"
+follow_imports_for_stubs = true
+
+[[tool.mypy.overrides]]
+module = ["sqlcipher3.*"]
+ignore_missing_imports = true

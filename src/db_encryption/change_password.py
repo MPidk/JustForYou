@@ -73,12 +73,10 @@ class ChangePassword(QtWidgets.QDialog):
         try:
             self.connection.commit()
 
-            # Apostrophe escapen, damit das Passwort sicher im PRAGMA verwendet wird.
             escaped_password = new_password.replace("'", "''")
             cur = self.connection.cursor()
             cur.execute(f"PRAGMA rekey = '{escaped_password}';")
 
-            # Prüfen, ob die Datenbank nach dem Re-Key lesbar ist.
             cur.execute("SELECT name FROM sqlite_master LIMIT 1;")
             cur.fetchone()
 

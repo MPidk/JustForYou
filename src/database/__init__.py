@@ -1,6 +1,5 @@
-from sqlcipher3 import dbapi2 as sqlite
-
 from config import INIT_DB_PASSWORD
+from sqlcipher3 import dbapi2 as sqlite
 
 source_db = "database_unsec.db"
 target_db = "database_encr.db"
@@ -9,12 +8,9 @@ password = INIT_DB_PASSWORD
 conn = sqlite.connect(source_db)
 cur = conn.cursor()
 
-# Neue verschlüsselte DB anhängen
 cur.execute(f"ATTACH DATABASE '{target_db}' AS encrypted KEY '{password}';")
 
-# Alles rüberkopieren
 cur.execute("SELECT sqlcipher_export('encrypted');")
 
-# Optional: User-Version etc. übernehmen
 cur.execute("DETACH DATABASE encrypted;")
 conn.close()

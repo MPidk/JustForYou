@@ -1,12 +1,23 @@
 import json
-from urllib.error import URLError
-from urllib.request import urlopen
+from datetime import date, datetime
+from urllib.request import Request, urlopen
 
 from grundrechner.mod_calcbase import (
     CalculationError,
     CalculationResult,
     CalculatorModule,
     ValidationError,
+    format_cents,
+    round_cents,
+)
+
+CURRENCIES = (
+    "EUR", "USD", "GBP", "CHF", "JPY", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK",
+    "HUF", "RON", "TRY", "CNY", "HKD", "SGD", "KRW", "INR", "BRL", "MXN", "ZAR",
+)
+STOCKS = (
+    "SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "AIR.DE", "MUV2.DE", "MBG.DE", "BMW.DE", "VOW3.DE",
+    "BAS.DE", "BAYN.DE", "RWE.DE", "DBK.DE", "ADS.DE", "IFX.DE",
 )
 
 
@@ -17,6 +28,109 @@ class FinanceCalculator(CalculatorModule):
     API_URL = (
         "https://api.frankfurter.app/latest"
     )
+
+    STOCK_API_URL = (
+        "https://query1.finance.yahoo.com/v8/finance/chart/"
+    )
+
+    USER_AGENT = "Mozilla/5.0 (JustForYou-Rechner)"
+
+    def _fetch_stock_chart(self, symbol: str, period: str) -> dict:
+        request = Request(
+            f"{self.STOCK_API_URL}{symbol}?range={period}&interval=1d",
+            headers={"User-Agent": self.USER_AGENT},
+        )
+
+        try:
+
+            with urlopen(request, timeout=5) as response:
+
+                data = json.loads(
+                    response.read().decode("utf-8")
+                )
+
+        except OSError as error:
+
+            raise CalculationError(
+                "Der aktuelle Aktienkurs konnte "
+                "nicht abgerufen werden."
+            ) from error
+
+        except ValueError as error:
+
+            raise CalculationError(
+                "Die Antwort der Aktienkurs-API "
+                "ist ungültig."
+            ) from error
+
+        try:
+
+            return data["chart"]["result"][0]
+
+        except (KeyError, IndexError, TypeError) as error:
+
+            raise CalculationError(
+                "Für diese Aktie wurde kein Kurs geliefert."
+            ) from error
+
+    def get_stock_history(self, symbol: str) -> list[tuple[date, float]]:
+        chart = self._fetch_stock_chart(symbol, "3mo")
+
+        try:
+
+            history = [
+                (datetime.fromtimestamp(stamp).date(), float(close))
+                for stamp, close in zip(
+                    chart["timestamp"],
+                    chart["indicators"]["quote"][0]["close"],
+                    strict=False,
+                )
+                if close is not None
+            ]
+
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+
+            raise CalculationError(
+                "Für diese Aktie liegt kein Kursverlauf vor."
+            ) from error
+
+        if len(history) < 2:
+            raise CalculationError(
+                "Für diese Aktie liegt kein Kursverlauf vor."
+            )
+
+        return history
+
+    def get_stock_quote(self, symbol: str) -> CalculationResult:
+        chart = self._fetch_stock_chart(symbol, "1d")
+
+        try:
+
+            meta = chart["meta"]
+            price = float(meta["regularMarketPrice"])
+            previous = float(meta["chartPreviousClose"])
+            currency = meta["currency"]
+
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+
+            raise CalculationError(
+                "Für diese Aktie wurde kein Kurs geliefert."
+            ) from error
+
+        if currency != "EUR" or previous == 0:
+            raise CalculationError(
+                "Für diese Aktie liegt kein Kurs in Euro vor."
+            )
+
+        change = round_cents((price / previous - 1) * 100)
+
+        return CalculationResult(
+            value=round_cents(price),
+            expression=f"Aktienkurs {symbol}",
+            unit="€",
+            description="Aktienkurs",
+            detail=f"{'+' if change > 0 else ''}{format_cents(change)} %"
+        )
 
     def calculate(
         self,
@@ -119,7 +233,7 @@ class FinanceCalculator(CalculatorModule):
                     response.read().decode("utf-8")
                 )
 
-        except URLError as error:
+        except OSError as error:
 
             raise CalculationError(
                 "Der aktuelle Wechselkurs konnte "
