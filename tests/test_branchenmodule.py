@@ -17,6 +17,7 @@ from grundrechner.mod_calcbase import (
     BranchModule,
     CalculationError,
     FunctionResult,
+    ResultItem,
     ValidationError,
 )
 
@@ -87,6 +88,7 @@ def test_module_contract(module, key, title, modes, function_keys):
             assert function.help_text.endswith(".")
             assert function.parameters
             assert function.background == (module is mod_finance)
+            assert function.list_input == (module is mod_grades)
 
 
 def test_unknown_function_key():
@@ -761,3 +763,267 @@ def test_removed_finance_apis():
 def test_f320_always_names_the_final_rate():
     result = run(mod_credit, "ratenkredit_rate", [1000, 0, 250])
     assert result.result == "Laufzeit 4 Monate; Schlussrate 250,00 €; Zinsen gesamt 0,00 €"
+
+
+def items(result):
+    return [(item.label, item.text, item.value) for item in result.items]
+
+
+def test_grades_accept_list_input_in_both_modes():
+    for mode, example in (("Noten 1–6", "„1, 2, 2, 3“"), ("Punkte 0–15", "„10, 11, 12“")):
+        function = mod_grades.branch_module().function("notenauswertung", mode)
+        assert function.list_input and function.repeat_last
+        assert function.parameters[-1].integer
+        assert "Liste" in function.help_text
+        assert example in function.help_text
+
+
+ITEM_SAMPLES = [
+    (mod_percent, "prozent_dazu", [200, 19], None),
+    (mod_percent, "prozent_weg", [200, 15], None),
+    (mod_percent, "prozent_davon", [250, 12], None),
+    (mod_percent, "prozent_satz", [80, 20], None),
+    (mod_percent, "brutto_aus_netto", [100, 19], None),
+    (mod_percent, "netto_aus_brutto", [119, 19], None),
+    (mod_credit, "einmalige_rueckzahlung", [1000, 12, 12], None),
+    (mod_credit, "ratenkredit_laufzeit", [12000, 10, 12], None),
+    (mod_credit, "ratenkredit_rate", [12000, 10, 1054.99], None),
+    (mod_mathfunctions, "fakultaet", [5], None),
+    (mod_mathfunctions, "quadratwurzel", [2], None),
+    (mod_mathfunctions, "potenz", [2, -2], None),
+    (mod_mathfunctions, "primzahlen", [10, 30], None),
+    (mod_mathfunctions, "dezimal_zu_bruch", [1.5], None),
+    (mod_grades, "notenauswertung", [1, 2, 2, 3], "Noten 1–6"),
+    (mod_grades, "notenauswertung", [10, 11, 12], "Punkte 0–15"),
+    (mod_it, "bilddateigroesse", [24, 1920, 1080], None),
+    (mod_it, "videodateigroesse", [24, 1920, 1080, 25, 10], None),
+    (mod_it, "zahlensysteme", [3, 10], None),
+    (mod_it, "datenmengen", [1, 5], None),
+    (mod_finance, "waehrung", [0, 1, 100], None),
+    (mod_finance, "aktienkurs", [0], None),
+]
+
+
+def test_item_samples_cover_every_function():
+    covered = {(module, key, mode) for module, key, _values, mode in ITEM_SAMPLES}
+    expected = {
+        (module, function.key, mode)
+        for module in MODULES
+        for mode in module.branch_module().modes or (None,)
+        for function in module.branch_module().functions(mode)
+    }
+    assert covered == expected
+
+
+@pytest.mark.parametrize(("module", "key", "values", "mode"), ITEM_SAMPLES)
+def test_every_function_fills_items(monkeypatch, module, key, values, mode):
+    fake_network(
+        monkeypatch,
+        frankfurter={"rates": {"USD": 1.1165}},
+        **{
+            "range=1d": meta(regularMarketPrice=210.75, chartPreviousClose=215.75, currency="EUR"),
+            "range=3mo": HISTORY,
+        },
+    )
+    result = run(module, key, values, mode)
+    assert result.items
+    labels = [item.label for item in result.items]
+    assert len(labels) == len(set(labels))
+    for item in result.items:
+        assert isinstance(item, ResultItem)
+        assert item.label and item.text
+        assert item.value is None or isinstance(item.value, float)
+    assert result.value in [item.value for item in result.items]
+
+
+def test_percent_items():
+    assert items(run(mod_percent, "prozent_dazu", [200, 19])) == [
+        ("Vermehrter Grundwert", "238", 238),
+        ("Prozentwert", "38", 38),
+    ]
+    assert items(run(mod_percent, "prozent_weg", [200, 15])) == [
+        ("Verminderter Grundwert", "170", 170),
+        ("Prozentwert", "30", 30),
+    ]
+    assert items(run(mod_percent, "prozent_davon", [250, 12])) == [("Prozentwert", "30", 30)]
+    assert items(run(mod_percent, "prozent_satz", [80, 20])) == [("Prozentsatz", "25 %", 25)]
+
+
+def test_vat_items():
+    assert items(run(mod_percent, "brutto_aus_netto", [100, 19])) == [
+        ("Bruttopreis", "119,00 €", 119),
+        ("MwSt", "19,00 €", 19),
+    ]
+    assert items(run(mod_percent, "netto_aus_brutto", [119, 19])) == [
+        ("Nettopreis", "100,00 €", 100),
+        ("MwSt", "19,00 €", 19),
+    ]
+
+
+def test_t30_installment_items():
+    assert items(run(mod_credit, "ratenkredit_laufzeit", [12000, 10, 12])) == [
+        ("Rate", "1054,99 €", 1054.99),
+        ("Schlussrate", "1055,00 €", 1055),
+        ("Zinsen gesamt", "659,89 €", 659.89),
+    ]
+
+
+def test_installment_items_always_name_the_final_rate():
+    result = run(mod_credit, "ratenkredit_laufzeit", [1200, 0, 12])
+    assert "Schlussrate" not in result.result
+    assert items(result)[1] == ("Schlussrate", "100,00 €", 100)
+
+
+def test_term_and_single_repayment_items():
+    assert items(run(mod_credit, "ratenkredit_rate", [12000, 10, 1054.99])) == [
+        ("Laufzeit", "12 Monate", 12),
+        ("Schlussrate", "1055,00 €", 1055),
+        ("Zinsen gesamt", "659,89 €", 659.89),
+    ]
+    assert items(run(mod_credit, "ratenkredit_rate", [1200, 12, 1300]))[0] == (
+        "Laufzeit",
+        "1 Monat",
+        1,
+    )
+    assert items(run(mod_credit, "einmalige_rueckzahlung", [1000, 12, 12])) == [
+        ("Rückzahlungsbetrag", "1120,00 €", 1120),
+        ("Zinsen gesamt", "120,00 €", 120),
+    ]
+
+
+def test_math_items():
+    assert items(run(mod_mathfunctions, "fakultaet", [5])) == [("Ergebnis", "120", 120)]
+    assert items(run(mod_mathfunctions, "quadratwurzel", [2])) == [
+        ("Ergebnis", "1,41421", 1.41421)
+    ]
+    assert items(run(mod_mathfunctions, "potenz", [2, -2])) == [("Ergebnis", "0,25", 0.25)]
+
+
+def test_t46_prime_items():
+    assert items(run(mod_mathfunctions, "primzahlen", [10, 30])) == [
+        ("Anzahl", "6", 6),
+        ("Primzahlen", "11, 13, 17, 19, 23, 29", None),
+    ]
+    assert items(run(mod_mathfunctions, "primzahlen", [24, 28])) == [
+        ("Anzahl", "0", 0),
+        ("Primzahlen", "keine Primzahl", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0.125, [("Bruch", "1/8", 0.125)]),
+        (-1.5, [("Bruch", "-3/2", -1.5), ("Gemischter Bruch", "-1 1/2", -1.5)]),
+        (4, [("Bruch", "4", 4)]),
+    ],
+)
+def test_fraction_items(value, expected):
+    assert items(run(mod_mathfunctions, "dezimal_zu_bruch", [value])) == expected
+
+
+def test_t50_grade_items():
+    assert items(run(mod_grades, "notenauswertung", [1, 2, 2, 3], "Noten 1–6")) == [
+        ("Anzahl", "4", 4),
+        ("Durchschnitt", "2,00", 2.0),
+        ("Empfehlung", "2", 2),
+    ]
+
+
+def test_t51_point_items():
+    assert items(run(mod_grades, "notenauswertung", [10, 11, 12], "Punkte 0–15")) == [
+        ("Anzahl", "3", 3),
+        ("Durchschnitt", "11,00", 11.0),
+        ("Empfehlung", "11 Punkte", 11),
+        ("Note", "2", None),
+    ]
+    assert items(run(mod_grades, "notenauswertung", [1, 2], "Punkte 0–15"))[1:] == [
+        ("Durchschnitt", "1,50", 1.5),
+        ("Empfehlung", "2 Punkte", 2),
+        ("Note", "5", None),
+    ]
+
+
+def test_t60_number_system_items():
+    result = run(mod_it, "zahlensysteme", [number_system("Dezimal (10)"), 10])
+    assert items(result) == [
+        ("Binär", "1010₂", 10),
+        ("Ternär", "101₃", 10),
+        ("Oktal", "12₈", 10),
+        ("Dezimal", "10₁₀", 10),
+    ]
+    assert result.result == "; ".join(item.text for item in result.items)
+
+
+def test_number_system_items_from_octal():
+    result = run(mod_it, "zahlensysteme", [number_system("Oktal (8)"), 762])
+    assert items(result) == [
+        ("Binär", "111110010₂", 498),
+        ("Ternär", "200110₃", 498),
+        ("Oktal", "762₈", 498),
+        ("Dezimal", "498₁₀", 498),
+    ]
+
+
+def test_t61_data_amount_items():
+    result = run(mod_it, "datenmengen", [1, mod_it.DATA_UNITS.index("MiB")])
+    assert items(result) == [
+        ("Byte", "1.048.576 B", 1048576),
+        ("Kibibyte", "1.024 KiB", 1024),
+        ("Mebibyte", "1 MiB", 1),
+        ("Gibibyte", "0,000976563 GiB", 0.000976563),
+        ("Tebibyte", "0,000000953674 TiB", 9.53674e-07),
+        ("Kilobyte", "1.048,58 kB", 1048.58),
+        ("Megabyte", "1,04858 MB", 1.04858),
+        ("Gigabyte", "0,00104858 GB", 0.00104858),
+        ("Terabyte", "0,00000104858 TB", 1.04858e-06),
+        ("Bit", "8.388.608 b", 8388608),
+    ]
+
+
+def test_data_amount_items_have_one_row_per_unit():
+    result = run(mod_it, "datenmengen", [1, mod_it.DATA_UNITS.index("TB")])
+    rows = {item.text.split(" ")[-1]: item.value for item in result.items}
+    assert set(rows) == set(mod_it.DATA_UNITS)
+    assert rows["GB"] == 1000
+    assert rows["B"] == 10**12
+    assert rows["b"] == 8 * 10**12
+    assert rows["GiB"] == 931.323
+
+
+def test_file_size_items():
+    assert items(run(mod_it, "bilddateigroesse", [24, 1920, 1080])) == [
+        ("Byte", "6.220.800 B", 6220800),
+        ("Binärpräfix", "5,93262 MiB", 5.93262),
+        ("Dezimalpräfix", "6,2208 MB", 6.2208),
+    ]
+    assert items(run(mod_it, "videodateigroesse", [24, 1920, 1080, 25, 10])) == [
+        ("Byte", "1.555.200.000 B", 1555200000),
+        ("Binärpräfix", "1,44839 GiB", 1.44839),
+        ("Dezimalpräfix", "1,5552 GB", 1.5552),
+    ]
+
+
+def test_currency_items(monkeypatch):
+    fake_network(monkeypatch, frankfurter={"rates": {"USD": 1.1165}})
+    result = run(mod_finance, "waehrung", [currency("EUR"), currency("USD"), 100])
+    assert items(result) == [
+        ("Zielbetrag", "111,65 USD", 111.65),
+        ("Wechselkurs", "1 EUR = 1,1165 USD", 1.1165),
+    ]
+    same = run(mod_finance, "waehrung", [currency("EUR"), currency("EUR"), 100])
+    assert items(same) == [("Zielbetrag", "100,00 EUR", 100), ("Wechselkurs", "1 EUR = 1 EUR", 1)]
+
+
+def test_stock_items(monkeypatch):
+    fake_network(
+        monkeypatch,
+        **{
+            "range=1d": meta(regularMarketPrice=110, chartPreviousClose=100, currency="EUR"),
+            "range=3mo": HISTORY,
+        },
+    )
+    assert items(run(mod_finance, "aktienkurs", [stock("SAP.DE")])) == [
+        ("Kurs", "110,00 €", 110),
+        ("Tagesentwicklung", "+10,00 %", 10),
+    ]

@@ -5,20 +5,9 @@ import pytest
 from PyQt6.QtCore import QEvent, QSettings
 from PyQt6.QtWidgets import QApplication
 
-from database.storage import DATA_DIR_ENV
+from database.storage import DATA_DIR_ENV, SCHEMA
 from mainwindow import mainwindow
 from mainwindow.mainwindow import Mainwindow
-
-SCHEMA = """
-CREATE TABLE REF_BRANCHES (ID INTEGER NOT NULL PRIMARY KEY, BRANCH TEXT NOT NULL);
-CREATE TABLE CALCULATIONS (
-    ID INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-    CALCULATION TEXT NOT NULL,
-    CREATED_ON ANY DEFAULT (current_timestamp) NOT NULL,
-    BRANCH_ID INTEGER NOT NULL,
-    RESULT TEXT NOT NULL
-);
-"""
 
 
 @pytest.fixture(scope="session")

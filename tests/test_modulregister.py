@@ -1,6 +1,8 @@
 import sqlite3
 import sys
 import uuid
+from pathlib import Path
+from types import SimpleNamespace
 
 import main
 import pytest
@@ -18,13 +20,17 @@ from modulregister.registry import (
     ModuleSpec,
     all_branch_modules,
     check_module,
+    development_mode,
     import_all,
     load_branch_modules,
     register_modules,
     registry_path,
     selected_keys,
+    selection_limit,
     validate_selection,
 )
+
+SPEC_FILE = Path(__file__).resolve().parents[1] / "justforyou.spec"
 
 PLAN_MODULES = {
     "mod_percent": "Prozentrechnung",
@@ -194,9 +200,39 @@ def test_crashing_selftest_marks_module_broken(fake_package):
     assert check_module(ModuleSpec("mod_a", "A", crash)) == STATUS_BROKEN
 
 
-def test_default_selection_is_build_config(source_mode, monkeypatch):
+def test_source_start_selects_all_six_modules_without_limit(source_mode, monkeypatch):
     monkeypatch.delenv(MODULES_ENV, raising=False)
+    assert development_mode()
+    assert selected_keys() == tuple(PLAN_MODULES)
+    assert selection_limit() is None
+
+
+def test_frozen_build_selects_customer_modules(frozen_build, monkeypatch):
+    monkeypatch.delenv(MODULES_ENV, raising=False)
+    assert not development_mode()
     assert selected_keys() == CUSTOMER_MODULES
+    assert selection_limit() == MAX_BRANCH_MODULES == 3
+
+
+def test_environment_simulates_customer_with_limit(source_mode, monkeypatch):
+    monkeypatch.setenv(MODULES_ENV, "mod_grades,mod_it")
+    assert not development_mode()
+    assert selected_keys() == ("mod_grades", "mod_it")
+    assert selection_limit() == 3
+
+
+def test_development_mode_loads_all_working_modules(fake_package, source_mode, tmp_path):
+    expected = ["mod_a", "mod_b", "mod_c", "mod_d"]
+    assert list(load_branch_modules(specs=FAKE_SPECS)) == expected
+    statuses = register_modules(tmp_path / "modules.db", specs=FAKE_SPECS)
+    assert list(statuses) == [spec.key for spec in FAKE_SPECS]
+    assert [key for key, status in statuses.items() if status == STATUS_ACTIVE] == expected
+
+
+def test_explicit_selection_keeps_limit_in_development_mode(fake_package, source_mode):
+    assert development_mode()
+    with pytest.raises(ModuleSelectionError, match="höchstens 3"):
+        load_branch_modules(("mod_a", "mod_b", "mod_c", "mod_d"), FAKE_SPECS)
 
 
 def test_environment_replaces_selection_in_source_mode(fake_package, source_mode, monkeypatch):
@@ -303,6 +339,34 @@ def test_all_branch_modules_follow_the_contract():
     assert all(isinstance(module, BranchModule) for module in modules.values())
 
 
-def test_build_config_modules_are_loaded(source_mode, monkeypatch):
+def test_source_start_loads_all_six_real_modules(source_mode, monkeypatch):
+    monkeypatch.delenv(MODULES_ENV, raising=False)
+    assert list(load_branch_modules()) == list(PLAN_MODULES)
+
+
+def test_frozen_build_loads_only_customer_modules(frozen_build, monkeypatch):
     monkeypatch.delenv(MODULES_ENV, raising=False)
     assert list(load_branch_modules()) == list(CUSTOMER_MODULES)
+
+
+def test_exe_spec_builds_customer_selection_in_development_mode(source_mode, monkeypatch):
+    monkeypatch.delenv(MODULES_ENV, raising=False)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    calls = {}
+
+    def recorder(name):
+        def record(*_args, **kwargs):
+            calls[name] = kwargs
+            return SimpleNamespace(pure=[], scripts=[], binaries=[], datas=[])
+
+        return record
+
+    namespace = {"SPECPATH": str(SPEC_FILE.parent), "__name__": "justforyou_spec"}
+    namespace.update({name: recorder(name) for name in ("Analysis", "PYZ", "EXE", "COLLECT")})
+    exec(compile(SPEC_FILE.read_text(encoding="utf-8"), str(SPEC_FILE), "exec"), namespace)
+
+    analysis = calls["Analysis"]
+    assert analysis["hiddenimports"] == [f"branchenmodule.{key}" for key in CUSTOMER_MODULES]
+    assert sorted(analysis["excludes"]) == sorted(
+        f"branchenmodule.{key}" for key in PLAN_MODULES if key not in CUSTOMER_MODULES
+    )

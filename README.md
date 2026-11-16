@@ -35,6 +35,11 @@ z. B. zum Testen:
     $env:JFY_DATA_DIR = "$env:TEMP\jfy-test"
     python main.py
 
+Zu jeder Berechnung speichert die Ergebnisliste neben Aufgabe und Ergebnistext
+die beschrifteten Einzelwerte (Spalte `ITEMS`, z. B. Rate, Schlussrate und
+Zinsen gesamt). Ältere Ergebnislisten ohne diese Spalte werden beim Öffnen
+automatisch ergänzt; ihre bisherigen Einträge bleiben erhalten.
+
 Die frühere Datei `src/database/database_encr.db` wird nicht mehr verwendet.
 
 ## Erster Start
@@ -45,7 +50,7 @@ verschlüsselte Ergebnisliste an. Bei jedem weiteren Start wird dieses Passwort
 abgefragt. Nach drei falschen Eingaben wird die Ergebnisliste gelöscht. Das
 Passwort lässt sich im Programm unter den Einstellungen ändern.
 
-## Modulauswahl (höchstens 3 Branchenmodule)
+## Modulauswahl (höchstens 3 Branchenmodule je Kunde)
 
 Welche Branchenmodule ein Kunde erhält, steht in
 `src/modulregister/build_config.py`:
@@ -58,11 +63,22 @@ Module oder unbekannte Namen führen zu einer Fehlermeldung. Beim Start wird
 jedes gewählte Modul mit einer Beispielrechnung geprüft und nur geladen, wenn
 es vorhanden ist und richtig rechnet. Fremde Module werden nicht nachgeladen.
 
-Im Quellcode-Betrieb kann die Auswahl zum Ausprobieren ersetzt werden
-(in der .exe wird die Variable ignoriert):
+| Start | Geladene Module | Grenze |
+|---|---|---|
+| `JustForYou.exe` | nur `CUSTOMER_MODULES` (`JFY_MODULES` wird ignoriert) | 3 |
+| `python main.py` | alle sechs Module in fester Reihenfolge (Entwicklungsbetrieb) | keine |
+| `python main.py` mit `JFY_MODULES` | die Module aus `JFY_MODULES` (simulierte Kundenauswahl) | 3 |
+
+Zum Entwickeln muss `build_config.py` also nicht geändert werden, aus dem
+Quellcode sind immer alle Module sichtbar. Eine Kundenauswahl lässt sich so
+ausprobieren:
 
     $env:JFY_MODULES = "mod_grades,mod_it,mod_finance"
     python main.py
+    Remove-Item Env:JFY_MODULES
+
+`python main.py --register-modules` prüft entsprechend alle sechs Module bzw.
+die Auswahl aus `JFY_MODULES`.
 
 ## .exe bauen
 

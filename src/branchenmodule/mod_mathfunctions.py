@@ -8,6 +8,7 @@ from grundrechner.mod_calcbase import (
     CalculationError,
     FunctionResult,
     ParameterDef,
+    ResultItem,
     ValidationError,
     format_number,
     round_significant,
@@ -96,43 +97,51 @@ def _check_primes(values: Sequence[float]) -> None:
         raise ValidationError("Die Untergrenze darf nicht über der Obergrenze liegen.")
 
 
+def _single(task: str, result: float) -> FunctionResult:
+    text = format_number(result)
+    return FunctionResult(task, text, result, items=(ResultItem("Ergebnis", text, result),))
+
+
 def _fakultaet(values: Sequence[float]) -> FunctionResult:
     number = int(values[0])
-    result = round_significant(float(factorial(number)))
-    return FunctionResult(f"Fakultät: {number}!", format_number(result), result)
+    return _single(f"Fakultät: {number}!", round_significant(float(factorial(number))))
 
 
 def _quadratwurzel(values: Sequence[float]) -> FunctionResult:
     result = round_significant(square_root(values[0]))
-    return FunctionResult(
-        f"Quadratwurzel: √{format_number(values[0])}", format_number(result), result
-    )
+    return _single(f"Quadratwurzel: √{format_number(values[0])}", result)
 
 
 def _potenz(values: Sequence[float]) -> FunctionResult:
     base, exponent = values
     result = round_significant(power_value(base, exponent))
-    return FunctionResult(
-        f"Potenz: {format_number(base)} hoch {format_number(exponent)}",
-        format_number(result),
-        result,
-    )
+    return _single(f"Potenz: {format_number(base)} hoch {format_number(exponent)}", result)
 
 
 def _primzahlen(values: Sequence[float]) -> FunctionResult:
     lower, upper = int(values[0]), int(values[1])
     found = primes_between(lower, upper)
+    text = ", ".join(map(str, found)) if found else "keine Primzahl"
     return FunctionResult(
         f"Primzahlen von {lower} bis {upper}",
-        ", ".join(map(str, found)) if found else "keine Primzahl",
+        text,
         float(len(found)),
+        items=(
+            ResultItem("Anzahl", str(len(found)), float(len(found))),
+            ResultItem("Primzahlen", text, None),
+        ),
     )
 
 
 def _dezimal_zu_bruch(values: Sequence[float]) -> FunctionResult:
     value = values[0]
+    text = fraction_text(value)
+    simple, _separator, mixed = text.partition(" = ")
+    items = [ResultItem("Bruch", simple, value)]
+    if mixed:
+        items.append(ResultItem("Gemischter Bruch", mixed, value))
     return FunctionResult(
-        f"Dezimalzahl in Bruch: {format_number(value)}", fraction_text(value), value
+        f"Dezimalzahl in Bruch: {format_number(value)}", text, value, items=tuple(items)
     )
 
 

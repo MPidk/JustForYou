@@ -4,6 +4,7 @@ from pathlib import Path
 from config import MAX_DECRYPT_TRYS, NOTIFY_MAX_DECRYPT_TRY
 from PyQt6 import QtWidgets, uic
 from PyQt6.QtCore import pyqtSlot
+from sqlcipher3 import dbapi2 as sqlite
 
 from database.storage import database_path, open_database
 
@@ -45,7 +46,17 @@ class DecryptMessage(QtWidgets.QDialog):
         self.pb_decrypt.setValue(50)
         QtWidgets.QApplication.processEvents()
 
-        conn = self._try_open_database(pw)
+        try:
+            conn = self._try_open_database(pw)
+        except (sqlite.Error, OSError) as error:
+            self.pb_decrypt.setValue(0)
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Fehler",
+                "Die Ergebnisliste konnte nicht geöffnet werden "
+                f"(kein Passwortfehler):\n{error}",
+            )
+            return
         if conn is None:
             self.pw_trys = self.pw_trys + 1
             if self.pw_trys == NOTIFY_MAX_DECRYPT_TRY:

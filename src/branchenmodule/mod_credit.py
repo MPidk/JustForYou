@@ -13,6 +13,7 @@ from grundrechner.mod_calcbase import (
     BranchModule,
     FunctionResult,
     ParameterDef,
+    ResultItem,
     ValidationError,
     format_euro,
     format_number,
@@ -105,6 +106,25 @@ def _term_plan(amount: float, interest: float, rate: float) -> tuple[int, float]
     )
 
 
+def _total_interest(amount: float, rate: float, months: int, final: float) -> float:
+    return max(0.0, round_cents((months - 1) * rate + final - amount))
+
+
+def _euro(label: str, value: float) -> ResultItem:
+    return ResultItem(label, format_euro(value), value)
+
+
+def _plan_items(
+    first: ResultItem, amount: float, rate: float, months: int, final: float
+) -> tuple[ResultItem, ...]:
+    """Einzelwerte eines Ratenkredits; die Schlussrate steht hier immer dabei."""
+    return (
+        first,
+        _euro("Schlussrate", final),
+        _euro("Zinsen gesamt", _total_interest(amount, rate, months, final)),
+    )
+
+
 def _plan_summary(
     first: str, amount: float, rate: float, months: int, final: float, always_final: bool = False
 ) -> str:
@@ -112,7 +132,7 @@ def _plan_summary(
     Ergebnistext. Bei /F310/ wird die Schlussrate nur genannt, wenn sie von der
     Rate abweicht; bei /F320/ ist sie immer Teil der Ausgabe.
     """
-    total_interest = max(0.0, round_cents((months - 1) * rate + final - amount))
+    total_interest = _total_interest(amount, rate, months, final)
     parts = [first]
     if always_final or final != rate:
         parts.append(f"Schlussrate {format_euro(final)}")
@@ -130,6 +150,7 @@ def _einmalige_rueckzahlung(values: Sequence[float]) -> FunctionResult:
         ),
         f"Rückzahlungsbetrag {format_euro(repayment)}; Zinsen gesamt {format_euro(total_interest)}",
         repayment,
+        items=(_euro("Rückzahlungsbetrag", repayment), _euro("Zinsen gesamt", total_interest)),
     )
 
 
@@ -140,6 +161,7 @@ def _ratenkredit_laufzeit(values: Sequence[float]) -> FunctionResult:
         _credit_task("Ratenkredit", amount, interest, f"Laufzeit {_months_text(months)}"),
         _plan_summary(f"Rate {format_euro(rate)}", amount, rate, months, final),
         rate,
+        items=_plan_items(_euro("Rate", rate), amount, rate, months, final),
     )
 
 
@@ -152,6 +174,9 @@ def _ratenkredit_rate(values: Sequence[float]) -> FunctionResult:
             f"Laufzeit {_months_text(months)}", amount, rate, months, final, always_final=True
         ),
         float(months),
+        items=_plan_items(
+            ResultItem("Laufzeit", _months_text(months), float(months)), amount, rate, months, final
+        ),
     )
 
 

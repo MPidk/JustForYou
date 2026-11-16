@@ -8,6 +8,7 @@ from grundrechner.mod_calcbase import (
     BranchModule,
     FunctionResult,
     ParameterDef,
+    ResultItem,
     format_cents,
 )
 
@@ -34,6 +35,16 @@ def _list_text(values: Sequence[float]) -> str:
     return "; ".join(str(int(value)) for value in values)
 
 
+def _summary_items(
+    values: Sequence[float], average: Decimal, recommendation: str, recommended: int
+) -> tuple[ResultItem, ...]:
+    return (
+        ResultItem("Anzahl", str(len(values)), float(len(values))),
+        ResultItem("Durchschnitt", format_cents(float(average)), float(average)),
+        ResultItem("Empfehlung", recommendation, float(recommended)),
+    )
+
+
 def _grades(values: Sequence[float]) -> FunctionResult:
     average, recommendation = _evaluate(values)
     return FunctionResult(
@@ -41,16 +52,22 @@ def _grades(values: Sequence[float]) -> FunctionResult:
         f"Anzahl {len(values)}; Durchschnitt {format_cents(float(average))}; "
         f"Empfehlung {recommendation}",
         float(average),
+        items=_summary_items(values, average, str(recommendation), recommendation),
     )
 
 
 def _points(values: Sequence[float]) -> FunctionResult:
     average, recommendation = _evaluate(values)
+    grade = GRADE_FOR_POINTS[recommendation]
     return FunctionResult(
         f"Notenauswertung (Punkte): {_list_text(values)}",
         f"Anzahl {len(values)}; Durchschnitt {format_cents(float(average))}; "
-        f"Empfehlung {recommendation} Punkte (Note {GRADE_FOR_POINTS[recommendation]})",
+        f"Empfehlung {recommendation} Punkte (Note {grade})",
         float(average),
+        items=(
+            *_summary_items(values, average, f"{recommendation} Punkte", recommendation),
+            ResultItem("Note", grade, None),
+        ),
     )
 
 
@@ -60,6 +77,8 @@ GRADES_FUNCTION = BranchFunction(
     description="Anzahl, Durchschnitt und Zeugnisnote aus Noten 1–6",
     help_text=(
         "Die Noten werden nacheinander eingegeben, mit „Fertig“ wird ausgewertet. "
+        "Alternativ lassen sich alle Noten auf einmal als Liste eingeben, durch Kommas "
+        "getrennt, z. B. „1, 2, 2, 3“. "
         "Der Durchschnitt ist die Summe aller Noten geteilt durch ihre Anzahl, angezeigt "
         "mit zwei Nachkommastellen. Die Empfehlung für die Zeugnisnote ist der "
         "Durchschnitt kaufmännisch auf eine ganze Note gerundet (ab 0,5 wird aufgerundet)."
@@ -67,6 +86,7 @@ GRADES_FUNCTION = BranchFunction(
     parameters=(NOTE,),
     compute=_grades,
     repeat_last=True,
+    list_input=True,
 )
 
 POINTS_FUNCTION = BranchFunction(
@@ -75,6 +95,8 @@ POINTS_FUNCTION = BranchFunction(
     description="Anzahl, Durchschnitt und Zeugnisnote aus Notenpunkten 0–15",
     help_text=(
         "Die Notenpunkte werden nacheinander eingegeben, mit „Fertig“ wird ausgewertet. "
+        "Alternativ lassen sich alle Punkte auf einmal als Liste eingeben, durch Kommas "
+        "getrennt, z. B. „10, 11, 12“. "
         "Der Durchschnitt ist die Summe aller Punkte geteilt durch ihre Anzahl, angezeigt "
         "mit zwei Nachkommastellen. Die Empfehlung ist der Durchschnitt kaufmännisch auf "
         "ganze Punkte gerundet (ab 0,5 wird aufgerundet) und zusätzlich als Note mit Tendenz "
@@ -83,6 +105,7 @@ POINTS_FUNCTION = BranchFunction(
     parameters=(NOTENPUNKTE,),
     compute=_points,
     repeat_last=True,
+    list_input=True,
 )
 
 

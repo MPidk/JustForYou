@@ -1,8 +1,11 @@
 """
 Modulregister: welche Branchenmodule beim Programmstart geladen werden.
 
-Die Auswahl steht fest in der Build-Konfiguration (``build_config``). Geladen
-wird ein Modul nur, wenn es gewählt, vorhanden und im Selbsttest korrekt ist.
+In der .exe steht die Auswahl fest in der Build-Konfiguration (``build_config``,
+höchstens drei Module). Beim Start aus dem Quellcode gelten alle bekannten
+Module ohne Grenze (Entwicklungsbetrieb), außer ``JFY_MODULES`` stellt eine
+Kundenauswahl nach. Geladen wird ein Modul nur, wenn es gewählt, vorhanden und
+im Selbsttest korrekt ist.
 Der Selbsttest nutzt ausschließlich die Schnittstelle ``branch_module()``.
 ``modules.db`` ist nur das Protokoll von ``--register-modules`` und schaltet
 keine Module frei.
@@ -126,23 +129,48 @@ def registry_path() -> Path:
     return Path(__file__).resolve().parents[2] / REGISTRY_FILE
 
 
-def selected_keys() -> tuple[str, ...]:
+def development_mode() -> bool:
     """
-    Gewählte Module aus der Build-Konfiguration.
+    True beim Start aus dem Quellcode ohne ``JFY_MODULES``.
 
-    Nur im Quellcode-Betrieb ersetzt die Umgebungsvariable ``JFY_MODULES``
-    (kommagetrennt) die Auswahl; in der .exe wird sie ignoriert.
+    Dann gelten alle bekannten Module ohne Grenze, damit beim Entwickeln jedes
+    Modul sichtbar ist, ohne die Build-Konfiguration zu ändern.
     """
-    raw = None if is_frozen() else os.environ.get(MODULES_ENV)
-    if raw is None:
+    return not is_frozen() and os.environ.get(MODULES_ENV) is None
+
+
+def selected_keys(specs: Sequence[ModuleSpec] = KNOWN_MODULES) -> tuple[str, ...]:
+    """
+    Gewählte Module.
+
+    In der .exe gilt nur ``CUSTOMER_MODULES`` aus der Build-Konfiguration.
+    Im Quellcode-Betrieb simuliert die Umgebungsvariable ``JFY_MODULES``
+    (kommagetrennt) eine Kundenauswahl; ohne sie gelten alle Module aus
+    ``specs`` in fester Reihenfolge (Entwicklungsbetrieb).
+    """
+    if is_frozen():
         return tuple(CUSTOMER_MODULES)
+    raw = os.environ.get(MODULES_ENV)
+    if raw is None:
+        return tuple(spec.key for spec in specs)
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+def selection_limit() -> int | None:
+    """Höchstzahl der Branchenmodule; None (keine Grenze) im Entwicklungsbetrieb."""
+    return None if development_mode() else MAX_BRANCH_MODULES
+
+
 def validate_selection(
-    keys: Sequence[str], specs: Sequence[ModuleSpec] = KNOWN_MODULES
+    keys: Sequence[str],
+    specs: Sequence[ModuleSpec] = KNOWN_MODULES,
+    limit: int | None = MAX_BRANCH_MODULES,
 ) -> tuple[ModuleSpec, ...]:
-    """Prüft die Auswahl und liefert die Module in derselben Reihenfolge."""
+    """
+    Prüft die Auswahl und liefert die Module in derselben Reihenfolge.
+
+    ``limit`` ist die Höchstzahl der Module, None bedeutet keine Grenze.
+    """
     known = {spec.key: spec for spec in specs}
     unknown = [key for key in keys if key not in known]
     if unknown:
@@ -153,12 +181,21 @@ def validate_selection(
     duplicates = sorted({key for key in keys if list(keys).count(key) > 1})
     if duplicates:
         raise ModuleSelectionError(f"Doppelt gewählte Branchenmodule: {', '.join(duplicates)}.")
-    if len(keys) > MAX_BRANCH_MODULES:
+    if limit is not None and len(keys) > limit:
         raise ModuleSelectionError(
-            f"Je Kunde sind höchstens {MAX_BRANCH_MODULES} Branchenmodule erlaubt, "
+            f"Je Kunde sind höchstens {limit} Branchenmodule erlaubt, "
             f"gewählt sind {len(keys)}: {', '.join(keys)}."
         )
     return tuple(known[key] for key in keys)
+
+
+def _chosen(
+    selection: Sequence[str] | None, specs: Sequence[ModuleSpec]
+) -> tuple[ModuleSpec, ...]:
+    """Ausdrückliche Auswahl mit Grenze, sonst ``selected_keys()`` mit ``selection_limit()``."""
+    if selection is None:
+        return validate_selection(selected_keys(specs), specs, selection_limit())
+    return validate_selection(selection, specs)
 
 
 def _import(key: str) -> ModuleType | None:
@@ -200,11 +237,12 @@ def load_branch_modules(
     """
     Branchenmodule für das Hauptfenster.
 
-    Ohne ``selection`` gilt ``selected_keys()``. Geladen werden nur gewählte
-    Module, die vorhanden sind und den Selbsttest bestehen, in der Reihenfolge
-    der Auswahl. ``modules.db`` wird dabei weder gelesen noch geschrieben.
+    Ohne ``selection`` gilt ``selected_keys()``, im Entwicklungsbetrieb also
+    alle Module. Geladen werden nur gewählte Module, die vorhanden sind und den
+    Selbsttest bestehen, in der Reihenfolge der Auswahl. ``modules.db`` wird
+    dabei weder gelesen noch geschrieben.
     """
-    chosen = validate_selection(selected_keys() if selection is None else selection, specs)
+    chosen = _chosen(selection, specs)
     modules: dict[str, BranchModule] = {}
     for spec in chosen:
         _status, instance = _instantiate(spec)
@@ -233,7 +271,7 @@ def register_modules(
     specs: Sequence[ModuleSpec] = KNOWN_MODULES,
 ) -> dict[str, str]:
     """Bei der Installation: gewählte Module prüfen und das Ergebnis protokollieren."""
-    chosen = validate_selection(selected_keys() if selection is None else selection, specs)
+    chosen = _chosen(selection, specs)
     statuses = {spec.key: check_module(spec) for spec in chosen}
     save_statuses(path or registry_path(), chosen, statuses)
     return statuses

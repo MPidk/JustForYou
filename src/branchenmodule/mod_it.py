@@ -9,6 +9,7 @@ from grundrechner.mod_calcbase import (
     BranchModule,
     FunctionResult,
     ParameterDef,
+    ResultItem,
     ValidationError,
     format_number,
     round_significant,
@@ -29,6 +30,19 @@ UNIT_FACTORS = {
     "TB": 1000**4,
     "TiB": 1024**4,
 }
+UNIT_NAMES = {
+    "b": "Bit",
+    "B": "Byte",
+    "kB": "Kilobyte",
+    "KiB": "Kibibyte",
+    "MB": "Megabyte",
+    "MiB": "Mebibyte",
+    "GB": "Gigabyte",
+    "GiB": "Gibibyte",
+    "TB": "Terabyte",
+    "TiB": "Tebibyte",
+}
+AMOUNT_ROWS = ("B", "KiB", "MiB", "GiB", "TiB", "kB", "MB", "GB", "TB", "b")
 NUMBER_SYSTEMS = (
     ("Binär (2)", 2, "Binärzahl"),
     ("Ternär (3)", 3, "Ternärzahl"),
@@ -70,12 +84,28 @@ def format_grouped(value: float) -> str:
     return sign + ".".join(groups) + comma + fraction
 
 
-def _scaled(value: float, factor: int, units: tuple[str, ...]) -> str:
+def shown_value(value: float) -> float:
+    """Zahlenwert so, wie ``format_grouped`` ihn anzeigt (für ``ResultItem.value``)."""
+    if value == int(value) and abs(value) <= MAX_NUMBER:
+        return float(value)
+    return round_significant(value)
+
+
+def _scale(value: float, factor: int, units: tuple[str, ...]) -> tuple[float, str]:
     index = 0
     while value >= factor and index < len(units) - 1:
         value /= factor
         index += 1
-    return f"{format_grouped(value)} {units[index]}"
+    return value, units[index]
+
+
+def _scaled(value: float, factor: int, units: tuple[str, ...]) -> str:
+    scaled, unit = _scale(value, factor, units)
+    return f"{format_grouped(scaled)} {unit}"
+
+
+def _amount(label: str, value: float, unit: str) -> ResultItem:
+    return ResultItem(label, f"{format_grouped(value)} {unit}", shown_value(value))
 
 
 def size_text(size: float) -> str:
@@ -89,6 +119,20 @@ def size_text(size: float) -> str:
         if part not in parts:
             parts.append(part)
     return "; ".join(parts)
+
+
+def size_items(size: float) -> tuple[ResultItem, ...]:
+    """Bytezahl, Wert mit passendem Binärpräfix und Wert mit passendem Dezimalpräfix."""
+    return (
+        _amount("Byte", size, "B"),
+        _amount("Binärpräfix", *_scale(size, 1024, BINARY_UNITS)),
+        _amount("Dezimalpräfix", *_scale(size, 1000, DECIMAL_UNITS)),
+    )
+
+
+def amount_items(size: float) -> tuple[ResultItem, ...]:
+    """Bytezahl in jeder Einheit, eine Zeile je Einheit (B, KiB … TiB, kB … TB, Bit)."""
+    return tuple(_amount(UNIT_NAMES[unit], size / UNIT_FACTORS[unit], unit) for unit in AMOUNT_ROWS)
 
 
 def digits_in_base(number: int, base: int) -> list[int]:
@@ -131,7 +175,10 @@ def _bilddateigroesse(values: Sequence[float]) -> FunctionResult:
     depth, width, height = (int(value) for value in values)
     size = _image_size(values)
     return FunctionResult(
-        f"Bilddateigröße: {depth} Bit, {width} × {height} px", size_text(size), size
+        f"Bilddateigröße: {depth} Bit, {width} × {height} px",
+        size_text(size),
+        size,
+        items=size_items(size),
     )
 
 
@@ -144,6 +191,7 @@ def _videodateigroesse(values: Sequence[float]) -> FunctionResult:
         f"{format_number(fps)} Bilder/s, {format_number(seconds)} s",
         size_text(size),
         size,
+        items=size_items(size),
     )
 
 
@@ -161,10 +209,15 @@ def _zahlensysteme(values: Sequence[float]) -> FunctionResult:
     base = NUMBER_SYSTEMS[int(values[0])][1]
     typed = int(values[1])
     number = read_in_base(typed, base)
+    items = tuple(
+        ResultItem(label.partition(" ")[0], _in_base(number, system_base), float(number))
+        for label, system_base, _name in NUMBER_SYSTEMS
+    )
     return FunctionResult(
         f"Zahlensysteme: {typed}{str(base).translate(SUBSCRIPTS)}",
-        "; ".join(_in_base(number, system[1]) for system in NUMBER_SYSTEMS),
+        "; ".join(item.text for item in items),
         float(number),
+        items=items,
     )
 
 
@@ -172,7 +225,10 @@ def _datenmengen(values: Sequence[float]) -> FunctionResult:
     amount, unit = values[0], DATA_UNITS[int(values[1])]
     size = amount * UNIT_FACTORS[unit]
     return FunctionResult(
-        f"Datenmengen: {format_number(amount)} {unit}", size_text(size), size
+        f"Datenmengen: {format_number(amount)} {unit}",
+        size_text(size),
+        size,
+        items=amount_items(size),
     )
 
 

@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 
@@ -6,6 +7,7 @@ import pytest
 from config import MAX_DECRYPT_TRYS, MIN_PASSWORD_LENGTH
 from PyQt6 import QtWidgets
 from PyQt6.QtWidgets import QApplication, QLineEdit
+from sqlcipher3 import dbapi2 as sqlcipher
 
 from database import storage
 from database.storage import (
@@ -15,12 +17,16 @@ from database.storage import (
     data_dir,
     database_exists,
     database_path,
+    items_from_json,
+    items_to_json,
+    migrate,
     open_database,
     settings_path,
 )
 from db_encryption.change_password import ChangePassword
 from db_encryption.decrypt_message import DecryptMessage
 from db_encryption.setup_password import SetupPassword, password_problem
+from grundrechner.mod_calcbase import ResultItem
 
 PASSWORD = "geheim"
 
@@ -326,3 +332,180 @@ def test_first_start_asks_for_new_password(qt_app, data_folder):
 def test_later_start_asks_for_password(qt_app, data_folder):
     make_database(database_path())
     assert isinstance(main.password_dialog(), DecryptMessage)
+
+
+OLD_SCHEMA = """
+CREATE TABLE REF_BRANCHES (ID INTEGER NOT NULL PRIMARY KEY, BRANCH TEXT NOT NULL);
+CREATE TABLE CALCULATIONS (
+    ID INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    CALCULATION TEXT NOT NULL,
+    CREATED_ON ANY DEFAULT (current_timestamp) NOT NULL,
+    BRANCH_ID INTEGER NOT NULL,
+    RESULT TEXT NOT NULL
+);
+"""
+
+SAMPLE_ITEMS = (
+    ResultItem("Binär", "1010₂", 10.0),
+    ResultItem("Rate", "1054,99 €", 1054.99),
+    ResultItem("Note", "2-", None),
+)
+
+
+def column_names(connection, table="CALCULATIONS"):
+    return [row[1] for row in connection.execute(f"PRAGMA table_info({table});").fetchall()]
+
+
+def make_old_database(path, password=PASSWORD):
+    connection = sqlcipher.connect(str(path))
+    try:
+        connection.execute(storage.key_pragma(password))
+        connection.executescript(OLD_SCHEMA)
+        connection.execute("INSERT INTO REF_BRANCHES (ID, BRANCH) VALUES (1, 'Grundrechner');")
+        connection.execute(
+            "INSERT INTO CALCULATIONS (CALCULATION, BRANCH_ID, RESULT) VALUES ('2*3', 1, '6');"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_schema_has_optional_items_column(tmp_path):
+    connection = create_database(tmp_path / "neu.db", PASSWORD)
+    try:
+        assert column_names(connection)[-1] == "ITEMS"
+        connection.execute(
+            "INSERT INTO CALCULATIONS (CALCULATION, BRANCH_ID, RESULT) VALUES ('1+1', 1, '2');"
+        )
+        assert connection.execute("SELECT ITEMS FROM CALCULATIONS;").fetchone() == (None,)
+    finally:
+        connection.close()
+
+
+def test_open_migrates_old_encrypted_database(tmp_path):
+    path = tmp_path / "ergebnisliste.db"
+    make_old_database(path)
+    assert open_database(path, "falsch") is None
+
+    connection = open_database(path, PASSWORD)
+    assert connection is not None
+    try:
+        assert column_names(connection)[-1] == "ITEMS"
+        row = connection.execute("SELECT CALCULATION, RESULT, ITEMS FROM CALCULATIONS;").fetchone()
+        assert row == ("2*3", "6", None)
+        assert items_from_json(row[2]) == ()
+        connection.execute(
+            "INSERT INTO CALCULATIONS (CALCULATION, BRANCH_ID, RESULT, ITEMS) "
+            "VALUES ('Zahlensysteme', 1, '1010₂', ?);",
+            (items_to_json(SAMPLE_ITEMS),),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    assert not path.read_bytes().startswith(b"SQLite format 3")
+    reopened = open_database(path, PASSWORD)
+    assert reopened is not None
+    try:
+        assert column_names(reopened).count("ITEMS") == 1
+        rows = reopened.execute("SELECT ITEMS FROM CALCULATIONS ORDER BY ID;").fetchall()
+        assert [items_from_json(text) for (text,) in rows] == [(), SAMPLE_ITEMS]
+    finally:
+        reopened.close()
+
+
+def test_migrate_is_idempotent_and_creates_missing_tables():
+    connection = sqlite3.connect(":memory:")
+    try:
+        migrate(connection)
+        migrate(connection)
+        assert {"REF_BRANCHES", "CALCULATIONS"} <= table_names(connection)
+        assert column_names(connection).count("ITEMS") == 1
+    finally:
+        connection.close()
+
+
+def test_migrate_adds_column_to_old_plain_schema():
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.executescript(OLD_SCHEMA)
+        assert "ITEMS" not in column_names(connection)
+        migrate(connection)
+        migrate(connection)
+        assert column_names(connection).count("ITEMS") == 1
+    finally:
+        connection.close()
+
+
+def test_migration_error_is_not_reported_as_wrong_password(tmp_path, monkeypatch):
+    path = tmp_path / "ergebnisliste.db"
+    make_old_database(path)
+
+    def fail(_connection):
+        raise sqlcipher.OperationalError("attempt to write a readonly database")
+
+    monkeypatch.setattr(storage, "migrate", fail)
+    with pytest.raises(sqlcipher.OperationalError):
+        open_database(path, PASSWORD)
+    assert path.exists()
+
+
+def test_items_json_round_trip():
+    text = items_to_json(SAMPLE_ITEMS)
+    assert json.loads(text) == [
+        ["Binär", "1010₂", 10.0],
+        ["Rate", "1054,99 €", 1054.99],
+        ["Note", "2-", None],
+    ]
+    assert "₂" in text
+    assert items_from_json(text) == SAMPLE_ITEMS
+    assert items_to_json(()) == "[]"
+    assert items_from_json("[]") == ()
+
+
+def test_items_to_json_stores_non_finite_values_as_null():
+    text = items_to_json([ResultItem("a", "x", float("nan")), ResultItem("b", "y", float("inf"))])
+    assert json.loads(text) == [["a", "x", None], ["b", "y", None]]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [None, "", "kaputt", "{}", '"Text"', "42", "[1, 2]", '[["a"]]', "[" * 100_000, "\x00"],
+)
+def test_items_from_json_tolerates_broken_values(text):
+    assert items_from_json(text) == ()
+
+
+def test_items_from_json_skips_invalid_entries():
+    text = (
+        '[["Rate", "1,00 €", 1], ["nur zwei", "x"], [1, "x", 1], ["a", 2, 1], '
+        '["Wahr", "x", true], ["Text", "x", "1"], ["Note", "2-", null], '
+        '["NaN", "x", NaN], ["Unendlich", "x", 1e999], ["Riesig", "x", ' + "9" * 400 + "]]"
+    )
+    assert items_from_json(text) == (
+        ResultItem("Rate", "1,00 €", 1.0),
+        ResultItem("Note", "2-", None),
+        ResultItem("NaN", "x", None),
+        ResultItem("Unendlich", "x", None),
+        ResultItem("Riesig", "x", None),
+    )
+    assert all(
+        item.value is None or isinstance(item.value, float) for item in items_from_json(text)
+    )
+
+
+def test_decrypt_dialog_open_error_is_no_wrong_password(qt_app, tmp_path, messages, monkeypatch):
+    path = tmp_path / "ergebnisliste.db"
+    make_database(path)
+
+    def broken(*_args):
+        raise sqlcipher.OperationalError("attempt to write a readonly database")
+
+    monkeypatch.setattr("db_encryption.decrypt_message.open_database", broken)
+    dialog = DecryptMessage(path)
+    for _ in range(MAX_DECRYPT_TRYS + 1):
+        dialog.le_password.setText(PASSWORD)
+        dialog.try_decrypt()
+    assert path.exists()
+    assert dialog.pw_trys == 0
+    assert "kein Passwortfehler" in messages[-1][1]

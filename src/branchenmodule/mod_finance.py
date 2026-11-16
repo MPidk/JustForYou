@@ -21,6 +21,7 @@ from grundrechner.mod_calcbase import (
     CalculatorError,
     FunctionResult,
     ParameterDef,
+    ResultItem,
     format_cents,
     format_number,
     round_cents,
@@ -136,11 +137,17 @@ def _waehrung(values: Sequence[float]) -> FunctionResult:
     amount = values[2]
     rate = exchange_rate(source, target)
     converted = round_cents(amount * rate)
-    result = f"{format_cents(converted)} {target}"
-    if source != target:
-        result += f" (Kurs 1 {source} = {format_number(rate)} {target})"
+    target_text = f"{format_cents(converted)} {target}"
+    rate_text = f"1 {source} = {format_number(rate)} {target}"
+    result = target_text if source == target else f"{target_text} (Kurs {rate_text})"
     return FunctionResult(
-        f"Währung: {format_cents(amount)} {source} in {target}", result, converted
+        f"Währung: {format_cents(amount)} {source} in {target}",
+        result,
+        converted,
+        items=(
+            ResultItem("Zielbetrag", target_text, converted),
+            ResultItem("Wechselkurs", rate_text, rate),
+        ),
     )
 
 
@@ -152,12 +159,17 @@ def _aktienkurs(values: Sequence[float]) -> FunctionResult:
         history = stock_history(symbol, deadline - monotonic())
     except CalculatorError:
         history = []
+    price_text = f"{format_cents(price)} €"
+    change_text = f"{'+' if change > 0 else ''}{format_cents(change)} %"
     return FunctionResult(
         f"Aktienkurs: {symbol}",
-        f"Kurs {format_cents(price)} €; Tagesentwicklung "
-        f"{'+' if change > 0 else ''}{format_cents(change)} %",
+        f"Kurs {price_text}; Tagesentwicklung {change_text}",
         price,
         history,
+        items=(
+            ResultItem("Kurs", price_text, price),
+            ResultItem("Tagesentwicklung", change_text, change),
+        ),
     )
 
 
