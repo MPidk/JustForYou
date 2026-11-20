@@ -14,12 +14,16 @@ nicht geladen.
 
 ## Was zu sehen ist
 
-- **Startfenster**: Branchenmodule als Gerät mit Wahlschalter (Prozent, Kredit, Mathe,
-  also 3 von 3 möglichen Kundenmodulen), Grundrechner, Ergebnisliste mit
-  Datumsüberschriften und Beispieleinträgen aus den Testfällen
+- **Startfenster**: alle sechs Branchenmodule als Gerät mit Wahlschalter (Prozent, Kredit,
+  Mathe, Schule, IT, Finanzen; je Kunde werden später höchstens drei eingebunden),
+  Grundrechner, Ergebnisliste mit Datumsüberschriften und Beispieleinträgen aus den Testfällen
 - **Eingabemodul**: Parametername mit Einheit, „Parameter 2 von 3“, erlaubter Bereich,
-  Bildschirmtastatur mit gesperrten Tasten (z. B. kein Komma bei der Fakultät),
-  Fehlermeldung bei Werten außerhalb des Bereichs, Nebenrechnung, Hilfe, Abbrechen
+  Bildschirmtastatur mit gesperrten Tasten (z. B. kein Komma bei der Fakultät, nur 0 und 1
+  bei Binärzahlen), Fehlermeldung bei Werten außerhalb des Bereichs, Nebenrechnung, Hilfe,
+  Abbrechen
+- **Auswahl und Listen**: Quellsystem und Einheit als Schaltflächen, Währungen und Aktien
+  als Dropdown (mehr als 6 Einträge), Notenauswertung als Liste mit „Fertig“; der Betrag
+  der Währungsumrechnung übernimmt die gewählte Quellwährung als Einheit
 - **Darstellung**: Schriftart, Schriftgröße (10 bis 32 pt) und Hintergrundfarbe,
   Hell/Dunkel über den Schalter im Rechnergehäuse oder das Menü „Ansicht“
 
@@ -28,6 +32,7 @@ nicht geladen.
 | Bereich | Stand im Prototyp |
 |---|---|
 | Berechnungen | nur „Ratenkredit · Laufzeit vorgegeben“ (/T30/), sonst „Ergebnis folgt“ |
+| Finanzrechner | keine Kursabfrage, Hinweis „Kurs folgt per Live-Abfrage“ |
 | Grundrechner | Eingabe des Ausdrucks, `=` / `Übern.` / `Ans` / `a/b` zeigen nur einen Hinweis |
 | Nebenrechnung | Hinweis, wie sie im fertigen Programm abläuft |
 | Ergebnisliste | Beispieldaten im Speicher, keine verschlüsselte Datenbank |

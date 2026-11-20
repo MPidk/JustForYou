@@ -108,6 +108,11 @@ QPushButton[role="op"]:pressed, QPushButton[role="primary"]:pressed {
 
 QPushButton[role="tool"] { color: #FF9F0A; }
 
+/* Auswahl im Eingabemodul (Quellsystem, Einheit, Währung, Aktie): Pillen 44 px hoch */
+QFrame#frm_calc_body QPushButton[role="choice"],
+QFrame#frm_calc_body QPushButton#btn_choice_ok { border-radius: 22px; padding: 0px 16px; }
+QFrame#frm_calc_body QComboBox { font-size: 16px; font-weight: 600; }
+
 /* Funktionsschaltflächen der Branchenmodule: groß, mit Kurzbeschreibung */
 QPushButton[role="function"] { border-radius: 30px; padding: 0px; }
 QLabel[role="fn_title"] { color: #FF9F0A; font-size: 17px; font-weight: 700; }
