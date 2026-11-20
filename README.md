@@ -1,7 +1,7 @@
 # JustForYou
 WINDOWS - Rechnermodul
 
-• Mergen nur in den development-Branch: Feature-Branches dürfen ausschließlich in den development-Branch zusammengeführt werden.
+• Mergen nur in eigene Featur-Branches: Feature-Branches dürfen ausschließlich in den development-Branch zusammengeführt werden.
 
 • Bei Merge-Konflikten Max fragen: Er managt alle Merge-Konflikte.
 
