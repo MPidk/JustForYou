@@ -1,0 +1,264 @@
+@startuml
+title JustForYou – Klassendiagramm (Branch Prototyping)
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+hide empty members
+
+package "Anwendungseinstieg" {
+    class MainModule <<main.py>> {
+        +main(): None
+    }
+}
+
+package "GUI: Hauptfenster" {
+    class Mainwindow {
+        -connection: DB-API Connection
+        -last_result: float
+        -last_calculation_id: int
+        -input_text: str
+        -background_tasks: set[BackgroundTask]
+        -history_model: QStandardItemModel
+        -stock_chart: StockChart
+        -credit_computed_field: QWidget
+        +__init__(connection): None
+        +on_np_exec_clicked(): None
+        +on_btn_grades_clicked(): None
+        +on_btn_credits_clicked(): None
+        +on_btn_currency_conversion_clicked(): None
+        +on_btn_stocks_clicked(): None
+        +on_btn_credit_2_clicked(): None
+        -_calculate_expression(expression): tuple
+        -_save_calculation(expression, value, branch_id): None
+        -refresh_list(): None
+        -_load_history_entry(index): None
+        +save(): bool
+        +closeEvent(event): None
+    }
+
+    class HistoryDelegate {
+        +sizeHint(option, index): QSize
+        +paint(painter, option, index): None
+        -_paint_day(...): None
+        -_paint_entry(...): None
+        -_paint_result(...): None
+        -_draw_fraction(...): None
+    }
+
+    class StockChart {
+        -symbol: str
+        -history: list[tuple[date, float]]
+        -hover_index: int
+        +set_history(symbol, history): None
+        +ticks(): list[float]
+        +mouseMoveEvent(event): None
+        +leaveEvent(event): None
+        +paintEvent(event): None
+        -_draw_axes(...): None
+        -_draw_line(...): None
+        -_draw_hover(...): None
+    }
+
+    class BackgroundTask {
+        +work: Callable
+        +on_finished: Callable
+        +button: QPushButton
+        +signals: BackgroundSignals
+        +run(): None
+    }
+
+    class BackgroundSignals {
+        +finished: Signal(object, object)
+        +failed: Signal(object, str)
+    }
+
+    class DecryptMessage {
+        +connection: DB-API Connection
+        +password: str
+        -pw_trys: int
+        +try_decrypt(): None
+        -_try_open_database(password): Connection
+        +on_cb_show_clicked(): None
+    }
+
+    class ChangePassword {
+        -connection: DB-API Connection
+        +change_password(): None
+        -_toggle_password_visibility(visible): None
+    }
+}
+
+package "Rechenmodule" {
+    abstract class CalculatorModule {
+        +name: str
+        {abstract} +calculate(*args, **kwargs): CalculationResult
+    }
+
+    class BasicCalculator {
+        -math_functions: MathFunctions
+        +validate(expression): bool
+        +calculate(expression): CalculationResult
+        +calculate_value(expression): float
+        +use_module_result(result): float
+        -_solve(expression): float
+        -_tokenize(expression): list
+        -_check_structure(tokens): list
+        -_to_postfix(tokens): list
+        -_evaluate(postfix): float
+        -_apply(operator, left, right): float
+    }
+
+    class PercentCalculator {
+        +calculate(operator, first, second): CalculationResult
+        -_percent(value, operator, unit): CalculationResult
+        -_gross_from_net(net, rate): CalculationResult
+        -_net_from_gross(gross, rate): CalculationResult
+    }
+
+    class CreditCalculator {
+        +calculate(*args, **kwargs): CalculationResult
+        +calculate_single_repayment(amount, rate, term): CalculationResult
+        +calculate_final_installment(amount, rate, payment, term): float
+        +calculate_total_interest(amount, payment, count, final): float
+        -_calculate_missing_value(...): CalculationResult
+        -_find_missing_parameter(...): str
+        -_validate_values(...): None
+        -_calculate_rate(...): float
+        -_calculate_principal(...): float
+        -_calculate_term(...): int
+        -_solve_interest_rate(...): float
+    }
+
+    class FinanceCalculator {
+        +calculate(source, amount, target, target_amount): CalculationResult
+        +convert(source, amount, target): float
+        +get_exchange_rate(source, target): float
+        +get_stock_quote(symbol): CalculationResult
+        +get_stock_history(symbol): list
+        -_fetch_stock_chart(symbol, period): dict
+    }
+
+    class ITCalculator {
+        +calculate(...): CalculationResult
+        +calculate_memory(depth, width, height, fps, time): float
+        +binary_size(value): tuple
+        +decimal_size(value): tuple
+        -_find_missing(...): str
+        -_calculate_memory(...): float
+        -_calculate_parameter(...): float
+        -_scaled(value, factor, units): tuple
+    }
+
+    class MathFunctions {
+        +calculate(function, value, second_value): CalculationResult
+        +power(base, exponent): CalculationResult
+        +power_value(base, exponent): float
+        +sqrt(value): CalculationResult
+        +square_root(value): float
+        +factorial(value): CalculationResult
+        +fraction_to_decimal(text): CalculationResult
+        +decimal_to_fraction(value): CalculationResult
+        +fraction_parts(value): tuple
+        +primes(lower, upper): CalculationResult
+        +toggle_fraction_decimal(text): CalculationResult
+    }
+
+    class GradeCalculator {
+        -grades: list[int]
+        +read_grades_from_string(input_string): None
+        +get_count(): int
+        +get_average(): float
+        +get_recommended_points(): int
+        +get_recommended_grade(): str
+    }
+}
+
+package "Gemeinsame Ergebnistypen und Fehler" {
+    class CalculationResult <<dataclass>> {
+        +value: float
+        +expression: str
+        +unit: str
+        +description: str
+        +detail: str
+        +as_parameter(): float
+    }
+
+    class CalculatorError <<exception>>
+    class ValidationError <<exception>>
+    class CalculationError <<exception>>
+}
+
+package "Externe Abhängigkeiten" {
+    class "QMainWindow" as QMainWindow <<PyQt6>>
+    class "QWidget" as QWidget <<PyQt6>>
+    class "QStyledItemDelegate" as QStyledItemDelegate <<PyQt6>>
+    class "QRunnable" as QRunnable <<PyQt6>>
+    class "QObject" as QObject <<PyQt6>>
+    class "DB-API Connection" as DBConnection <<SQLCipher>>
+}
+
+' Vererbung der Rechenmodule
+CalculatorModule <|-- BasicCalculator
+CalculatorModule <|-- PercentCalculator
+CalculatorModule <|-- CreditCalculator
+CalculatorModule <|-- FinanceCalculator
+CalculatorModule <|-- ITCalculator
+CalculatorModule <|-- MathFunctions
+
+' Vererbung der Fehlerklassen
+CalculatorError <|-- ValidationError
+CalculatorError <|-- CalculationError
+
+' GUI-Vererbung von PyQt6
+QMainWindow <|-- Mainwindow
+QWidget <|-- StockChart
+QStyledItemDelegate <|-- HistoryDelegate
+QRunnable <|-- BackgroundTask
+QObject <|-- BackgroundSignals
+
+' Ergebnis- und Fehlerverwendung
+CalculatorModule ..> CalculationResult : erzeugt
+BasicCalculator ..> CalculatorError : meldet
+PercentCalculator ..> ValidationError : meldet
+CreditCalculator ..> CalculatorError : meldet
+FinanceCalculator ..> CalculationError : meldet
+ITCalculator ..> ValidationError : meldet
+MathFunctions ..> CalculatorError : meldet
+GradeCalculator ..> ValidationError : meldet
+
+' Modulinterne Zusammenarbeit
+BasicCalculator *-- MathFunctions : verwendet
+BasicCalculator ..> CalculationResult : liefert
+PercentCalculator ..> CalculationResult : liefert
+CreditCalculator ..> CalculationResult : liefert
+FinanceCalculator ..> CalculationResult : liefert
+ITCalculator ..> CalculationResult : liefert
+MathFunctions ..> CalculationResult : liefert
+
+' Hauptfenster koordiniert die Berechnungen
+Mainwindow ..> BasicCalculator : Grundrechner
+Mainwindow ..> PercentCalculator : Prozentrechnung
+Mainwindow ..> CreditCalculator : Kreditberechnung
+Mainwindow ..> FinanceCalculator : Währung / Aktien
+Mainwindow ..> ITCalculator : Speicherberechnung
+Mainwindow ..> MathFunctions : Brüche / Primzahlen
+Mainwindow ..> GradeCalculator : Notenberechnung
+
+' Zusammensetzung und Hintergrundarbeit im Hauptfenster
+Mainwindow *-- StockChart : erstellt und aktualisiert
+Mainwindow ..> HistoryDelegate : setzt als Verlauf-Delegate
+Mainwindow o-- "0..*" BackgroundTask : verwaltet
+BackgroundTask *-- BackgroundSignals : besitzt Signale
+BackgroundTask ..> Mainwindow : Ergebnis-/Fehler-Callback
+
+' Einstieg und Passwortdialoge
+MainModule ..> DecryptMessage : öffnet zuerst
+MainModule ..> Mainwindow : startet nach Entschlüsselung
+Mainwindow ..> ChangePassword : öffnet Dialog
+
+' Datenbankverbindung
+DecryptMessage ..> DBConnection : öffnet nach Passwortprüfung
+Mainwindow --> DBConnection : speichert Verlauf
+ChangePassword --> DBConnection : ändert Schlüssel
+
+@enduml
