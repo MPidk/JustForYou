@@ -137,6 +137,17 @@ class AppearanceDialog(QtWidgets.QDialog):
     ``appearance()`` erst nach Accepted an.
     """
 
+    lay_dialog: QtWidgets.QVBoxLayout
+    cmb_font: QtWidgets.QFontComboBox
+    spn_size: QtWidgets.QSpinBox
+    lbl_background: QtWidgets.QLabel
+    lay_color_row: QtWidgets.QHBoxLayout
+    frm_preview: QtWidgets.QFrame
+    lay_preview: QtWidgets.QVBoxLayout
+    lbl_preview: QtWidgets.QLabel
+    lbl_preview_display: QtWidgets.QLabel
+    lay_preview_keys: QtWidgets.QHBoxLayout
+
     def __init__(
         self,
         appearance: Appearance,
