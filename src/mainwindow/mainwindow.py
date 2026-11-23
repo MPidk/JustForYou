@@ -2049,7 +2049,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         Eintrag der Ergebnisliste übernehmen.
 
         Während einer Parametereingabe kommt ein Wert des Eintrags ins Eingabefeld
-        (geprüft wird mit „OK“). Sonst lädt ein Grundrechner-Eintrag (auch eine
+        (geprüft wird mit „Weiter“). Sonst lädt ein Grundrechner-Eintrag (auch eine
         Nebenrechnung) seinen Ausdruck, alle anderen geben einen Wert ins Rechenfeld.
         Hat ein Eintrag mehrere Werte, fragt ein Menü, welcher gemeint ist.
         """

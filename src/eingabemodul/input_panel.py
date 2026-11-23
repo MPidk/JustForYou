@@ -136,7 +136,7 @@ class InputPanel(QtWidgets.QWidget):
 
     Die bisherigen Eingaben stehen oben. „Zurück“ oder ein Klick auf einen
     Eintrag springt zu dieser Eingabe zurück (``go_back``); sie und alle
-    folgenden stehen dann als Vorschlag im Feld und werden mit „OK“ erneut
+    folgenden stehen dann als Vorschlag im Feld und werden mit „Weiter“ erneut
     bestätigt.
 
     ``side_frame(dialog)`` darf die Nebenrechnung platzieren und für die Dauer
@@ -221,7 +221,7 @@ class InputPanel(QtWidgets.QWidget):
         Passt der Wert nicht zum Parameter (z. B. Kommazahl bei einer Laufzeit),
         erscheint eine Meldung und das Feld bleibt, wie es ist. Sonst steht er im
         Feld (bei einer Liste angehängt) und wird wie ein getippter Wert erst mit
-        „OK“ übernommen. Bei einer Auswahl oder ohne laufende Eingabe: False.
+        „Weiter“ übernommen. Bei einer Auswahl oder ohne laufende Eingabe: False.
         """
         parameter = self.current_parameter()
         if parameter is None:
@@ -421,7 +421,7 @@ class InputPanel(QtWidgets.QWidget):
         self.btn_key_comma = panel_key("btn_key_comma", ",", "digit", "Dezimalkomma")
         self.btn_key_comma.clicked.connect(self._comma_key)
         grid.addWidget(self.btn_key_comma, 3, 2)
-        self.btn_ok = panel_key("btn_ok", "OK", "primary", "Wert bestätigen")
+        self.btn_ok = panel_key("btn_ok", "Weiter", "primary", "Wert bestätigen und weiter")
         self.btn_ok.clicked.connect(self.confirm)
         grid.addWidget(self.btn_ok, 3, 3)
         return self.frm_keypad
@@ -442,7 +442,9 @@ class InputPanel(QtWidgets.QWidget):
         self.cmb_choice.setToolTip("Tippen springt zum passenden Eintrag, Eingabetaste übernimmt")
         expanding = QtWidgets.QSizePolicy.Policy.Expanding
         self.cmb_choice.setSizePolicy(expanding, QtWidgets.QSizePolicy.Policy.Fixed)
-        self.btn_choice_ok = make_key("btn_choice_ok", "OK", "primary", "Auswahl übernehmen")
+        self.btn_choice_ok = make_key(
+            "btn_choice_ok", "Weiter", "primary", "Auswahl übernehmen und weiter"
+        )
         self.btn_choice_ok.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred
         )
@@ -602,7 +604,7 @@ class InputPanel(QtWidgets.QWidget):
         Springt zur Eingabe Nummer ``index`` (ab 0) zurück, ohne Angabe zur letzten.
 
         Diese und alle späteren Eingaben werden zurückgenommen und als Vorschlag
-        vorgemerkt: Beim erneuten Abfragen stehen sie im Feld und werden mit „OK“
+        vorgemerkt: Beim erneuten Abfragen stehen sie im Feld und werden mit „Weiter“
         bestätigt oder überschrieben. Ein gerade im Feld getippter Wert bleibt
         ebenso vorgemerkt. False, wenn es keine solche Eingabe gibt.
         """
@@ -694,7 +696,7 @@ class InputPanel(QtWidgets.QWidget):
         self.le_value.setFocus()
 
     def confirm(self) -> bool:
-        """OK: Wert oder Liste lesen, prüfen und zum nächsten Parameter gehen (/F130/, /F140/)."""
+        """Weiter: Wert oder Liste lesen, prüfen, zum nächsten Parameter (/F130/, /F140/)."""
         parameter = self.current_parameter()
         if parameter is None or parameter.choices:
             return False
@@ -719,7 +721,7 @@ class InputPanel(QtWidgets.QWidget):
         return self._commit(float(index))
 
     def choose_selected(self) -> bool:
-        """„OK“ neben der Auswahlliste: den gewählten Eintrag übernehmen."""
+        """„Weiter“ neben der Auswahlliste: den gewählten Eintrag übernehmen."""
         if self.frm_select.isHidden() or self.cmb_choice.currentIndex() < 0:
             return False
         return self.choose(self.cmb_choice.currentIndex())
@@ -841,7 +843,7 @@ class InputPanel(QtWidgets.QWidget):
         if self._list_mode():
             parts.append(
                 "Mehrere Werte lassen sich auf einmal eingeben, getrennt durch Komma, "
-                "Semikolon oder Leerzeichen, z. B. „1, 2, 2, 3“. „OK“ übernimmt alle, "
+                "Semikolon oder Leerzeichen, z. B. „1, 2, 2, 3“. „Weiter“ übernimmt alle, "
                 "„Fertig“ rechnet."
             )
         return "\n\n".join(parts)
