@@ -100,10 +100,18 @@ Typ hat. Wer ein Widget im Designer umbenennt oder austauscht, merkt es so sofor
 
 ### 8. Typprüfung
 `mypy` läuft mit `strict = true` für alle Dateien. Für die Oberfläche gilt eine Lockerung: Die
-Stubs von PyQt6 6.12.0 enthalten einen Syntaxfehler, der mypy ganz stoppt; deshalb steht
+Stubs von PyQt6 ab 6.12 enthalten einen Syntaxfehler, der mypy ganz stoppt; deshalb steht
 `follow_imports = "skip"` für PyQt6 in `pyproject.toml`. Qt-Klassen sind für mypy daher `Any`,
 und für `mainwindow`, `eingabemodul` und `db_encryption` sind nur die Prüfungen abgeschaltet, die
 daraus zwangsläufig folgen (Unterklassen von `Any`, Rückgaben von Qt-Werten, `@pyqtSlot`). Alle
 Funktionen sind typisiert. `ruff` prüft zusätzlich die Docstrings nach Google-Konvention (Tests
 ausgenommen).
 
+### 9. Eigene Rechenverfahren (/M140/)
+Branchenmodule und Grundrechner nutzen keine Rechenbibliothek (`math`, `statistics` …).
+Grundlage ist der Zahlentyp `Decimal` mit seinen vier Grundrechenarten und dem Runden. Die
+Mathematischen Funktionen setzen alles selbst um: Fakultät, Quadratwurzel (Heron), Potenz mit
+ganzzahligem Exponenten (Quadrieren und Multiplizieren) und mit gebrochenem Exponenten über eigene
+Reihen für Logarithmus (atanh-Reihe) und Exponentialfunktion (Taylor-Reihe), Primzahlen (Sieb des
+Eratosthenes). `tests/test_architektur.py` prüft automatisch, dass in diesen Paketen keine
+Rechenbibliothek importiert wird und die unteren Schichten kein PyQt6 kennen.
