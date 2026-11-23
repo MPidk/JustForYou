@@ -20,6 +20,7 @@ from eingabemodul.widgets import (
     make_key,
     make_label,
     set_state,
+    size_keypad,
 )
 from grundrechner.mod_calcbase import (
     DECIMAL_DIGITS,
@@ -165,6 +166,7 @@ class InputPanel(QtWidgets.QWidget):
         self._entries: list[str] = []
         self._former: list[Decimal] = []
         self._parameter: ParameterDef | None = None
+        self.key_size: tuple[int, int] | None = None
         self._restyle_timer = QtCore.QTimer(self)
         self._restyle_timer.setSingleShot(True)
         self._restyle_timer.setInterval(0)
@@ -367,6 +369,16 @@ class InputPanel(QtWidgets.QWidget):
     def actions_pinned(self) -> bool:
         """True, wenn die Schaltflächen fest unter dem scrollbaren Inhalt stehen."""
         return self._actions_pinned
+
+    def set_key_size(self, key: int, gap: int) -> None:
+        """Tasten so groß wie im Grundrechner (``key`` Pixel, ``gap`` Abstand)."""
+        self.key_size = (key, gap)
+        size_keypad(self.frm_keypad.layout(), key, gap)
+
+    def keypad_overhead(self) -> int:
+        """Breite, die das Feld neben seinem Tastenfeld braucht (Ränder und Scrollleiste)."""
+        bar = self.style().pixelMetric(QtWidgets.QStyle.PixelMetric.PM_ScrollBarExtent)
+        return 2 * CONTENT_MARGIN + bar
 
     def minimum_width(self) -> int:
         """Schmalste Breite, in der nichts abgeschnitten wird (Inhalt plus Scrollleiste)."""
@@ -871,6 +883,8 @@ class InputPanel(QtWidgets.QWidget):
             target=parameter_title(parameter),
             validate=self.value_problem,
         )
+        if self.key_size is not None:
+            dialog.set_key_size(*self.key_size)
         frame = nullcontext() if self.side_frame is None else self.side_frame(dialog)
         try:
             with frame:
