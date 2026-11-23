@@ -233,6 +233,7 @@ FUNCTIONS = (
         ),
         parameters=(KREDITBETRAG, ZINSSATZ, LAUFZEIT),
         compute=_einmalige_rueckzahlung,
+        example=((1000, 12, 12), 1120),
     ),
     BranchFunction(
         key="ratenkredit_laufzeit",
@@ -248,6 +249,7 @@ FUNCTIONS = (
         ),
         parameters=(KREDITBETRAG, ZINSSATZ, LAUFZEIT),
         compute=_ratenkredit_laufzeit,
+        example=((12000, 10, 12), Decimal("1054.99")),
         check=_check_installment,
     ),
     BranchFunction(
@@ -266,6 +268,7 @@ FUNCTIONS = (
         ),
         parameters=(KREDITBETRAG, ZINSSATZ, RATE),
         compute=_ratenkredit_rate,
+        example=((12000, 10, Decimal("1054.99")), 12),
         adjust=_rate_up_to_amount,
         check=_check_term,
     ),
@@ -277,6 +280,8 @@ class CreditModule(BranchModule):
 
     key = "mod_credit"
     title = "Kreditberechnung"
+    history_name = "Kreditrechner"
+    order = 20
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
         return FUNCTIONS

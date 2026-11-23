@@ -10,6 +10,15 @@ from database.storage import DATA_DIR_ENV, SCHEMA
 from mainwindow import mainwindow
 from mainwindow.mainwindow import Mainwindow
 
+EXISTING_BRANCHES = (
+    (1, "Grundrechner"),
+    (2, "Finanzrechner"),
+    (3, "Notenrechner"),
+    (4, "Prozentrechner"),
+    (5, "Kreditrechner"),
+    (6, "IT-Rechner"),
+    (7, "Mathe-Rechner"),
+)
 WINDOWS_FONTS = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
 if WINDOWS_FONTS.is_dir():
     os.environ.setdefault("QT_QPA_FONTDIR", str(WINDOWS_FONTS))
@@ -37,6 +46,9 @@ def make_window(app, tmp_path, monkeypatch):
         if not locked:
             connection = sqlite3.connect(":memory:")
             connection.executescript(SCHEMA)
+            connection.executemany(
+                "INSERT INTO REF_BRANCHES (ID, BRANCH) VALUES (?, ?);", EXISTING_BRANCHES
+            )
         created.append(Mainwindow(connection, modules))
         return created[-1]
 

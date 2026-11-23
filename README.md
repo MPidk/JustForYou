@@ -85,6 +85,25 @@ ausprobieren:
 `python main.py --register-modules` prüft entsprechend alle sechs Module bzw.
 die Auswahl aus `JFY_MODULES`.
 
+## Neues Branchenmodul hinzufügen
+
+Ein neues Modul braucht genau eine Datei `src/branchenmodule/mod_<name>.py`:
+
+1. Eine Klasse von `BranchModule` mit `key = "mod_<name>"` (gleich dem
+   Dateinamen), `title` (Name im Startfenster), `history_name` (Name in der
+   Ergebnisliste, ohne Angabe der Titel) und `order` (Position in der
+   Modulleiste im Entwicklungsbetrieb).
+2. `functions()` liefert die `BranchFunction`s. Jede Funktion ohne
+   Netzwerkzugriff bekommt ein `example=((eingaben), erwartet)`, z. B.
+   `example=((200, 19), 238)`; bei einer Auswahl ist die Eingabe der Index.
+3. Eine Funktion `branch_module()`, die das Modul zurückgibt.
+
+Das Modulregister findet die Datei selbst und prüft beim Start jedes Beispiel.
+Ein Modul ohne Beispiel, mit falschem `key` oder falschem Ergebnis gilt als
+fehlerhaft und wird nicht geladen. Hauptfenster und Ergebnisliste brauchen keine
+Änderung. Liefert eine Funktion eine Zeitreihe (`FunctionResult.series`,
+`shows_series=True`), zeigt die Modulseite automatisch ein Verlaufsdiagramm.
+
 ## .exe bauen
 
     python -m pip install -e ".[build]"

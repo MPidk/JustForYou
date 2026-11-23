@@ -11,7 +11,6 @@ from grundrechner.mod_calcbase import BranchModule
 from modulregister import registry
 from modulregister.build_config import CUSTOMER_MODULES, MAX_BRANCH_MODULES
 from modulregister.registry import (
-    KNOWN_MODULES,
     MODULES_ENV,
     STATUS_ACTIVE,
     STATUS_BROKEN,
@@ -22,11 +21,14 @@ from modulregister.registry import (
     check_module,
     development_mode,
     import_all,
+    known_modules,
     load_branch_modules,
+    module_keys,
     register_modules,
     registry_path,
     selected_keys,
     selection_limit,
+    self_test,
     validate_selection,
 )
 
@@ -52,7 +54,13 @@ class FakeModule(BranchModule):
     def functions(self, mode=None):
         return (
             BranchFunction(
-                "probe", "Probe", "", "", (), lambda values: FunctionResult("", "", {value})
+                "probe",
+                "Probe",
+                "",
+                "",
+                (),
+                lambda values: FunctionResult("", "", {value}),
+                example=((), 1),
             ),
         )
 
@@ -135,7 +143,8 @@ def write_rows(path, rows):
 
 
 def test_registry_knows_all_six_plan_modules():
-    assert {spec.key: spec.title for spec in KNOWN_MODULES} == PLAN_MODULES
+    assert {spec.key: spec.title for spec in known_modules()} == PLAN_MODULES
+    assert [spec.key for spec in known_modules()] == list(PLAN_MODULES)
 
 
 def test_build_config_is_valid():
@@ -328,7 +337,7 @@ def test_import_all_finds_all_six_module_files():
 
 
 def test_real_modules_pass_their_selftest():
-    assert {spec.key: check_module(spec) for spec in KNOWN_MODULES} == dict.fromkeys(
+    assert {spec.key: check_module(spec) for spec in known_modules()} == dict.fromkeys(
         PLAN_MODULES, STATUS_ACTIVE
     )
 
@@ -370,3 +379,55 @@ def test_exe_spec_builds_customer_selection_in_development_mode(source_mode, mon
     assert sorted(analysis["excludes"]) == sorted(
         f"branchenmodule.{key}" for key in PLAN_MODULES if key not in CUSTOMER_MODULES
     )
+
+
+NO_EXAMPLE = GOOD.replace("example=((), 1),", "")
+WRONG_KEY = GOOD.format(key="anders", value=1)
+
+
+@pytest.fixture
+def extra_package(fake_package, tmp_path):
+    folder = tmp_path / fake_package
+    (folder / "mod_ohne.py").write_text(NO_EXAMPLE.format(key="mod_ohne", value=1), "utf-8")
+    (folder / "mod_falsch.py").write_text(WRONG_KEY, encoding="utf-8")
+    (folder / "hilfe.py").write_text("VALUE = 1\n", encoding="utf-8")
+    return fake_package
+
+
+def test_new_module_file_is_found_without_registration(extra_package):
+    keys = [spec.key for spec in known_modules()]
+    assert set(keys) == {*SOURCES, "mod_ohne", "mod_falsch"}
+    assert "hilfe" not in keys
+    assert keys.index("mod_a") < keys.index("mod_crash")
+    assert list(load_branch_modules(("mod_a", "mod_b"))) == ["mod_a", "mod_b"]
+
+
+def test_module_without_example_is_broken(extra_package):
+    assert check_module(ModuleSpec("mod_ohne")) == STATUS_BROKEN
+
+
+def test_module_key_must_match_file_name(extra_package):
+    assert check_module(ModuleSpec("mod_falsch")) == STATUS_BROKEN
+
+
+def test_self_test_checks_every_example():
+    modules = all_branch_modules()
+    assert all(self_test(module) for module in modules.values())
+    percent = modules["mod_percent"]
+    function = percent.function("prozent_dazu")
+    broken = type(percent)()
+    broken.functions = lambda mode=None: (
+        function,
+        type(function)(**{**function.__dict__, "example": ((200, 19), 239)}),
+    )
+    assert self_test(broken) is False
+
+
+def test_every_real_function_without_network_has_an_example():
+    for module in all_branch_modules().values():
+        for function in module.all_functions():
+            assert function.example is not None or function.background, function.key
+
+
+def test_frozen_build_knows_only_the_built_in_modules(frozen_build):
+    assert module_keys() == tuple(sorted(CUSTOMER_MODULES))

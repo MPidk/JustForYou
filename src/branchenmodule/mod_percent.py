@@ -138,6 +138,7 @@ FUNCTIONS = (
         ),
         parameters=(GRUNDWERT, PROZENTSATZ),
         compute=_prozent_dazu,
+        example=((200, 19), 238),
     ),
     BranchFunction(
         key="prozent_weg",
@@ -151,6 +152,7 @@ FUNCTIONS = (
         ),
         parameters=(GRUNDWERT, PROZENTSATZ_HOECHSTENS_100),
         compute=_prozent_weg,
+        example=((200, 15), 170),
     ),
     BranchFunction(
         key="prozent_davon",
@@ -163,6 +165,7 @@ FUNCTIONS = (
         ),
         parameters=(GRUNDWERT, PROZENTSATZ),
         compute=_prozent_davon,
+        example=((Decimal("526.55"), 19), Decimal("100.045")),
     ),
     BranchFunction(
         key="prozent_satz",
@@ -176,6 +179,7 @@ FUNCTIONS = (
         ),
         parameters=(GRUNDWERT_POSITIV, PROZENTWERT),
         compute=_prozent_satz,
+        example=((80, 20), 25),
     ),
     BranchFunction(
         key="brutto_aus_netto",
@@ -189,6 +193,7 @@ FUNCTIONS = (
         ),
         parameters=(NETTOPREIS, MWST_SATZ),
         compute=_brutto_aus_netto,
+        example=((100, 19), 119),
     ),
     BranchFunction(
         key="netto_aus_brutto",
@@ -202,6 +207,7 @@ FUNCTIONS = (
         ),
         parameters=(BRUTTOPREIS, MWST_SATZ),
         compute=_netto_aus_brutto,
+        example=((119, 19), 100),
     ),
 )
 
@@ -211,6 +217,8 @@ class PercentModule(BranchModule):
 
     key = "mod_percent"
     title = "Prozentrechnung"
+    history_name = "Prozentrechner"
+    order = 10
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
         return FUNCTIONS

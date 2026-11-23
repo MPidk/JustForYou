@@ -24,9 +24,7 @@ from PyQt6.QtGui import (
     QKeySequence,
     QPainter,
     QPalette,
-    QPen,
     QPolygon,
-    QPolygonF,
     QShortcut,
     QStandardItem,
     QStandardItemModel,
@@ -49,7 +47,7 @@ from grundrechner.mod_calcbase import (
     FunctionResult,
     NumberLike,
     ResultItem,
-    format_euro,
+    Series,
     format_number,
     format_plain,
 )
@@ -62,16 +60,10 @@ from mainwindow.appearance_dialog import (
     normalize_color,
     text_color_for,
 )
+from mainwindow.chart import SeriesChart
 from mainwindow.module_page import ModulePage, ModuleSwitch, make_label
-from modulregister.registry import (
-    MOD_CREDIT,
-    MOD_FINANCE,
-    MOD_GRADES,
-    MOD_IT,
-    MOD_MATHFUNCTIONS,
-    MOD_PERCENT,
-    all_branch_modules,
-)
+from mainwindow.painting import ALIGN_LEFT, ALIGN_RIGHT, MUTED_SHARE, blend
+from modulregister.registry import all_branch_modules
 
 
 def make_palette(colors):
@@ -84,32 +76,8 @@ def make_palette(colors):
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "mainwindow.ui"
 
-BRANCH_BASIC = 1
-BRANCH_FINANCE = 2
-BRANCH_GRADES = 3
-BRANCH_PERCENT = 4
-BRANCH_CREDIT = 5
-BRANCH_IT = 6
-BRANCH_MATH = 7
-BRANCHES = (
-    (BRANCH_BASIC, "Grundrechner"),
-    (BRANCH_FINANCE, "Finanzrechner"),
-    (BRANCH_GRADES, "Notenrechner"),
-    (BRANCH_PERCENT, "Prozentrechner"),
-    (BRANCH_CREDIT, "Kreditrechner"),
-    (BRANCH_IT, "IT-Rechner"),
-    (BRANCH_MATH, "Mathe-Rechner"),
-)
-BRANCH_NAMES = dict(BRANCHES)
-MODULE_BRANCHES = {
-    MOD_FINANCE: BRANCH_FINANCE,
-    MOD_GRADES: BRANCH_GRADES,
-    MOD_PERCENT: BRANCH_PERCENT,
-    MOD_CREDIT: BRANCH_CREDIT,
-    MOD_IT: BRANCH_IT,
-    MOD_MATHFUNCTIONS: BRANCH_MATH,
-}
-STOCK_FUNCTION = "aktienkurs"
+BASIC_BRANCH = "Grundrechner"
+UNKNOWN_BRANCH = "Unbekannt"
 SETTING_THEME = "theme"
 SETTING_FONT_FAMILY = "font_family"
 SETTING_FONT_SIZE = "font_size"
@@ -136,15 +104,12 @@ ITEM_TEXT_LIMIT = 80
 RESULT_HEADERS = ("Bezeichnung", "Wert")
 PLAIN_RESULT = re.compile(r"[-−]?[0-9]+(?:,[0-9]+)?(?:E[+-][0-9]+)?")
 NO_VALUE_MESSAGE = "Dieser Eintrag enthält keinen Zahlenwert zum Übernehmen."
-ALIGN_LEFT = QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter
-ALIGN_RIGHT = QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 ROW_PADDING = 8
 LINE_GAP = 3
 TAG_PADDING = 6
 RESULT_FONT_SCALE = 1.15
 TAG_FONT_SCALE = 0.85
-MUTED_SHARE = 0.6
 TOOLTIP_FROM_LENGTH = 50
 MAX_DISPLAY_LENGTH = 300
 PAGE_SIZE = 500
@@ -152,12 +117,6 @@ FRACTION_TEXT = re.compile(r"(-?)(?:([0-9]+) )?([0-9]+)/([0-9]+)")
 FRACTION_IN_INPUT = re.compile(r"(?<![0-9,.])([0-9]+)/([0-9]*)")
 FRACTION_NUMERATOR = re.compile(r"(?<![0-9,./])[0-9]+$")
 STATUS_MESSAGE_TIME = 4000
-CHART_LINE_LIGHT = QColor("#2A78D6")
-CHART_LINE_DARK = QColor("#3987E5")
-CHART_PADDING = 12
-CHART_TICK_COUNT = 4
-CHART_MIN_HEIGHT = 160
-MONTHS = ("Jan", "Feb", "Mrz", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
 SIGN_CONTEXT = "(+−-×*÷/ "
 TRAILING_NUMBER = re.compile(r"(?:[0-9]+/[0-9]+|[0-9]+(?:,[0-9]*)?|Ans)$")
 KEY_ROLES = ("digit", "op", "func")
@@ -181,14 +140,6 @@ DISPLAY_KEY_RESERVE = 1.25
 def grouped(number: int) -> str:
     """Ganze Zahl mit Tausenderpunkten, z. B. 78.498."""
     return f"{number:,}".replace(",", ".")
-
-
-def blend(first, second, share):
-    return QColor(
-        round(first.red() * share + second.red() * (1 - share)),
-        round(first.green() * share + second.green() * (1 - share)),
-        round(first.blue() * share + second.blue() * (1 - share)),
-    )
 
 
 def stacked_fraction_width(metrics, numerator, denominator):
@@ -419,219 +370,6 @@ class BackgroundTask(QtCore.QRunnable):
             self.signals.finished.emit(self, result)
 
 
-class StockChart(QtWidgets.QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.symbol = ""
-        self.history = []
-        self.hover_index = None
-        self.setMouseTracking(True)
-
-    def set_history(self, symbol, history):
-        self.symbol = symbol
-        self.history = history
-        self.hover_index = None
-        prices = [price for _day, price in history]
-        self.setAccessibleDescription(
-            f"{symbol}: zuletzt {format_euro(prices[-1])}, "
-            f"Minimum {format_euro(min(prices))}, Maximum {format_euro(max(prices))}"
-        )
-        self.update()
-
-    def clear(self):
-        self.symbol = ""
-        self.history = []
-        self.hover_index = None
-        self.setAccessibleDescription("")
-        self.update()
-
-    def ticks(self):
-        prices = [price for _day, price in self.history]
-        low, high = min(prices), max(prices)
-        rough = (high - low or abs(high) or 1) / CHART_TICK_COUNT
-        scale = 1.0
-        while scale * 10 <= rough:
-            scale *= 10
-        while scale > rough:
-            scale /= 10
-        step = next(scale * factor for factor in (1, 2, 2.5, 5, 10) if scale * factor >= rough)
-        index = int(low // step)
-        ticks = [round(index * step, 6)]
-        while ticks[-1] < high or len(ticks) < 2:
-            index += 1
-            ticks.append(round(index * step, 6))
-        return ticks
-
-    def _plot_rect(self, ticks):
-        metrics = self.fontMetrics()
-        widest_tick = max(metrics.horizontalAdvance(format_number(tick)) for tick in ticks)
-        left = CHART_PADDING + widest_tick + 8
-        end_label = metrics.horizontalAdvance(format_euro(self.history[-1][1]))
-        right = end_label + 18 + CHART_PADDING
-        top = metrics.height() + 2 * CHART_PADDING + 6
-        bottom = metrics.height() + CHART_PADDING + 8
-        return QtCore.QRect(left, top, self.width() - left - right, self.height() - top - bottom)
-
-    def _point(self, plot, ticks, index):
-        price = self.history[index][1]
-        x = plot.left() + plot.width() * index / (len(self.history) - 1)
-        y = plot.bottom() - plot.height() * (price - ticks[0]) / (ticks[-1] - ticks[0])
-        return QtCore.QPointF(x, y)
-
-    @override
-    def mouseMoveEvent(self, event):
-        if not self.history:
-            return
-        plot = self._plot_rect(self.ticks())
-        ratio = (event.position().x() - plot.left()) / max(plot.width(), 1)
-        index = round(max(0.0, min(1.0, ratio)) * (len(self.history) - 1))
-        if index != self.hover_index:
-            self.hover_index = index
-            self.update()
-
-    @override
-    def leaveEvent(self, _event):
-        self.hover_index = None
-        self.update()
-
-    @override
-    def paintEvent(self, _event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        base = self.palette().color(QPalette.ColorRole.Base)
-        text = self.palette().color(QPalette.ColorRole.Text)
-        muted = blend(text, base, MUTED_SHARE)
-        painter.setPen(blend(text, base, 0.15))
-        painter.setBrush(base)
-        painter.drawRoundedRect(QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
-        if not self.history:
-            painter.setPen(muted)
-            painter.drawText(
-                self.rect().adjusted(CHART_PADDING, 0, -CHART_PADDING, 0),
-                QtCore.Qt.AlignmentFlag.AlignCenter | QtCore.Qt.TextFlag.TextWordWrap,
-                "Noch kein Kursverlauf: Funktion „Aktienkurs“ wählen.",
-            )
-            return
-
-        ticks = self.ticks()
-        plot = self._plot_rect(ticks)
-        points = [self._point(plot, ticks, index) for index in range(len(self.history))]
-        line = CHART_LINE_DARK if base.lightnessF() < 0.5 else CHART_LINE_LIGHT
-        self._draw_title(painter, text)
-        self._draw_axes(painter, plot, ticks, muted, blend(text, base, 0.1))
-        self._draw_line(painter, points, line, base, text)
-        if self.hover_index is not None:
-            self._draw_hover(painter, plot, points[self.hover_index], line, base, text, muted)
-
-    def _draw_title(self, painter, color):
-        title_font = QFont(self.font())
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.setPen(color)
-        width = self.width() - 2 * CHART_PADDING
-        area = QtCore.QRect(CHART_PADDING, CHART_PADDING, width, self.fontMetrics().height())
-        title = f"{self.symbol} · Schlusskurs in €, letzte 3 Monate"
-        elided = QFontMetrics(title_font).elidedText(
-            title, QtCore.Qt.TextElideMode.ElideRight, width
-        )
-        painter.drawText(area, ALIGN_LEFT, elided)
-        painter.setFont(self.font())
-
-    def _draw_axes(self, painter, plot, ticks, muted, grid):
-        metrics = self.fontMetrics()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        last_label = None
-        for tick in ticks:
-            y = round(plot.bottom() - plot.height() * (tick - ticks[0]) / (ticks[-1] - ticks[0]))
-            painter.setPen(grid)
-            painter.drawLine(plot.left(), y, plot.right(), y)
-            if last_label is not None and last_label - y < metrics.height():
-                continue
-            painter.setPen(muted)
-            label = QtCore.QRect(0, y - metrics.height() // 2, plot.left() - 8, metrics.height())
-            painter.drawText(label, ALIGN_RIGHT, format_number(tick))
-            last_label = y
-
-        painter.setPen(muted)
-        last_right = plot.left() - 20
-        y = plot.bottom() + 6
-        for index, (day, _price) in enumerate(self.history):
-            if index and day.month == self.history[index - 1][0].month:
-                continue
-            x = round(plot.left() + plot.width() * index / (len(self.history) - 1))
-            month = MONTHS[day.month - 1]
-            if x > last_right + 12:
-                painter.drawText(
-                    QtCore.QRect(x, y, metrics.horizontalAdvance(month), metrics.height()),
-                    ALIGN_LEFT,
-                    month,
-                )
-                last_right = x + metrics.horizontalAdvance(month)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-    def _draw_line(self, painter, points, line, base, text):
-        pen = QPen(line, 2)
-        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-        painter.drawPolyline(QPolygonF(points))
-        self._draw_marker(painter, points[-1], line, base)
-
-        metrics = self.fontMetrics()
-        painter.setPen(text)
-        painter.drawText(
-            QtCore.QRectF(
-                points[-1].x() + 10,
-                points[-1].y() - metrics.height() / 2,
-                self.width() - points[-1].x() - 10,
-                metrics.height(),
-            ),
-            ALIGN_LEFT,
-            format_euro(self.history[-1][1]),
-        )
-
-    @staticmethod
-    def _draw_marker(painter, point, line, base):
-        painter.setPen(QtCore.Qt.PenStyle.NoPen)
-        painter.setBrush(base)
-        painter.drawEllipse(point, 6, 6)
-        painter.setBrush(line)
-        painter.drawEllipse(point, 4, 4)
-
-    def _draw_hover(self, painter, plot, point, line, base, text, muted):
-        painter.setPen(muted)
-        painter.drawLine(
-            QtCore.QPointF(point.x(), plot.top()), QtCore.QPointF(point.x(), plot.bottom())
-        )
-        self._draw_marker(painter, point, line, base)
-
-        day, price = self.history[self.hover_index]
-        value_text = format_euro(price)
-        date_text = day.strftime("%d.%m.%Y")
-        strong = QFont(self.font())
-        strong.setBold(True)
-        metrics = QFontMetrics(strong)
-        widest = max(metrics.horizontalAdvance(value_text), metrics.horizontalAdvance(date_text))
-        width = widest + 16
-        height = 2 * metrics.height() + 10
-        x = point.x() + 10
-        if x + width > self.width() - CHART_PADDING:
-            x = point.x() - 10 - width
-
-        box = QtCore.QRectF(x, plot.top() + 4, width, height)
-        painter.setPen(blend(text, base, 0.25))
-        painter.setBrush(base)
-        painter.drawRoundedRect(box, 6, 6)
-        inner = box.adjusted(8, 5, -8, -5)
-        painter.setFont(strong)
-        painter.setPen(text)
-        painter.drawText(inner, QtCore.Qt.AlignmentFlag.AlignTop, value_text)
-        painter.setFont(self.font())
-        painter.setPen(muted)
-        painter.drawText(inner, QtCore.Qt.AlignmentFlag.AlignBottom, date_text)
-
-
 class VerticalLabel(QtWidgets.QLabel):
     """Beschriftung, von unten nach oben gelesen (für den eingeklappten Grundrechner)."""
 
@@ -682,8 +420,9 @@ class Mainwindow(QtWidgets.QMainWindow):
 
     Branchenmodule kommen ausschließlich über ``modules`` (Modul-Key →
     ``BranchModule``, Reihenfolge = Reihenfolge der Seiten). Ohne Angabe
-    werden alle vorhandenen Module gezeigt. Module ohne Branch-ID in
-    ``MODULE_BRANCHES`` werden nicht angezeigt.
+    werden alle vorhandenen Module gezeigt. Jedes Modul bringt seinen Namen für
+    die Ergebnisliste selbst mit (``branch_name``); das Hauptfenster kennt
+    keine einzelnen Module.
     """
 
     def __init__(self, connection, modules: dict[str, BranchModule] | None = None):
@@ -697,7 +436,9 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.key_size: int | None = None
         self.connection = connection
         loaded = all_branch_modules() if modules is None else modules
-        self.modules = {key: module for key, module in loaded.items() if key in MODULE_BRANCHES}
+        self.modules = dict(loaded)
+        self.branch_ids: dict[str, int] = {}
+        self.charts: dict[str, SeriesChart] = {}
         self.showMaximized()
 
         self.last_result: float | None = None
@@ -711,13 +452,11 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.status_calc_count = QtWidgets.QLabel()
         self.status_bar.addPermanentWidget(self.status_calc_count)
         self.settings = QSettings(str(settings_path()), QtCore.QSettings.Format.IniFormat)
-        self.pending_entries: list[tuple[str, str, int, str | None, str]] = []
+        self.pending_entries: list[tuple[str, str, str, str | None, str]] = []
         self.calculator_collapsed = False
         self._setup_columns()
         self._setup_splitter()
         self._setup_calc_pages()
-        if self.connection is not None:
-            self._ensure_branches()
         self._setup_history()
         self.refresh_list()
         self.theme_name = self._stored_theme()
@@ -859,12 +598,15 @@ class Mainwindow(QtWidgets.QMainWindow):
         seit dem Start gemacht wurden, mit ihrer Uhrzeit nachtragen.
         """
         self.connection = connection
-        self._ensure_branches()
+        self.branch_ids.clear()
         if self.pending_entries:
             self.connection.executemany(
                 "INSERT INTO CALCULATIONS (calculation, result, branch_id, items, created_on) "
                 "VALUES (?, ?, ?, ?, ?);",
-                self.pending_entries,
+                [
+                    (calculation, result, self._branch_id(branch), items, created)
+                    for calculation, result, branch, items, created in self.pending_entries
+                ],
             )
             self.connection.commit()
             self.pending_entries.clear()
@@ -1237,8 +979,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             self.stk_modules.addWidget(page)
             self.module_switch.add(key, module.title)
             self.module_pages[key] = page
-        if MOD_FINANCE in self.module_pages:
-            self._setup_stock_chart(self.module_pages[MOD_FINANCE])
+        self._setup_charts()
         if not self.module_pages:
             self._add_empty_page()
         self.module_switch.setVisible(bool(self.module_pages))
@@ -1268,15 +1009,16 @@ class Mainwindow(QtWidgets.QMainWindow):
         layout.addStretch(1)
         self.stk_modules.addWidget(page)
 
-    def _setup_stock_chart(self, page: ModulePage) -> None:
-        self.wdg_stock_chart = QtWidgets.QWidget()
-        self.wdg_stock_chart.setObjectName("wdg_stock_chart")
-        self.wdg_stock_chart.setMinimumHeight(CHART_MIN_HEIGHT)
-        self.stock_chart = StockChart(self.wdg_stock_chart)
-        layout = QtWidgets.QVBoxLayout(self.wdg_stock_chart)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.stock_chart)
-        page.add_extra("KURSVERLAUF", self.wdg_stock_chart)
+    def _setup_charts(self) -> None:
+        """Verlaufsdiagramm für jedes Modul, das eine Funktion mit Zeitreihe hat."""
+        for key, module in self.modules.items():
+            functions = module.all_functions()
+            titles = [function.title for function in functions if function.shows_series]
+            if not titles:
+                continue
+            chart = SeriesChart(f"Noch kein Verlauf: Funktion „{titles[0]}“ wählen.")
+            self.module_pages[key].add_extra("VERLAUF", chart)
+            self.charts[key] = chart
 
     def _module_key(self, page: object) -> str | None:
         return next((key for key, item in self.module_pages.items() if item is page), None)
@@ -1376,7 +1118,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         Läuft gerade eine andere Eingabe, bleibt das Eingabemodul sichtbar.
         """
         self._save_calculation(
-            result.task, result.result, MODULE_BRANCHES[key], self._stored_items(result)
+            result.task, result.result, self.modules[key].branch_name, self._stored_items(result)
         )
         self.last_result = float(result.value)
         if len(result.items) > 1:
@@ -1385,8 +1127,8 @@ class Mainwindow(QtWidgets.QMainWindow):
                 self._show_result_table(function.title, result.items)
         else:
             self._show_result(result.task, result.result)
-        if key == MOD_FINANCE and function.key == STOCK_FUNCTION:
-            self._show_stock_history(function, values, result.extra)
+        if function.shows_series:
+            self._show_series(key, result.series)
 
     @staticmethod
     def _main_text(result: FunctionResult) -> str:
@@ -1422,18 +1164,19 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.just_calculated = True
         self.showing_fraction = False
 
-    def _show_stock_history(
-        self, function: BranchFunction, values: Sequence[Decimal], history: object
-    ) -> None:
-        if not isinstance(history, list) or len(history) < 2:
-            self.stock_chart.clear()
+    def _show_series(self, key: str, series: Series | None) -> None:
+        """Zeitreihe im Diagramm des Moduls zeigen; ohne (genug) Punkte wird es geleert."""
+        chart = self.charts.get(key)
+        if chart is None:
             return
-        symbol = function.parameter(0, []).choices[int(values[0])]
-        self.stock_chart.set_history(symbol, history)
+        if series is None or len(series.points) < 2:
+            chart.clear()
+            return
+        chart.set_series(series)
 
     def _save_side_calculation(self, task: str, result: str) -> None:
         """Nebenrechnung aus dem Eingabemodul; ``task`` beginnt bereits mit „NR: “."""
-        self._save_calculation(task, result, BRANCH_BASIC)
+        self._save_calculation(task, result, BASIC_BRANCH)
 
     @override
     def eventFilter(self, obj, event):
@@ -1770,7 +1513,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.just_calculated = True
         self.showing_fraction = False
 
-        self._save_calculation(expression, result_text, BRANCH_BASIC)
+        self._save_calculation(expression, result_text, BASIC_BRANCH)
 
     def _toggle_result_fraction(self):
         if self.last_result is None:
@@ -1803,7 +1546,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.showing_fraction = True
         self.just_calculated = True
         if not self._is_last_entry(decimal_text, fraction_text):
-            self._save_calculation(decimal_text, fraction_text, BRANCH_BASIC)
+            self._save_calculation(decimal_text, fraction_text, BASIC_BRANCH)
 
     def _is_last_entry(self, calculation, result):
         if self.connection is None:
@@ -1845,10 +1588,27 @@ class Mainwindow(QtWidgets.QMainWindow):
         traceback.print_exception(kind, error, trace)
         self.status_bar.showMessage(f"Unerwarteter Fehler: {kind.__name__}: {error}")
 
-    def _ensure_branches(self):
-        cur = self.connection.cursor()
-        cur.executemany("INSERT OR IGNORE INTO REF_BRANCHES (id, branch) VALUES (?, ?);", BRANCHES)
-        self.connection.commit()
+    def _branch_id(self, branch: str) -> int:
+        """
+        ID eines Namens in REF_BRANCHES (z. B. „Prozentrechner“); fehlt er, wird er angelegt.
+
+        So braucht ein neues Modul keinen festen Eintrag im Hauptfenster.
+        """
+        if branch in self.branch_ids:
+            return self.branch_ids[branch]
+        row = self.connection.execute(
+            "SELECT ID FROM REF_BRANCHES WHERE BRANCH = ?;", (branch,)
+        ).fetchone()
+        if row is None:
+            cursor = self.connection.execute(
+                "INSERT INTO REF_BRANCHES (BRANCH) VALUES (?);", (branch,)
+            )
+            self.connection.commit()
+            branch_id = int(cursor.lastrowid)
+        else:
+            branch_id = int(row[0])
+        self.branch_ids[branch] = branch_id
+        return branch_id
 
     def _build_file_menu(self) -> None:
         """Datei: Neue Berechnung (aus den geladenen Modulen), Ergebnisliste löschen, Beenden."""
@@ -1898,7 +1658,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.refresh_list()
 
     def _save_calculation(
-        self, expression: str, value: str, branch_id: int, items: Sequence[ResultItem] = ()
+        self, expression: str, value: str, branch: str, items: Sequence[ResultItem] = ()
     ):
         """
         Eintrag in der Ergebnisliste; ``items`` landen als JSON in der Spalte ITEMS.
@@ -1909,7 +1669,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         stored = items_to_json(items) if items else None
         if self.connection is None:
             created = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-            self.pending_entries.append((expression, value, branch_id, stored, created))
+            self.pending_entries.append((expression, value, branch, stored, created))
             self._update_calculation_count()
             return
         try:
@@ -1917,7 +1677,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             cur.execute(
                 "INSERT INTO CALCULATIONS (calculation, result, branch_id, items) "
                 "VALUES (?, ?, ?, ?);",
-                (expression, value, branch_id, stored),
+                (expression, value, self._branch_id(branch), stored),
             )
             self.connection.commit()
         except Exception as e:
@@ -1926,7 +1686,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             )
             return
 
-        self._add_history_entry(expression, value, branch_id, tuple(items))
+        self._add_history_entry(expression, value, branch, tuple(items))
 
     def _insert(self, text: str, is_operator: bool = False):
         """
@@ -1954,9 +1714,10 @@ class Mainwindow(QtWidgets.QMainWindow):
 
         cur.execute(
             "SELECT c.calculation, substr(c.result, 1, ?), "
-            "datetime(c.created_on, 'localtime'), b.branch, c.items "
-            "FROM CALCULATIONS c JOIN REF_BRANCHES b ON c.branch_id = b.id order by c.id desc;",
-            (MAX_DISPLAY_LENGTH + 1,),
+            "datetime(c.created_on, 'localtime'), COALESCE(b.branch, ?), c.items "
+            "FROM CALCULATIONS c LEFT JOIN REF_BRANCHES b ON c.branch_id = b.id "
+            "ORDER BY c.id DESC;",
+            (MAX_DISPLAY_LENGTH + 1, UNKNOWN_BRANCH),
         )
         days = {}
         for row in cur.fetchall():
@@ -1991,7 +1752,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             "gespeicherte Berechnungen: " + str(self.get_calculation_count())
         )
 
-    def _add_history_entry(self, calculation, result, branch_id, items=()):
+    def _add_history_entry(self, calculation, result, branch, items=()):
         now = datetime.now()
         day = now.strftime("%Y-%m-%d")
         header = self.history_model.item(0)
@@ -2010,7 +1771,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             calculation,
             result,
             now.strftime("%Y-%m-%d %H:%M:%S"),
-            BRANCH_NAMES[branch_id],
+            branch,
             items,
         )
         header.insertRow(0, entry)
@@ -2063,7 +1824,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             self._offer_history_value(index)
             return
         calculation = index.data().removeprefix(NR_PREFIX)
-        is_basic = index.data(BRANCH_ROLE) == BRANCH_NAMES[BRANCH_BASIC]
+        is_basic = index.data(BRANCH_ROLE) == BASIC_BRANCH
         if is_basic and self._is_calculation(calculation):
             self.show_keypad()
             self._set_input(calculation)

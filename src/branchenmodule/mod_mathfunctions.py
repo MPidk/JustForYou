@@ -191,6 +191,7 @@ FUNCTIONS = (
         ),
         parameters=(ZAHL_N,),
         compute=_fakultaet,
+        example=((5,), 120),
     ),
     BranchFunction(
         key="quadratwurzel",
@@ -204,6 +205,7 @@ FUNCTIONS = (
         ),
         parameters=(RADIKAND,),
         compute=_quadratwurzel,
+        example=((2,), Decimal("1.41421")),
     ),
     BranchFunction(
         key="potenz",
@@ -218,6 +220,7 @@ FUNCTIONS = (
         ),
         parameters=(BASIS, EXPONENT),
         compute=_potenz,
+        example=((2, -2), Decimal("0.25")),
         check=_check_power,
     ),
     BranchFunction(
@@ -238,6 +241,7 @@ FUNCTIONS = (
         ),
         parameters=(UNTERGRENZE, OBERGRENZE),
         compute=_primzahlen,
+        example=((10, 30), 6),
         check=_check_primes,
     ),
 )
@@ -248,6 +252,8 @@ class MathModule(BranchModule):
 
     key = "mod_mathfunctions"
     title = "Mathematische Funktionen"
+    history_name = "Mathe-Rechner"
+    order = 30
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
         return FUNCTIONS
