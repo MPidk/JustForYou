@@ -2,7 +2,7 @@
 
 from typing import override
 
-from PyQt6 import QtCore, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 
 from grundrechner.mod_calcbase import BranchFunction, BranchModule
 
@@ -317,7 +317,7 @@ class ModulePage(QtWidgets.QWidget):
         self.scr_functions.setMaximumHeight(needed + 2 * self.scr_functions.frameWidth())
 
     @override
-    def resizeEvent(self, event: QtCore.QEvent) -> None:
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         self._fit_function_list()
 
