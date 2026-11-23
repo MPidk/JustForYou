@@ -17,6 +17,11 @@ from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import CalculatorError, format_number, format_plain
 
 NR_PREFIX = "NR: "
+TAKE_TIP = "Ergebnis in das Eingabefeld übernehmen"
+SIDE_STYLE = (
+    "\nQDialog#dlg_side_calculator { border: 2px solid #FF9F0A; }"
+    "\nQPushButton#btn_discard, QPushButton#btn_take { border-radius: 14px; padding: 0px 16px; }"
+)
 DIGITS = "0123456789"
 OPERATORS = {
     "+": "+",
@@ -66,11 +71,18 @@ KEYPAD = (
 
 class SideCalculatorDialog(QtWidgets.QDialog):
     """
-    Nebenrechnung mit dem Grundrechner.
+    Nebenrechnung mit dem Grundrechner in einem rahmenlosen Fenster.
+
+    Ohne Titelleiste lässt es sich nicht verschieben; der Titel steht im
+    Fenster selbst. Esc oder „Verwerfen“ schließt es.
 
     Jede gültige Berechnung meldet ``on_calculation(NR_PREFIX + ausdruck, ergebnis)``,
     damit sie in der Ergebnisliste erscheint, auch wenn danach verworfen wird.
     Nach „Übernehmen“ steht der Wert in ``result_value``.
+
+    ``validate(wert)`` nennt den Grund, warum ein Ergebnis nicht in die laufende
+    Eingabe passt (z. B. eine Kommazahl bei der Fakultät), sonst ''. Dann bleibt
+    „Übernehmen“ gesperrt und zeigt den Grund als Tooltip und im Dialog.
     """
 
     def __init__(
@@ -79,16 +91,20 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         on_calculation: Callable[[str, str], None] | None = None,
         target: str = "",
         calculator: BasicCalculator | None = None,
+        validate: Callable[[float], str] | None = None,
     ) -> None:
         super().__init__(parent)
         self.on_calculation = on_calculation
+        self.validate = validate
         self.calculator = calculator if calculator is not None else BasicCalculator()
         self.result_value: float | None = None
         self.result_text = ""
+        self.problem = ""
         self._just_calculated = False
         self.setObjectName("dlg_side_calculator")
         self.setWindowTitle("Nebenrechnung")
-        self.setStyleSheet(DIALOG_STYLE)
+        self.setWindowFlag(QtCore.Qt.WindowType.FramelessWindowHint)
+        self.setStyleSheet(DIALOG_STYLE + SIDE_STYLE)
         self._build(target)
         self.le_expression.setFocus()
 
@@ -97,9 +113,11 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(10)
 
+        self.lbl_side_title = make_label("lbl_side_title", "Nebenrechnung", "heading")
+        layout.addWidget(self.lbl_side_title)
         hint = "Ausdruck eingeben und mit „=“ berechnen."
         if target:
-            hint = f"Nebenrechnung für „{target}“. {hint}"
+            hint = f"Für „{target}“. {hint}"
         self.lbl_target = make_label("lbl_target", hint, "hint")
         layout.addWidget(self.lbl_target)
 
@@ -141,9 +159,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
             "btn_discard", "Verwerfen", tooltip="Nebenrechnung schließen, nichts übernehmen"
         )
         self.btn_discard.clicked.connect(self.reject)
-        self.btn_take = make_button(
-            "btn_take", "Übernehmen", "primary", "Ergebnis in das Eingabefeld übernehmen"
-        )
+        self.btn_take = make_button("btn_take", "Übernehmen", "primary", TAKE_TIP)
         self.btn_take.setEnabled(False)
         self.btn_take.clicked.connect(self.take)
         buttons.addWidget(self.btn_discard)
@@ -208,14 +224,27 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self._just_calculated = True
         self._hide_error()
         self.lbl_result.setText(f"= {self.result_text}")
-        self.btn_take.setEnabled(True)
+        self._check_result()
         if self.on_calculation is not None:
             self.on_calculation(NR_PREFIX + expression, self.result_text)
         return True
 
+    def _check_result(self) -> None:
+        """Sperrt „Übernehmen“, wenn das Ergebnis nicht in die laufende Eingabe passt."""
+        value = self.result_value
+        self.problem = "" if value is None or self.validate is None else self.validate(value)
+        self.btn_take.setEnabled(value is not None and not self.problem)
+        if not self.problem:
+            self.btn_take.setToolTip(TAKE_TIP)
+            return
+        message = f"{self.result_text} lässt sich nicht übernehmen. {self.problem}"
+        self.btn_take.setToolTip(message)
+        self.lbl_error.setText(message)
+        self.lbl_error.show()
+
     def take(self) -> None:
-        """Übernimmt das letzte gültige Ergebnis und schließt den Dialog."""
-        if self.result_value is not None:
+        """Übernimmt das letzte gültige und passende Ergebnis und schließt den Dialog."""
+        if self.result_value is not None and not self.problem:
             self.accept()
 
     @override
@@ -228,7 +257,9 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self.result_value = None
         self.result_text = ""
         self.lbl_result.clear()
+        self.problem = ""
         self.btn_take.setEnabled(False)
+        self.btn_take.setToolTip(TAKE_TIP)
 
     def _show_error(self, message: str) -> None:
         self.lbl_error.setText(message)

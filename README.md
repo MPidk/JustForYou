@@ -44,11 +44,14 @@ Die frühere Datei `src/database/database_encr.db` wird nicht mehr verwendet.
 
 ## Erster Start
 
-Gibt es noch keine Ergebnisliste, fragt JustForYou zuerst nach einem neuen
-Passwort (mindestens 4 Zeichen, mit Wiederholung) und legt damit die
-verschlüsselte Ergebnisliste an. Bei jedem weiteren Start wird dieses Passwort
-abgefragt. Nach drei falschen Eingaben wird die Ergebnisliste gelöscht. Das
-Passwort lässt sich im Programm unter den Einstellungen ändern.
+JustForYou startet ohne Passwortabfrage. Die Ergebnisliste (rechte Spalte)
+zeigt ein Schloss mit Passwortfeld darunter. Gibt es noch keine Ergebnisliste,
+wird dort ein neues Passwort festgelegt (mindestens 4 Zeichen, mit
+Wiederholung) und die verschlüsselte Ergebnisliste angelegt; danach wird sie an
+derselben Stelle mit diesem Passwort entsperrt. Berechnungen vor dem
+Entsperren werden vorgemerkt und beim Entsperren gespeichert. Nach drei
+falschen Eingaben wird die Ergebnisliste gelöscht. Ändern lässt sich das
+Passwort nicht.
 
 ## Modulauswahl (höchstens 3 Branchenmodule je Kunde)
 

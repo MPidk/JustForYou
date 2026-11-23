@@ -390,6 +390,125 @@ def test_enter_takes_the_dropdown_choice(make_panel):
     assert panel.values() == [1]
 
 
+SYSTEMS = BranchFunction(
+    key="zahlensysteme",
+    title="Zahlensysteme",
+    description="",
+    help_text="",
+    parameters=(
+        ParameterDef("Quellsystem", choices=("Binär (2)", "Oktal (8)", "Dezimal (10)")),
+        ParameterDef("Zahl", minimum=0, integer=True),
+    ),
+    compute=_result,
+)
+
+
+def settle():
+    for _ in range(3):
+        QtWidgets.QApplication.processEvents()
+
+
+def test_choice_buttons_are_visible_when_the_first_parameter_is_a_choice(make_panel):
+    panel = make_panel(SYSTEMS)
+    settle()
+    buttons = panel.grd_choices.buttons()
+    assert [button.text() for button in buttons] == list(SYSTEMS.parameters[0].choices)
+    assert all(button.isVisible() for button in buttons)
+    assert panel.grd_choices.height() > 0
+    assert all(button.height() > 0 for button in buttons)
+
+    panel.start(DATA)
+    enter(panel, "1")
+    panel.start(SYSTEMS)
+    settle()
+    assert all(button.isVisible() for button in panel.grd_choices.buttons())
+
+
+def test_previous_inputs_stand_above_the_current_parameter(make_panel):
+    panel = make_panel(LOAN)
+    enter(panel, "12000")
+    layout = panel.lay_content
+    assert layout.indexOf(panel.frm_values) < layout.indexOf(panel.lbl_parameter)
+    assert layout.indexOf(panel.frm_values) < layout.indexOf(panel.frm_keypad)
+    assert "zum Ändern anklicken" in panel.lbl_values_title.text()
+
+
+def test_back_button_reopens_the_last_input_with_its_value(make_panel):
+    panel = make_panel(LOAN)
+    assert not panel.btn_back.isEnabled()
+    enter(panel, "12000")
+    enter(panel, "10,5")
+    panel.le_value.setText("12")
+    assert panel.btn_back.isEnabled()
+
+    panel.btn_back.click()
+    assert panel.values() == [12000]
+    assert panel.lbl_parameter.text() == "Zinssatz (%)"
+    assert panel.le_value.text() == "10,5"
+    assert panel.le_value.selectedText() == "10,5"
+    assert panel.lst_values.count() == 1
+
+    panel.type_text("8")
+    panel.btn_ok.click()
+    assert panel.values() == [12000, 8]
+    assert panel.le_value.text() == "12"
+    panel.btn_ok.click()
+    assert panel.finished_values == [[12000, 8, 12]]
+
+
+def test_click_on_a_previous_input_jumps_back_to_it(make_panel):
+    panel = make_panel(LOAN)
+    enter(panel, "12000")
+    enter(panel, "10,5")
+    settle()
+    item = panel.lst_values.item(0)
+    rect = panel.lst_values.visualItemRect(item)
+    QTest.mouseClick(
+        panel.lst_values.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=rect.center()
+    )
+    assert panel.values() == []
+    assert panel.lbl_parameter.text() == "Kreditbetrag (€)"
+    assert panel.le_value.text() == "12000"
+    panel.btn_ok.click()
+    assert panel.le_value.text() == "10,5"
+    panel.btn_ok.click()
+    assert panel.values() == [12000, 10.5]
+    assert panel.le_value.text() == ""
+
+
+def test_going_back_to_a_choice_names_the_former_choice(make_panel):
+    panel = make_panel(SYSTEMS)
+    key(panel, "btn_choice_1").click()
+    panel.le_value.setText("17")
+    assert panel.go_back(0)
+    assert panel.values() == []
+    assert "Bisher: Oktal (8)" in panel.lbl_range.text()
+    key(panel, "btn_choice_2").click()
+    assert panel.le_value.text() == "17"
+    assert not panel.go_back(5)
+
+
+def test_going_back_in_a_list_offers_all_later_values(make_panel):
+    panel = make_panel(GRADE_LIST)
+    enter(panel, "1, 2, 2, 3")
+    assert panel.go_back(1)
+    assert panel.values() == [1]
+    assert panel.le_value.text() == "2, 2, 3"
+    panel.btn_done.click()
+    assert panel.finished_values == [[1, 2, 2, 3]]
+
+
+def test_panel_keys_stay_round_in_any_size(make_panel):
+    panel = make_panel(LOAN)
+    panel.setStyleSheet(panel.styleSheet() + '\nQPushButton[key="true"] { border-radius: 48px; }')
+    for height in (420, 640, 900):
+        panel.window().resize(420, height)
+        settle()
+        for button in (*panel.digit_keys.values(), panel.btn_ok, panel.btn_key_comma):
+            half = min(button.width(), button.height()) // 2
+            assert button.styleSheet() == f"border-radius: {half}px;", (height, button.text())
+
+
 def test_repeat_last_counts_values_and_finishes(make_panel):
     panel = make_panel(GRADES)
 
@@ -669,7 +788,7 @@ def test_side_calculation_fills_input_field(make_panel, monkeypatch):
     calls = []
 
     def run(side):
-        side.type_text("150×1=")
+        side.type_text("15×1=")
         side.btn_take.click()
         return side.result()
 
@@ -678,11 +797,62 @@ def test_side_calculation_fills_input_field(make_panel, monkeypatch):
     enter(panel, "12000")
     panel.btn_side.click()
 
-    assert panel.le_value.text() == "150"
-    assert calls == [("NR: 150×1", "150")]
+    assert panel.le_value.text() == "15"
+    assert calls == [("NR: 15×1", "15")]
     panel.btn_ok.click()
-    assert "0 bis 100" in panel.lbl_error.text()
-    assert panel.values() == [12000]
+    assert panel.values() == [12000, 15]
+
+
+def test_side_calculation_cannot_take_an_invalid_value(make_panel, monkeypatch):
+    seen = {}
+
+    def run(side):
+        side.type_text("150×1=")
+        seen["enabled"] = side.btn_take.isEnabled()
+        seen["tip"] = side.btn_take.toolTip()
+        seen["error"] = side.lbl_error.text()
+        side.btn_take.click()
+        seen["open"] = side.result() != ACCEPTED
+        side.type_text("÷3=")
+        seen["enabled_after"] = side.btn_take.isEnabled()
+        side.btn_take.click()
+        return side.result()
+
+    monkeypatch.setattr(SideCalculatorDialog, "exec", run)
+    panel = make_panel(LOAN)
+    enter(panel, "12000")
+    panel.btn_side.click()
+
+    assert seen["enabled"] is False
+    assert "150 lässt sich nicht übernehmen" in seen["tip"]
+    assert "0 bis 100" in seen["tip"]
+    assert seen["error"] == seen["tip"]
+    assert seen["open"]
+    assert seen["enabled_after"] is True
+    assert panel.le_value.text() == "50"
+
+
+@pytest.mark.parametrize(
+    ("parameter", "result", "reason"),
+    [
+        (ParameterDef("n", minimum=0, maximum=170, integer=True), 2.5, "ganze Zahl"),
+        (ParameterDef("Binärzahl", minimum=0, integer=True, digits="01"), 12, "Ziffern 0, 1"),
+    ],
+)
+def test_side_calculator_names_the_reason_on_hover(make_side, parameter, result, reason):
+    function = BranchFunction("f", "F", "", "", (parameter,), _result)
+    panel = InputPanel()
+    panel.start(function)
+    dialog = SideCalculatorDialog(validate=panel.value_problem)
+    try:
+        dialog.type_text(f"{result}=".replace(".", ","))
+        assert not dialog.btn_take.isEnabled()
+        assert reason in dialog.btn_take.toolTip()
+        dialog.btn_key_clear.click()
+        assert dialog.btn_take.toolTip() == "Ergebnis in das Eingabefeld übernehmen"
+    finally:
+        dialog.deleteLater()
+        panel.deleteLater()
 
 
 def test_discarded_side_calculation_leaves_field(make_panel, monkeypatch):

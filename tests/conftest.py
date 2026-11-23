@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 from PyQt6.QtCore import QEvent, QSettings
@@ -8,6 +9,10 @@ from PyQt6.QtWidgets import QApplication
 from database.storage import DATA_DIR_ENV, SCHEMA
 from mainwindow import mainwindow
 from mainwindow.mainwindow import Mainwindow
+
+WINDOWS_FONTS = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+if WINDOWS_FONTS.is_dir():
+    os.environ.setdefault("QT_QPA_FONTDIR", str(WINDOWS_FONTS))
 
 
 @pytest.fixture(scope="session")
@@ -27,9 +32,11 @@ def make_window(app, tmp_path, monkeypatch):
     monkeypatch.setattr(mainwindow, "QSettings", isolated_settings)
     created = []
 
-    def make(modules=None):
-        connection = sqlite3.connect(":memory:")
-        connection.executescript(SCHEMA)
+    def make(modules=None, locked=False):
+        connection = None
+        if not locked:
+            connection = sqlite3.connect(":memory:")
+            connection.executescript(SCHEMA)
         created.append(Mainwindow(connection, modules))
         return created[-1]
 
