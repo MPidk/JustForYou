@@ -7,6 +7,7 @@ gleicht die Rundung aus.
 """
 
 from collections.abc import Sequence
+from dataclasses import replace
 from decimal import Decimal
 
 from grundrechner.mod_calcbase import (
@@ -87,8 +88,13 @@ def _term_plan(amount: Decimal, interest: Decimal, rate: Decimal) -> tuple[int, 
 
     Die Schlussrate darf die Rate um die Cent-Rundung übersteigen (ein halber
     Cent je bisheriger Rate samt Zinsen), damit die Rate aus „Laufzeit
-    vorgegeben“ wieder dieselbe Laufzeit und Schlussrate ergibt.
+    vorgegeben“ wieder dieselbe Laufzeit und Schlussrate ergibt. Eine Rate über
+    dem Kreditbetrag ist ein Eingabefehler.
     """
+    if rate > amount:
+        raise ValidationError(
+            f"Die Rate darf nicht höher als der Kreditbetrag ({format_euro(amount)}) sein."
+        )
     monthly = _monthly_rate(interest)
     if rate <= round_cents(amount * monthly):
         raise ValidationError(
@@ -194,6 +200,15 @@ def _ratenkredit_rate(values: Sequence[Decimal]) -> FunctionResult:
     )
 
 
+def _rate_up_to_amount(
+    index: int, values: Sequence[Decimal], parameter: ParameterDef
+) -> ParameterDef:
+    """Die Rate darf höchstens so hoch wie der Kreditbetrag sein."""
+    if index != 2 or not values:
+        return parameter
+    return replace(parameter, maximum=min(MAX_AMOUNT, values[0]))
+
+
 def _check_installment(values: Sequence[Decimal]) -> None:
     if len(values) >= 3:
         _installment_plan(values[0], values[1], int(values[2]))
@@ -245,11 +260,13 @@ FUNCTIONS = (
             "Die letzte Zahlung (Schlussrate) ist die restliche Schuld samt Zinsen: höchstens "
             "die Rate oder um die Cent-Rundung der Rate mehr (ein halber Cent je Monat samt "
             "Zinsen). Zinsen gesamt sind (Laufzeit minus 1) mal Rate plus Schlussrate minus "
-            "Kreditbetrag. Die Rate muss größer als die Zinsen des ersten Monats sein, "
+            "Kreditbetrag. Die Rate muss größer als die Zinsen des ersten Monats sein "
+            "und darf nicht höher als der Kreditbetrag sein, "
             f"die Laufzeit darf höchstens {MAX_MONTHS} Monate betragen."
         ),
         parameters=(KREDITBETRAG, ZINSSATZ, RATE),
         compute=_ratenkredit_rate,
+        adjust=_rate_up_to_amount,
         check=_check_term,
     ),
 )

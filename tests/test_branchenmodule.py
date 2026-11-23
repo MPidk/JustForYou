@@ -67,7 +67,7 @@ def parameter(module, key, index, values=(), mode=None):
             "mod_mathfunctions",
             "Mathematische Funktionen",
             (),
-            ("fakultaet", "quadratwurzel", "potenz", "primzahlen", "dezimal_zu_bruch"),
+            ("fakultaet", "quadratwurzel", "potenz", "primzahlen"),
         ),
         (mod_grades, "mod_grades", "Schule", ("Noten 1–6", "Punkte 0–15"), ("notenauswertung",)),
         (
@@ -332,6 +332,18 @@ def test_term_rate_must_exceed_monthly_interest():
     assert function.check(decimals([12000, 10])) is None
 
 
+def test_term_rate_may_not_exceed_the_amount():
+    function = mod_credit.branch_module().function("ratenkredit_rate")
+    rate = function.parameter(2, decimals([1000, 5]))
+    assert rate.maximum == 1000
+    assert "höchstens 1000 €" in rate.range_text()
+    with pytest.raises(ValidationError, match="höchstens 1000"):
+        function.run(decimals([1000, 5, 1000.01]))
+    with pytest.raises(ValidationError, match="nicht höher als der Kreditbetrag"):
+        mod_credit._term_plan(Decimal(1000), Decimal(5), Decimal(1200))
+    assert run(mod_credit, "ratenkredit_rate", [1000, 0, 1000]).value == 1
+
+
 def test_term_limited_to_1200_months():
     with pytest.raises(ValidationError, match="1200 Monate"):
         run(mod_credit, "ratenkredit_rate", [12000, 1, 10.5])
@@ -424,30 +436,28 @@ def test_primes_limits():
     assert time.perf_counter() - start < 2
 
 
-@pytest.mark.parametrize("values", [[30, 10], [0, 1_000_001], [-1, 5], [1.5, 5]])
+@pytest.mark.parametrize("values", [[30, 10], [0, 1_000_001], [-1, 5], [10.5, 10.2]])
 def test_primes_rejects(values):
     with pytest.raises(ValidationError):
         run(mod_mathfunctions, "primzahlen", values)
 
 
-def test_primes_parameters_are_integer():
+def test_primes_limits_may_have_a_comma():
     for index in (0, 1):
         limit = parameter(mod_mathfunctions, "primzahlen", index, [10][:index])
-        assert limit.allows_decimal is False
+        assert limit.allows_decimal is True
         assert limit.allows_negative is False
+    result = run(mod_mathfunctions, "primzahlen", [2.5, 10.7])
+    assert result.task == "Primzahlen von 2,5 bis 10,7"
+    assert result.result == "3, 5, 7"
+    assert run(mod_mathfunctions, "primzahlen", [2, 2.9]).result == "2"
+    assert run(mod_mathfunctions, "primzahlen", [7.1, 7.9]).result == "keine Primzahl"
 
 
-def test_t47_decimal_to_fraction():
-    result = run(mod_mathfunctions, "dezimal_zu_bruch", [0.125])
-    assert result.result == "1/8"
-    assert result.task == "Dezimalzahl in Bruch: 0,125"
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"), [(1.5, "3/2 = 1 1/2"), (-0.75, "-3/4"), (4, "4"), (0.5, "1/2")]
-)
-def test_decimal_to_fraction_mixed_and_sign(value, expected):
-    assert run(mod_mathfunctions, "dezimal_zu_bruch", [value]).result == expected
+def test_decimal_to_fraction_is_left_to_the_basic_calculator():
+    keys = [function.key for function in mod_mathfunctions.branch_module().functions()]
+    assert "dezimal_zu_bruch" not in keys
+    assert not hasattr(mod_mathfunctions, "DEZIMALZAHL")
 
 
 def test_removed_math_apis():
@@ -821,7 +831,6 @@ ITEM_SAMPLES = [
     (mod_mathfunctions, "quadratwurzel", [2], None),
     (mod_mathfunctions, "potenz", [2, -2], None),
     (mod_mathfunctions, "primzahlen", [10, 30], None),
-    (mod_mathfunctions, "dezimal_zu_bruch", [1.5], None),
     (mod_grades, "notenauswertung", [1, 2, 2, 3], "Noten 1–6"),
     (mod_grades, "notenauswertung", [10, 11, 12], "Punkte 0–15"),
     (mod_it, "bilddateigroesse", [24, 1920, 1080], None),
@@ -909,7 +918,7 @@ def test_term_and_single_repayment_items():
         ("Schlussrate", "1055,00 €", 1055),
         ("Zinsen gesamt", "659,89 €", Decimal("659.89")),
     ]
-    assert items(run(mod_credit, "ratenkredit_rate", [1200, 12, 1300]))[0] == (
+    assert items(run(mod_credit, "ratenkredit_rate", [1200, 0, 1200]))[0] == (
         "Laufzeit",
         "1 Monat",
         1,
@@ -940,22 +949,12 @@ def test_t46_prime_items():
     ]
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        (0.125, [("Bruch", "1/8", Decimal("0.125"))]),
-        (
-            -1.5,
-            [
-                ("Bruch", "-3/2", Decimal("-1.5")),
-                ("Gemischter Bruch", "-1 1/2", Decimal("-1.5")),
-            ],
-        ),
-        (4, [("Bruch", "4", 4)]),
-    ],
-)
-def test_fraction_items(value, expected):
-    assert items(run(mod_mathfunctions, "dezimal_zu_bruch", [value])) == expected
+def test_long_prime_list_keeps_every_entry_for_paging():
+    primes = run(mod_mathfunctions, "primzahlen", [0, 1_000_000]).items[1]
+    assert len(primes.entries) == 78498
+    assert primes.entries[:3] == ("2", "3", "5")
+    assert primes.entries[-1] == "999983"
+    assert run(mod_mathfunctions, "fakultaet", [5]).items[0].entries == ()
 
 
 def test_t50_grade_items():

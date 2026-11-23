@@ -1,5 +1,11 @@
-"""Branchenmodul Mathematische Funktionen (/F400/–/F440/), alle Verfahren selbst umgesetzt."""
+"""
+Branchenmodul Mathematische Funktionen (/F400/–/F430/), alle Verfahren selbst umgesetzt.
 
+„Dezimalzahl in Bruch“ (/F440/) entfällt auf Kundenwunsch: Der Grundrechner
+wandelt mit „a/b ⇄ ,“ schon jedes Ergebnis in einen Bruch um.
+"""
+
+import math
 from collections.abc import Sequence
 from decimal import Decimal
 
@@ -15,7 +21,6 @@ from grundrechner.mod_calcbase import (
     is_representable,
     round_significant,
 )
-from grundrechner.mod_fractions import fraction_text
 
 MAX_FACTORIAL = 170
 MAX_PRIME_LIMIT = 1_000_000
@@ -26,9 +31,8 @@ ZAHL_N = ParameterDef("n", minimum=0, maximum=MAX_FACTORIAL, integer=True)
 RADIKAND = ParameterDef("Radikand x", minimum=0)
 BASIS = ParameterDef("Basis")
 EXPONENT = ParameterDef("Exponent")
-UNTERGRENZE = ParameterDef("Untergrenze", minimum=0, maximum=MAX_PRIME_LIMIT, integer=True)
-OBERGRENZE = ParameterDef("Obergrenze", minimum=0, maximum=MAX_PRIME_LIMIT, integer=True)
-DEZIMALZAHL = ParameterDef("Dezimalzahl")
+UNTERGRENZE = ParameterDef("Untergrenze", minimum=0, maximum=MAX_PRIME_LIMIT)
+OBERGRENZE = ParameterDef("Obergrenze", minimum=0, maximum=MAX_PRIME_LIMIT)
 
 
 def factorial(number: int) -> int:
@@ -71,7 +75,31 @@ def power_value(base: Decimal, exponent: Decimal) -> Decimal:
 
 
 def primes_between(lower: int, upper: int) -> list[int]:
-    """Primzahlen von ``lower`` bis ``upper`` mit dem Sieb des Eratosthenes."""
+    """
+    Primzahlen von ``lower`` bis ``upper`` mit dem Sieb des Eratosthenes.
+
+    1. ``sieve`` hat für jede Zahl von 0 bis ``upper`` ein Byte: 1 heißt „noch
+       Primzahlkandidat“, 0 heißt „gestrichen“. Am Anfang ist alles 1, nur 0 und
+       1 werden sofort gestrichen, weil sie keine Primzahlen sind.
+    2. ``candidate`` läuft ab 2 aufwärts. Ist die Zahl noch nicht gestrichen,
+       ist sie eine Primzahl, und alle ihre Vielfachen werden gestrichen.
+    3. Gestrichen wird erst ab ``candidate * candidate``: Kleinere Vielfache wie
+       2 · 7 sind schon beim kleineren Faktor (hier 2) gestrichen worden.
+    4. Aus demselben Grund endet die Schleife, sobald ``candidate * candidate``
+       über ``upper`` liegt: Jede zusammengesetzte Zahl bis ``upper`` hat einen
+       Teiler, der höchstens so groß wie ihre Wurzel ist, und ist damit schon
+       gestrichen.
+    5. Das Streichen geschieht in einem Schritt: Der Ausschnitt
+       ``sieve[start:stop:schritt]`` trifft genau die Vielfachen und wird mit
+       Nullbytes überschrieben. Das ist viel schneller als eine eigene Schleife.
+    6. Übrig bleiben die Zahlen mit 1; zurückgegeben werden davon die ab
+       ``lower`` (mindestens 2).
+
+    Beispiel bis 30: Mit 2 fallen 4, 6, 8 … 30 weg, mit 3 fallen 9, 15, 21, 27
+    weg, mit 5 fällt 25 weg. Bei 6 ist 6 · 6 = 36 > 30, also Schluss. Übrig:
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29. Bis 1.000.000 dauert das deutlich unter
+    einer Sekunde (/L30/).
+    """
     if upper < 2:
         return []
     sieve = bytearray([1]) * (upper + 1)
@@ -83,6 +111,17 @@ def primes_between(lower: int, upper: int) -> list[int]:
             sieve[multiples.start:multiples.stop:multiples.step] = bytes(len(multiples))
         candidate += 1
     return [number for number in range(max(lower, 2), upper + 1) if sieve[number]]
+
+
+def whole_limits(lower: Decimal, upper: Decimal) -> tuple[int, int]:
+    """
+    Grenzen mit Komma auf die ganzen Zahlen dazwischen bringen.
+
+    Die Untergrenze wird aufgerundet, die Obergrenze abgerundet, z. B. 2,5 bis
+    10,7 → 3 bis 10. Primzahlen sind ganze Zahlen; so liegt jede gefundene
+    Primzahl wirklich zwischen den eingegebenen Grenzen.
+    """
+    return math.ceil(lower), math.floor(upper)
 
 
 def _check_power(values: Sequence[Decimal]) -> None:
@@ -124,29 +163,17 @@ def _potenz(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _primzahlen(values: Sequence[Decimal]) -> FunctionResult:
-    lower, upper = int(values[0]), int(values[1])
-    found = primes_between(lower, upper)
-    text = ", ".join(map(str, found)) if found else "keine Primzahl"
+    found = primes_between(*whole_limits(values[0], values[1]))
+    entries = tuple(map(str, found))
+    text = ", ".join(entries) if found else "keine Primzahl"
     return FunctionResult(
-        f"Primzahlen von {lower} bis {upper}",
+        f"Primzahlen von {format_number(values[0])} bis {format_number(values[1])}",
         text,
         Decimal(len(found)),
         items=(
             ResultItem("Anzahl", str(len(found)), Decimal(len(found))),
-            ResultItem("Primzahlen", text, None),
+            ResultItem("Primzahlen", text, None, entries),
         ),
-    )
-
-
-def _dezimal_zu_bruch(values: Sequence[Decimal]) -> FunctionResult:
-    value = values[0]
-    text = fraction_text(float(value))
-    simple, _separator, mixed = text.partition(" = ")
-    items = [ResultItem("Bruch", simple, value)]
-    if mixed:
-        items.append(ResultItem("Gemischter Bruch", mixed, value))
-    return FunctionResult(
-        f"Dezimalzahl in Bruch: {format_number(value)}", text, value, items=tuple(items)
     )
 
 
@@ -199,34 +226,25 @@ FUNCTIONS = (
         description="Alle Primzahlen zwischen Unter- und Obergrenze",
         help_text=(
             "Die Primzahlen werden mit dem Sieb des Eratosthenes bestimmt. "
-            "Alle Zahlen bis zur Obergrenze gelten zunächst als Primzahlkandidaten; für jede "
-            "noch nicht gestrichene Zahl ab 2 werden ihre Vielfachen gestrichen. Übrig "
-            "bleiben die Primzahlen, angezeigt ab der Untergrenze. "
-            "Die Obergrenze darf höchstens 1.000.000 betragen."
+            "Alle Zahlen bis zur Obergrenze gelten zunächst als Primzahlkandidaten. "
+            "Ab 2 wird jede Zahl, die noch nicht gestrichen ist, als Primzahl erkannt, und "
+            "alle ihre Vielfachen werden gestrichen, beginnend bei ihrem Quadrat. Sobald "
+            "das Quadrat größer als die Obergrenze ist, ist das Sieb fertig. Übrig bleiben "
+            "die Primzahlen, angezeigt ab der Untergrenze. Beispiel bis 30: Mit 2, 3 und 5 "
+            "wird gestrichen, übrig bleiben 2, 3, 5, 7, 11, 13, 17, 19, 23 und 29. "
+            "Die Grenzen dürfen Kommazahlen sein; gesucht wird zwischen ihnen "
+            "(2,5 bis 10,7 heißt 3 bis 10). Die Obergrenze darf höchstens 1.000.000 "
+            "betragen. Lange Listen zeigt die Ergebnistabelle seitenweise."
         ),
         parameters=(UNTERGRENZE, OBERGRENZE),
         compute=_primzahlen,
         check=_check_primes,
     ),
-    BranchFunction(
-        key="dezimal_zu_bruch",
-        title="Dezimalzahl in Bruch",
-        description="Gekürzter gemeiner Bruch, gekürzt mit dem ggT nach Euklid",
-        help_text=(
-            "Die Dezimalzahl wird ohne Komma als Zähler geschrieben, der Nenner ist 10 hoch "
-            "Anzahl der Nachkommastellen (0,125 = 125/1000). Danach wird mit dem größten "
-            "gemeinsamen Teiler gekürzt, den der euklidische Algorithmus liefert: Die "
-            "größere Zahl wird so lange durch den Rest der Division ersetzt, bis der Rest 0 "
-            "ist. Werte über 1 werden zusätzlich als gemischter Bruch angezeigt."
-        ),
-        parameters=(DEZIMALZAHL,),
-        compute=_dezimal_zu_bruch,
-    ),
 )
 
 
 class MathModule(BranchModule):
-    """Fakultät, Quadratwurzel, Potenz, Primzahlen und Dezimalzahl in Bruch."""
+    """Fakultät, Quadratwurzel, Potenz und Primzahlen."""
 
     key = "mod_mathfunctions"
     title = "Mathematische Funktionen"

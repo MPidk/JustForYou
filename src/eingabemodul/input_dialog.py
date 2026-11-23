@@ -124,7 +124,7 @@ def zahl_abfragen(
         key="zahl_abfragen",
         title=f"{parameter.name} eingeben",
         description="",
-        help_text="Wert eingeben und mit „OK“ bestätigen.",
+        help_text="Wert eingeben und mit „Weiter“ bestätigen.",
         parameters=(parameter,),
         compute=_single_value,
     )

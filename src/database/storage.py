@@ -101,10 +101,6 @@ def key_pragma(password: str) -> str:
     return _password_pragma("key", password)
 
 
-def rekey_pragma(password: str) -> str:
-    return _password_pragma("rekey", password)
-
-
 def _columns(connection: sqlite.Connection, table: str) -> set[str]:
     rows = connection.execute(f"PRAGMA table_info({table});").fetchall()
     return {str(row[1]).upper() for row in rows}
@@ -235,11 +231,3 @@ def open_database(path: Path, password: str) -> sqlite.Connection | None:
                 raise
             return connection
     return None
-
-
-def change_password(connection: sqlite.Connection, password: str) -> None:
-    """Verschlüsselt die geöffnete Datenbank mit einem neuen Passwort."""
-    pragma = rekey_pragma(password)
-    connection.commit()
-    connection.execute(pragma)
-    connection.execute(CHECK_QUERY).fetchone()

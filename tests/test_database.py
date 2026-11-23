@@ -6,7 +6,8 @@ from decimal import Decimal
 import main
 import pytest
 from config import MAX_DECRYPT_TRYS, MIN_PASSWORD_LENGTH
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtWidgets
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLineEdit
 from sqlcipher3 import dbapi2 as sqlcipher
 
@@ -24,9 +25,14 @@ from database.storage import (
     open_database,
     settings_path,
 )
-from db_encryption.change_password import ChangePassword
-from db_encryption.decrypt_message import DecryptMessage
-from db_encryption.setup_password import SetupPassword, password_problem
+from db_encryption.history_lock import (
+    SETTING_TRIES,
+    HistoryLock,
+    format_wait,
+    password_problem,
+    wait_seconds,
+    wait_text,
+)
 from grundrechner.mod_calcbase import ResultItem
 
 PASSWORD = "geheim"
@@ -43,22 +49,6 @@ def data_folder(tmp_path, monkeypatch):
     folder = tmp_path / "daten"
     monkeypatch.setenv(storage.DATA_DIR_ENV, str(folder))
     return folder
-
-
-@pytest.fixture
-def messages(monkeypatch):
-    shown = []
-
-    def record(kind):
-        def show(_parent, _title, text, *_args):
-            shown.append((kind, text))
-            return QtWidgets.QMessageBox.StandardButton.Ok
-
-        return show
-
-    for kind in ("warning", "critical", "information"):
-        monkeypatch.setattr(QtWidgets.QMessageBox, kind, record(kind))
-    return shown
 
 
 def table_names(connection):
@@ -187,18 +177,6 @@ def test_create_refuses_existing_file(tmp_path):
     assert path.read_bytes() == b"Nutzerdaten"
 
 
-def test_change_password(tmp_path):
-    path = tmp_path / "ergebnisliste.db"
-    make_database(path)
-    connection = open_database(path, PASSWORD)
-    storage.change_password(connection, "neues'passwort")
-    connection.close()
-    assert open_database(path, PASSWORD) is None
-    reopened = open_database(path, "neues'passwort")
-    assert reopened is not None
-    reopened.close()
-
-
 @pytest.mark.parametrize(
     ("password", "confirmation", "expected"),
     [
@@ -219,120 +197,221 @@ def test_password_problem_accepts_valid_password():
     assert password_problem("abcd", "abcd") is None
 
 
-def fill(dialog, password, confirmation):
-    dialog.le_password.setText(password)
-    dialog.le_password_confirm.setText(confirmation)
+@pytest.fixture
+def make_lock(qt_app):
+    created = []
+
+    def make(path):
+        lock = HistoryLock(path)
+        lock.opened = []
+        lock.unlocked.connect(lock.opened.append)
+        created.append(lock)
+        return lock
+
+    yield make
+    for lock in created:
+        for connection in lock.opened:
+            connection.close()
+        lock.deleteLater()
 
 
-def test_setup_dialog_rejects_short_password(qt_app, tmp_path, messages):
-    dialog = SetupPassword(tmp_path / "ergebnisliste.db")
-    fill(dialog, "abc", "abc")
-    dialog.save_password()
-    assert dialog.connection is None
-    assert not (tmp_path / "ergebnisliste.db").exists()
-    assert messages[0][0] == "warning"
-    assert "mindestens 4 Zeichen" in messages[0][1]
+def fill(lock, password, confirmation=""):
+    lock.le_password.setText(password)
+    lock.le_password_confirm.setText(confirmation)
 
 
-def test_setup_dialog_rejects_different_passwords(qt_app, tmp_path, messages):
-    dialog = SetupPassword(tmp_path / "ergebnisliste.db")
-    fill(dialog, "abcd", "abce")
-    dialog.save_password()
-    assert dialog.connection is None
-    assert dialog.le_password_confirm.text() == ""
-    assert not (tmp_path / "ergebnisliste.db").exists()
-    assert "stimmen nicht überein" in messages[0][1]
-
-
-def test_setup_dialog_creates_database(qt_app, tmp_path, messages):
+def test_lock_sets_up_a_new_password_on_first_start(make_lock, tmp_path):
     path = tmp_path / "ergebnisliste.db"
-    dialog = SetupPassword(path)
-    fill(dialog, "abcd", "abcd")
-    dialog.bb_setup.accepted.emit()
-    assert messages == []
-    assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
-    assert dialog.connection is not None
-    dialog.connection.close()
+    lock = make_lock(path)
+    assert lock.setup_mode()
+    assert lock.lbl_lock_title.text() == "Ergebnisliste einrichten"
+    assert "nicht ändern" in lock.lbl_lock_hint.text()
+    assert not lock.le_password_confirm.isHidden()
+    assert lock.btn_unlock.text() == "Passwort festlegen"
+
+    fill(lock, "abc", "abc")
+    assert not lock.submit()
+    assert "mindestens 4 Zeichen" in lock.lbl_lock_error.text()
+    assert not path.exists()
+
+    fill(lock, "abcd", "abce")
+    assert not lock.submit()
+    assert "stimmen nicht überein" in lock.lbl_lock_error.text()
+    assert lock.le_password_confirm.text() == ""
+    assert not path.exists()
+
+    fill(lock, "abcd", "abcd")
+    assert lock.submit()
+    assert len(lock.opened) == 1
+    assert lock.le_password.text() == ""
+    assert lock.lbl_lock_error.isHidden()
     reopened = open_database(path, "abcd")
     assert reopened is not None
     reopened.close()
 
 
-def test_setup_dialog_reports_error(qt_app, tmp_path, messages):
-    path = tmp_path / "ergebnisliste.db"
-    path.write_bytes(b"vorhanden")
-    dialog = SetupPassword(path)
-    fill(dialog, "abcd", "abcd")
-    dialog.save_password()
-    assert dialog.connection is None
-    assert messages[0][0] == "critical"
-    assert path.read_bytes() == b"vorhanden"
+def test_lock_reports_create_error(make_lock, tmp_path, monkeypatch):
+    def broken(*_args):
+        raise OSError("kein Schreibrecht")
+
+    monkeypatch.setattr("db_encryption.history_lock.create_database", broken)
+    lock = make_lock(tmp_path / "ergebnisliste.db")
+    fill(lock, "abcd", "abcd")
+    assert not lock.submit()
+    assert lock.opened == []
+    assert "kein Schreibrecht" in lock.lbl_lock_error.text()
 
 
-def test_setup_dialog_show_password(qt_app, tmp_path):
-    dialog = SetupPassword(tmp_path / "ergebnisliste.db")
-    dialog.cb_show.setChecked(True)
-    assert dialog.le_password.echoMode() == QLineEdit.EchoMode.Normal
-    assert dialog.le_password_confirm.echoMode() == QLineEdit.EchoMode.Normal
-    dialog.cb_show.setChecked(False)
-    assert dialog.le_password.echoMode() == QLineEdit.EchoMode.Password
-    assert dialog.le_password_confirm.echoMode() == QLineEdit.EchoMode.Password
+def test_lock_show_password(make_lock, tmp_path):
+    lock = make_lock(tmp_path / "ergebnisliste.db")
+    lock.cb_show.setChecked(True)
+    assert lock.le_password.echoMode() == QLineEdit.EchoMode.Normal
+    assert lock.le_password_confirm.echoMode() == QLineEdit.EchoMode.Normal
+    lock.cb_show.setChecked(False)
+    assert lock.le_password.echoMode() == QLineEdit.EchoMode.Password
+    assert lock.le_password_confirm.echoMode() == QLineEdit.EchoMode.Password
 
 
-def test_setup_dialog_uses_data_dir(qt_app, data_folder):
-    assert SetupPassword().db_path == data_folder / DATABASE_FILE
+def test_lock_uses_data_dir(qt_app, data_folder):
+    assert HistoryLock().db_path == data_folder / DATABASE_FILE
 
 
-def test_decrypt_dialog_opens_database(qt_app, tmp_path, messages):
-    path = tmp_path / "ergebnisliste.db"
-    make_database(path)
-    dialog = DecryptMessage(path)
-    dialog.le_password.setText(PASSWORD)
-    dialog.try_decrypt()
-    assert dialog.connection is not None
-    assert dialog.result() == QtWidgets.QDialog.DialogCode.Accepted
-    dialog.connection.close()
-
-
-def test_decrypt_dialog_deletes_database_after_too_many_tries(qt_app, tmp_path, messages):
+def test_lock_opens_database_with_enter(make_lock, tmp_path):
     path = tmp_path / "ergebnisliste.db"
     make_database(path)
-    dialog = DecryptMessage(path)
-    for attempt in range(1, MAX_DECRYPT_TRYS + 1):
-        dialog.le_password.setText("falsch")
-        dialog.try_decrypt()
-        assert path.exists() == (attempt < MAX_DECRYPT_TRYS)
-    assert dialog.connection is None
-    assert dialog.result() == QtWidgets.QDialog.DialogCode.Rejected
-    assert "gelöscht" in messages[-1][1]
+    lock = make_lock(path)
+    assert not lock.setup_mode()
+    assert lock.lbl_lock_title.text() == "Ergebnisliste gesperrt"
+    assert lock.le_password_confirm.isHidden()
+    assert lock.btn_unlock.text() == "Entsperren"
+
+    assert not lock.submit()
+    assert "Bitte das Passwort eingeben" in lock.lbl_lock_error.text()
+    lock.le_password.setText("falsch")
+    assert not lock.submit()
+    assert lock.lbl_lock_error.text() == "Passwort falsch."
+    assert lock.tries == 1
+
+    lock.le_password.setText(PASSWORD)
+    QTest.keyClick(lock.le_password, QtCore.Qt.Key.Key_Return)
+    assert len(lock.opened) == 1
+    assert lock.tries == 0
+    rows = lock.opened[0].execute("SELECT CALCULATION FROM CALCULATIONS;").fetchall()
+    assert rows == [("1+1",)]
 
 
-def test_change_password_dialog(qt_app, tmp_path, messages):
+@pytest.mark.parametrize(
+    ("tries", "seconds"), [(0, 0), (1, 0), (2, 0), (3, 30), (4, 60), (5, 300), (9, 300)]
+)
+def test_wait_seconds_grow_from_the_third_wrong_password(tries, seconds):
+    assert MAX_DECRYPT_TRYS == 3
+    assert wait_seconds(tries) == seconds
+
+
+@pytest.mark.parametrize(
+    ("seconds", "countdown", "words"),
+    [(30, "0:30", "30 Sekunden"), (60, "1:00", "1 Minute"), (300, "5:00", "5 Minuten")],
+)
+def test_wait_formats(seconds, countdown, words):
+    assert format_wait(seconds) == countdown
+    assert wait_text(seconds) == words
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    current = [1_000_000.0]
+    monkeypatch.setattr("db_encryption.history_lock.now", lambda: current[0])
+    return current
+
+
+def wrong_password(lock):
+    lock.le_password.setText("falsch")
+    return lock.submit()
+
+
+def test_lock_waits_after_too_many_tries_and_keeps_the_database(make_lock, tmp_path, clock):
     path = tmp_path / "ergebnisliste.db"
     make_database(path)
-    connection = open_database(path, PASSWORD)
-    dialog = ChangePassword(connection)
-    fill(dialog, "neu", "neu")
-    dialog.change_password()
-    assert "mindestens 4 Zeichen" in messages[-1][1]
-    fill(dialog, "neues", "neues")
-    dialog.change_password()
-    assert messages[-1][0] == "information"
-    connection.close()
-    assert open_database(path, PASSWORD) is None
-    reopened = open_database(path, "neues")
-    assert reopened is not None
-    reopened.close()
+    lock = make_lock(path)
+    assert not wrong_password(lock)
+    assert lock.lbl_lock_error.text() == "Passwort falsch."
+    assert not wrong_password(lock)
+    assert "Wartezeit von 30 Sekunden" in lock.lbl_lock_error.text()
+    assert lock.le_password.isEnabled()
+
+    for seconds in (30, 60, 300, 300):
+        assert not wrong_password(lock)
+        assert path.exists()
+        assert not lock.le_password.isEnabled()
+        assert not lock.btn_unlock.isEnabled()
+        assert lock.timer.isActive()
+        assert format_wait(seconds) in lock.lbl_lock_error.text()
+
+        lock.le_password.setText(PASSWORD)
+        assert not lock.submit()
+        assert lock.opened == []
+
+        clock[0] += seconds - 1
+        lock.tick()
+        assert "0:01" in lock.lbl_lock_error.text()
+        clock[0] += 1
+        lock.tick()
+        assert lock.le_password.isEnabled()
+        assert lock.btn_unlock.isEnabled()
+        assert not lock.timer.isActive()
+        assert lock.lbl_lock_error.isHidden()
+
+    lock.le_password.setText(PASSWORD)
+    assert lock.submit()
+    assert len(lock.opened) == 1
+    assert lock.tries == 0
+    assert lock.settings.value(SETTING_TRIES) is None
 
 
-def test_first_start_asks_for_new_password(qt_app, data_folder):
-    assert isinstance(main.password_dialog(), SetupPassword)
-    assert not database_exists()
+def test_lock_wait_survives_a_restart(make_lock, tmp_path, clock):
+    path = tmp_path / "ergebnisliste.db"
+    make_database(path)
+    first = make_lock(path)
+    for _ in range(MAX_DECRYPT_TRYS):
+        wrong_password(first)
+
+    clock[0] += 10
+    restarted = make_lock(path)
+    assert restarted.tries == MAX_DECRYPT_TRYS
+    assert restarted.remaining() == 20
+    assert not restarted.le_password.isEnabled()
+    assert "0:20" in restarted.lbl_lock_error.text()
+
+    clock[0] += 20
+    restarted.tick()
+    restarted.le_password.setText(PASSWORD)
+    assert restarted.submit()
+    assert make_lock(path).tries == 0
 
 
-def test_later_start_asks_for_password(qt_app, data_folder):
-    make_database(database_path())
-    assert isinstance(main.password_dialog(), DecryptMessage)
+def test_lock_ignores_unreadable_stored_state(make_lock, tmp_path):
+    path = tmp_path / "ergebnisliste.db"
+    make_database(path)
+    settings = QtCore.QSettings(str(tmp_path / SETTINGS_FILE), QtCore.QSettings.Format.IniFormat)
+    settings.setValue(SETTING_TRIES, "kaputt")
+    settings.sync()
+    lock = make_lock(path)
+    assert lock.tries == 0
+    assert lock.le_password.isEnabled()
+
+
+def test_main_installs_german_qt_texts(qt_app):
+    translator = main.install_german(qt_app)
+    try:
+        assert translator is not None
+        box = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        assert box.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).text() == "Abbrechen"
+        assert not hasattr(main, "password_dialog")
+    finally:
+        qt_app.removeTranslator(translator)
 
 
 OLD_SCHEMA = """
@@ -506,18 +585,18 @@ def test_items_from_json_skips_invalid_entries():
     )
 
 
-def test_decrypt_dialog_open_error_is_no_wrong_password(qt_app, tmp_path, messages, monkeypatch):
+def test_lock_open_error_is_no_wrong_password(make_lock, tmp_path, monkeypatch):
     path = tmp_path / "ergebnisliste.db"
     make_database(path)
 
     def broken(*_args):
         raise sqlcipher.OperationalError("attempt to write a readonly database")
 
-    monkeypatch.setattr("db_encryption.decrypt_message.open_database", broken)
-    dialog = DecryptMessage(path)
+    monkeypatch.setattr("db_encryption.history_lock.open_database", broken)
+    lock = make_lock(path)
     for _ in range(MAX_DECRYPT_TRYS + 1):
-        dialog.le_password.setText(PASSWORD)
-        dialog.try_decrypt()
+        lock.le_password.setText(PASSWORD)
+        lock.submit()
     assert path.exists()
-    assert dialog.pw_trys == 0
-    assert "kein Passwortfehler" in messages[-1][1]
+    assert lock.tries == 0
+    assert "kein Passwortfehler" in lock.lbl_lock_error.text()

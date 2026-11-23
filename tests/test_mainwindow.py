@@ -1059,18 +1059,41 @@ def result_table(window):
     ]
 
 
-def test_long_results_are_shortened_in_the_history_and_the_table(window, asked):
+def test_long_results_are_shortened_in_the_history_and_paged_in_the_table(window, asked):
     asked.replies["primzahlen"] = [0, 1000000]
     function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
     assert len(entry_index(window, 0, 0).data(RESULT_ROLE)) < 310
     assert entry_index(window, 0, 0).data(QtCore.Qt.ItemDataRole.ToolTipRole)
     assert history(window)[0][0] == "Primzahlen von 0 bis 1000000"
     assert window.input_text == "Primzahlen von 0 bis 1000000\n= 78498"
-    rows = result_table(window)
-    assert rows[0] == ("Anzahl", "78498")
-    assert len(rows[1][1]) < 2100
-    assert rows[1][1].endswith("…")
+    assert result_table(window) == [("Anzahl", "78498")]
     assert window.last_result == 78498
+
+    assert window.frm_pages.isVisibleTo(window.page_result)
+    assert window.page_count() == 157
+    assert window.lbl_page.text() == "PRIMZAHLEN · SEITE 1 VON 157 · NR. 1 BIS 500 VON 78.498"
+    assert window.te_page.toPlainText().startswith("2, 3, 5, 7, 11")
+    assert len(window.te_page.toPlainText().split(", ")) == 500
+    assert not window.btn_page_prev.isEnabled()
+
+    window.btn_page_next.click()
+    assert window.te_page.toPlainText().startswith("3581, ")
+    window.btn_page_last.click()
+    assert window.lbl_page.text().endswith("NR. 78.001 BIS 78.498 VON 78.498")
+    assert window.te_page.toPlainText().endswith("999979, 999983")
+    assert not window.btn_page_next.isEnabled()
+    window.btn_page_first.click()
+    assert window.page_index == 0
+
+    pages = [window.show_page(index) or window.te_page.toPlainText() for index in range(157)]
+    assert len(", ".join(pages).split(", ")) == 78498
+
+
+def test_short_prime_lists_stay_in_the_table_without_pages(window, asked):
+    asked.replies["primzahlen"] = [0, 100]
+    function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
+    assert window.frm_pages.isHidden()
+    assert result_table(window)[1][1].endswith("89, 97")
 
 
 def test_result_with_several_values_shows_a_table_instead_of_the_keypad(window, asked):
@@ -1101,12 +1124,35 @@ def test_result_with_one_value_stays_in_the_display(window, asked):
 
 def test_f40_clear_history_asks_first(window, monkeypatch):
     press(window, "1+1=")
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a: QMessageBox.StandardButton.No)
+    asked = []
+
+    def answer(reply):
+        def confirm(_parent, _title, text, accept_text):
+            asked.append((text, accept_text))
+            return reply
+
+        return confirm
+
+    monkeypatch.setattr(mainwindow, "confirm", answer(False))
     window.act_clear_history.trigger()
     assert len(history(window)) == 1
-    monkeypatch.setattr(QMessageBox, "question", lambda *_a: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(mainwindow, "confirm", answer(True))
     window.act_clear_history.trigger()
     assert history(window) == []
+    assert asked[0][1] == "Löschen"
+
+
+def test_confirm_has_german_buttons(app, monkeypatch):
+    seen = []
+
+    def run(box):
+        seen.extend(button.text() for button in box.buttons())
+        box.buttons()[0].click()
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", run)
+    assert mainwindow.confirm(None, "Titel", "Frage?", "Löschen") in (True, False)
+    assert sorted(seen) == ["Abbrechen", "Löschen"]
 
 
 def test_file_menu_has_clear_and_quit(window):
@@ -1598,11 +1644,11 @@ def start(window, module, function):
     return window.input_panel
 
 
-def test_function_input_replaces_the_keypad_and_keeps_the_display(window):
+def test_function_input_replaces_the_keypad_and_hides_the_display(window):
     press(window, "7")
     panel = start(window, MOD_PERCENT, "prozent_dazu")
     assert window.stk_calc.currentWidget() is panel
-    assert window.te_calc_display.isVisible()
+    assert window.te_calc_display.isHidden()
     assert panel.is_active()
     assert panel.lbl_title.text() == "% dazu"
     assert window.input_text == "7"
@@ -1611,16 +1657,32 @@ def test_function_input_replaces_the_keypad_and_keeps_the_display(window):
         panel.type_text(text)
         panel.confirm()
     assert window.stk_calc.currentWidget() is window.page_result
+    assert not window.te_calc_display.isHidden()
     assert history(window) == [("% dazu: Grundwert 200, Prozentsatz 19 %", "238", 4)]
     assert window.input_text.endswith("\n= 238")
     assert result_table(window) == [("Vermehrter Grundwert", "238"), ("Prozentwert", "38")]
+
+
+def test_panel_keys_are_round_with_five_parameters(window):
+    window.resize(1366, 768)
+    panel = start(window, MOD_IT, "videodateigroesse")
+    for text in ("24", "1920", "1080", "25"):
+        panel.type_text(text)
+        panel.confirm()
+    for _ in range(5):
+        QApplication.processEvents()
+    assert panel.lst_values.count() == 4
+    for button in (*panel.digit_keys.values(), panel.btn_ok):
+        assert button.radius == min(button.width(), button.height()) // 2
 
 
 def test_cancel_in_the_panel_returns_to_the_keypad(window):
     panel = start(window, MOD_PERCENT, "prozent_dazu")
     panel.type_text("200")
     panel.confirm()
+    assert window.te_calc_display.isHidden()
     panel.btn_cancel.click()
+    assert not window.te_calc_display.isHidden()
     assert window.stk_calc.currentWidget() is window.page_keypad
     assert window.pending_function is None
     assert history(window) == []
@@ -1767,3 +1829,113 @@ def test_narrow_calculator_column_gets_smaller_keys(window):
         QApplication.processEvents()
     assert KEY_MIN <= window.key_size < large
     assert window.btn_calc_7.width() == window.key_size
+
+
+def settle(times=5):
+    for _ in range(times):
+        QApplication.processEvents()
+
+
+def test_history_starts_locked_and_keeps_new_calculations(make_window):
+    window = make_window(locked=True)
+    assert window.history_locked()
+    assert not window.history_lock.isHidden()
+    assert window.tv_calc_history.isHidden()
+    assert not window.act_clear_history.isEnabled()
+    assert window.status_calc_count.text() == "Ergebnisliste gesperrt"
+
+    press(window, "1+1=")
+    assert window.input_text.endswith("= 2")
+    assert window.status_calc_count.text() == (
+        "Ergebnisliste gesperrt · 1 neue Berechnung vorgemerkt"
+    )
+    assert window.history_model.rowCount() == 0
+
+    window.history_lock.le_password.setText("geheim")
+    window.history_lock.le_password_confirm.setText("geheim")
+    assert window.history_lock.submit()
+    assert not window.history_locked()
+    assert window.history_lock.isHidden()
+    assert not window.tv_calc_history.isHidden()
+    assert window.act_clear_history.isEnabled()
+    assert history(window) == [("1+1", "2", 1)]
+    assert window.pending_entries == []
+    window.connection.close()
+
+
+def test_password_cannot_be_changed(window):
+    menus = [action.text() for action in window.menubar.actions()]
+    assert "Einstellungen" not in menus
+    assert not hasattr(window, "change_password")
+
+
+def test_calculator_is_the_left_column(window):
+    splitter = window.spl_main
+    assert splitter.indexOf(window.frm_calc_body) == 1
+    assert splitter.indexOf(window.wdg_modules) == 2
+    assert splitter.indexOf(window.wdg_history) == 3
+    settle()
+    assert window.frm_calc_body.x() < window.wdg_modules.x() < window.wdg_history.x()
+
+
+def test_calculator_collapses_and_expands(window):
+    press(window, "7")
+    window.btn_calc_collapse.click()
+    settle()
+    assert window.frm_calc_body.isHidden()
+    assert not window.frm_calc_collapsed.isHidden()
+    assert window.frm_calc_collapsed.width() < 100
+    assert not any(shortcut.isEnabled() for shortcut in window.key_shortcuts)
+    assert str(window.settings.value(mainwindow.SETTING_CALC_COLLAPSED)).lower() == "true"
+
+    window.btn_calc_expand.click()
+    settle()
+    assert not window.frm_calc_body.isHidden()
+    assert window.frm_calc_collapsed.isHidden()
+    assert all(shortcut.isEnabled() for shortcut in window.key_shortcuts)
+    assert window.input_text == "7"
+
+
+def test_starting_a_function_expands_the_calculator(window):
+    window.set_calculator_collapsed(True)
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    assert not window.frm_calc_body.isHidden()
+    assert window.stk_calc.currentWidget() is panel
+    assert not window.set_calculator_collapsed(True)
+    assert not window.frm_calc_body.isHidden()
+    assert "nicht einklappen" in window.status_bar.currentMessage()
+
+
+def test_collapsed_state_is_remembered(make_window):
+    first = make_window()
+    first.set_calculator_collapsed(True)
+    second = make_window()
+    assert second.calculator_collapsed
+    assert second.frm_calc_body.isHidden()
+
+
+def test_side_calculation_opens_fixed_under_the_modules_and_dims_the_app(window, monkeypatch):
+    seen = {}
+
+    def run(side):
+        seen["frameless"] = bool(
+            side.windowFlags() & QtCore.Qt.WindowType.FramelessWindowHint
+        )
+        seen["dimmed"] = window.dim_overlay.isVisible()
+        seen["overlay"] = window.dim_overlay.geometry()
+        seen["corner"] = side.geometry().topLeft()
+        return side.result()
+
+    monkeypatch.setattr(SideCalculatorDialog, "exec", run)
+    settle()
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    panel.btn_side.click()
+
+    area = window.stk_modules
+    top_left = area.mapToGlobal(QPoint(0, 0))
+    assert seen["frameless"]
+    assert seen["dimmed"]
+    assert seen["overlay"] == window.rect()
+    assert top_left.x() <= seen["corner"].x() < top_left.x() + area.width()
+    assert seen["corner"].y() == top_left.y() + mainwindow.SIDE_MARGIN
+    assert not window.dim_overlay.isVisible()

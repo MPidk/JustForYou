@@ -36,6 +36,20 @@ def set_state(widget: QtWidgets.QWidget, state: str) -> None:
     widget.update()
 
 
+def confirm(parent: QtWidgets.QWidget | None, title: str, text: str, accept_text: str) -> bool:
+    """
+    Rückfrage mit deutsch beschrifteten Schaltflächen: ``accept_text`` oder „Abbrechen“.
+
+    Die Standardknöpfe von Qt („Yes“/„No“) wären ohne Übersetzungsdatei englisch.
+    """
+    box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, title, text, parent=parent)
+    accept = box.addButton(accept_text, QtWidgets.QMessageBox.ButtonRole.AcceptRole)
+    cancel = box.addButton("Abbrechen", QtWidgets.QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel)
+    box.exec()
+    return box.clickedButton() is accept
+
+
 def make_label(name: str, text: str = "", role: str = "") -> QtWidgets.QLabel:
     label = QtWidgets.QLabel(text)
     label.setObjectName(name)
@@ -56,6 +70,7 @@ class KeyButton(QtWidgets.QPushButton):
 
     minimum_width = KEY_MIN_WIDTH
     minimum_height = KEY_MIN_HEIGHT
+    radius = -1
 
     @override
     def sizeHint(self) -> QtCore.QSize:
@@ -65,6 +80,24 @@ class KeyButton(QtWidgets.QPushButton):
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
         return self.sizeHint()
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.fit_radius()
+
+    def fit_radius(self) -> None:
+        """
+        Ecken so rund wie möglich: Radius gleich der halben kürzeren Seite.
+
+        Ein Radius aus dem Stylesheet, der größer als die halbe Höhe ist (etwa der
+        Radius der großen Rechnertasten), lässt Qt die Ecken gar nicht runden.
+        """
+        radius = min(self.width(), self.height()) // 2
+        if radius <= 0 or radius == self.radius:
+            return
+        self.radius = radius
+        self.setStyleSheet(f"border-radius: {radius}px;")
 
 
 def make_key(
@@ -252,9 +285,19 @@ class ButtonGrid(QtWidgets.QWidget):
     def add_button(
         self, button: QtWidgets.QPushButton, label: str | None = None
     ) -> QtWidgets.QPushButton:
-        """Nimmt ``button`` auf; ``label`` darf weiche Trennstellen enthalten."""
+        """
+        Nimmt ``button`` auf; ``label`` darf weiche Trennstellen enthalten.
+
+        Ein vorher ausdrücklich versteckter Knopf bleibt versteckt. Alle anderen
+        werden gezeigt, auch wenn das Raster schon sichtbar ist (``setParent``
+        allein ließe sie dann unsichtbar).
+        """
         text = button.text() if label is None else label
+        hidden = button.isHidden() and button.testAttribute(
+            QtCore.Qt.WidgetAttribute.WA_WState_ExplicitShowHide
+        )
         button.setParent(self)
+        button.setVisible(not hidden)
         button.setText(plain(text))
         self._buttons.append(button)
         self._labels.append(text)

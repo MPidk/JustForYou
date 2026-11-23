@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
 from functools import partial
 from typing import override
@@ -32,6 +33,7 @@ from grundrechner.mod_calcbase import (
 )
 
 SideCallback = Callable[[str, str], None]
+SideFrame = Callable[[QtWidgets.QDialog], AbstractContextManager[None]]
 NUMBER = re.compile(r"-?(?:[0-9]+(?:,[0-9]*)?|,[0-9]+)(?:E[+-]?[0-9]+)?")
 LIST_ENTRY = re.compile(r"[^,;\s]+")
 LIST_SEPARATORS = ",; "
@@ -50,7 +52,9 @@ COMMAND_MODIFIERS = (
 )
 CHOICE_BUTTON_LIMIT = 6
 CHOICE_COLUMNS = 3
-ACTION_COLUMNS = 4
+ACTION_COLUMNS = 5
+VALUES_TITLE = "Bisherige Eingaben · zum Ändern anklicken"
+VALUES_TIP = "Eintrag anklicken, um diese Eingabe zu ändern"
 ACTION_SHARE = 1 / 3
 VALUE_ROWS = 4
 CONTENT_MARGIN = 8
@@ -62,6 +66,8 @@ PANEL_STYLE = (
     + "\nQScrollArea#scr_input, QWidget#wdg_input,"
     " QScrollArea#scr_input > QWidget#qt_scrollarea_viewport"
     " { background: transparent; border: none; }"
+    "\nQWidget#grd_actions QPushButton, QWidget#grd_choices QPushButton"
+    " { border-radius: 14px; padding: 0px 8px; }"
 )
 KEYPAD = (
     (
@@ -131,6 +137,15 @@ class InputPanel(QtWidgets.QWidget):
     inaktiv, bis ``start`` erneut aufgerufen wird. Nur die Nebenrechnung öffnet
     ein eigenes Fenster (/F150/). Der Inhalt scrollt, wenn die Höhe nicht reicht.
 
+    Die bisherigen Eingaben stehen oben. „Zurück“ oder ein Klick auf einen
+    Eintrag springt zu dieser Eingabe zurück (``go_back``); sie und alle
+    folgenden stehen dann als Vorschlag im Feld und werden mit „Weiter“ erneut
+    bestätigt.
+
+    ``side_frame(dialog)`` darf die Nebenrechnung platzieren und für die Dauer
+    des Dialogs etwas um ihn herum tun (das Hauptfenster legt einen grauen
+    Filter über sich); ohne ``side_frame`` erscheint sie wie jeder Dialog.
+
     Die Kurzbeschreibung der Funktion steht im Hauptfenster schon auf ihrer
     Schaltfläche; im Feld erscheint sie nur als Tooltip des Titels, außer
     ``show_description`` ist gesetzt (eigenes Fenster).
@@ -144,9 +159,11 @@ class InputPanel(QtWidgets.QWidget):
         self.show_description = False
         self.function: BranchFunction | None = None
         self.on_side_calculation: SideCallback | None = None
+        self.side_frame: SideFrame | None = None
         self._active = False
         self._values: list[Decimal] = []
         self._entries: list[str] = []
+        self._former: list[Decimal] = []
         self._parameter: ParameterDef | None = None
         self._restyle_timer = QtCore.QTimer(self)
         self._restyle_timer.setSingleShot(True)
@@ -170,6 +187,7 @@ class InputPanel(QtWidgets.QWidget):
         self.on_side_calculation = on_side_calculation
         self._values = []
         self._entries = []
+        self._former = []
         self._active = True
         self.wdg_input.setEnabled(True)
         self.grd_actions.setEnabled(True)
@@ -206,7 +224,7 @@ class InputPanel(QtWidgets.QWidget):
         Passt der Wert nicht zum Parameter (z. B. Kommazahl bei einer Laufzeit),
         erscheint eine Meldung und das Feld bleibt, wie es ist. Sonst steht er im
         Feld (bei einer Liste angehängt) und wird wie ein getippter Wert erst mit
-        „OK“ übernommen. Bei einer Auswahl oder ohne laufende Eingabe: False.
+        „Weiter“ übernommen. Bei einer Auswahl oder ohne laufende Eingabe: False.
         """
         parameter = self.current_parameter()
         if parameter is None:
@@ -215,13 +233,21 @@ class InputPanel(QtWidgets.QWidget):
             self.show_choice_hint()
             return False
         value = to_decimal(value)
-        try:
-            parameter.check(value)
-        except CalculatorError as error:
-            self._show_hint(f"{format_number(value)} lässt sich nicht übernehmen. {error}")
+        problem = self.value_problem(value)
+        if problem:
+            self._show_hint(f"{format_number(value)} lässt sich nicht übernehmen. {problem}")
             return False
         self._put_value(value)
         return True
+
+    def value_problem(self, value: NumberLike) -> str:
+        """Warum ``value`` für die aktuelle Eingabe nicht passt; '' wenn er passt."""
+        parameter = self.current_parameter()
+        if parameter is None:
+            return "Es läuft keine Eingabe."
+        if parameter.choices:
+            return f"„{parameter.name}“ ist eine Auswahl."
+        return self._problem(parameter, self._values, to_decimal(value))
 
     def show_choice_hint(self) -> None:
         """Hinweis, dass bei einer Auswahl kein Zahlenwert übernommen werden kann."""
@@ -255,6 +281,7 @@ class InputPanel(QtWidgets.QWidget):
         layout.addWidget(self.lbl_title)
         self.lbl_description = make_label("lbl_description", role="hint")
         layout.addWidget(self.lbl_description)
+        layout.addWidget(self._build_values())
         self.lbl_progress = make_label("lbl_progress", role="section")
         layout.addWidget(self.lbl_progress)
 
@@ -292,18 +319,6 @@ class InputPanel(QtWidgets.QWidget):
         self.frm_choices = self.grd_choices
         layout.addWidget(self.grd_choices)
         layout.addWidget(self._build_select())
-
-        self.lbl_values_title = make_label("lbl_values_title", "Bisherige Eingaben", "hint")
-        layout.addWidget(self.lbl_values_title)
-        self.lst_values = QtWidgets.QListWidget()
-        self.lst_values.setObjectName("lst_values")
-        self.lst_values.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.lst_values.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
-        self.lst_values.setHorizontalScrollBarPolicy(
-            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        self.lst_values.setWordWrap(True)
-        layout.addWidget(self.lst_values)
         layout.addStretch(0)
 
         self.scr_input.setWidget(self.wdg_input)
@@ -315,6 +330,35 @@ class InputPanel(QtWidgets.QWidget):
         self.lay_pinned.addWidget(self._build_actions())
         self._actions_pinned = True
         outer.addLayout(self.lay_pinned)
+
+    def _build_values(self) -> QtWidgets.QWidget:
+        """Bisherige Eingaben über dem aktuellen Parameter; ein Klick springt zurück."""
+        self.frm_values = QtWidgets.QWidget()
+        self.frm_values.setObjectName("frm_values")
+        column = QtWidgets.QVBoxLayout(self.frm_values)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(CONTENT_SPACING)
+        self.lbl_values_title = make_label("lbl_values_title", VALUES_TITLE, "hint")
+        column.addWidget(self.lbl_values_title)
+        self.lst_values = QtWidgets.QListWidget()
+        self.lst_values.setObjectName("lst_values")
+        self.lst_values.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.lst_values.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
+        self.lst_values.setHorizontalScrollBarPolicy(
+            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.lst_values.setWordWrap(True)
+        self.lst_values.setToolTip(VALUES_TIP)
+        self.lst_values.viewport().setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.lst_values.itemClicked.connect(self._entry_clicked)
+        column.addWidget(self.lst_values)
+        return self.frm_values
+
+    def _back_clicked(self) -> None:
+        self.go_back()
+
+    def _entry_clicked(self, item: QtWidgets.QListWidgetItem) -> None:
+        self.go_back(self.lst_values.row(item))
 
     def _restyled(self) -> None:
         self._fit_values_list()
@@ -381,7 +425,7 @@ class InputPanel(QtWidgets.QWidget):
         self.btn_key_comma = panel_key("btn_key_comma", ",", "digit", "Dezimalkomma")
         self.btn_key_comma.clicked.connect(self._comma_key)
         grid.addWidget(self.btn_key_comma, 3, 2)
-        self.btn_ok = panel_key("btn_ok", "OK", "primary", "Wert bestätigen")
+        self.btn_ok = panel_key("btn_ok", "Weiter", "primary", "Wert bestätigen und weiter")
         self.btn_ok.clicked.connect(self.confirm)
         grid.addWidget(self.btn_ok, 3, 3)
         return self.frm_keypad
@@ -402,7 +446,9 @@ class InputPanel(QtWidgets.QWidget):
         self.cmb_choice.setToolTip("Tippen springt zum passenden Eintrag, Eingabetaste übernimmt")
         expanding = QtWidgets.QSizePolicy.Policy.Expanding
         self.cmb_choice.setSizePolicy(expanding, QtWidgets.QSizePolicy.Policy.Fixed)
-        self.btn_choice_ok = make_key("btn_choice_ok", "OK", "primary", "Auswahl übernehmen")
+        self.btn_choice_ok = make_key(
+            "btn_choice_ok", "Weiter", "primary", "Auswahl übernehmen und weiter"
+        )
         self.btn_choice_ok.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred
         )
@@ -413,6 +459,10 @@ class InputPanel(QtWidgets.QWidget):
 
     def _build_actions(self) -> QtWidgets.QWidget:
         self.grd_actions = ButtonGrid("grd_actions", ACTION_COLUMNS)
+        self.btn_back = make_button(
+            "btn_back", "Zurück", "tool", "Zur vorherigen Eingabe zurückgehen und sie ändern"
+        )
+        self.btn_back.clicked.connect(self._back_clicked)
         self.btn_side = make_button(
             "btn_side", "Nebenrechnung", "tool", "Wert mit dem Grundrechner ausrechnen"
         )
@@ -430,6 +480,7 @@ class InputPanel(QtWidgets.QWidget):
         )
         self.btn_cancel.clicked.connect(self.cancel)
         for button, label in (
+            (self.btn_back, "Zurück"),
             (self.btn_side, f"Neben{SOFT_HYPHEN}rechnung"),
             (self.btn_help, "Hilfe"),
             (self.btn_done, "Fertig"),
@@ -486,9 +537,14 @@ class InputPanel(QtWidgets.QWidget):
         parameter = function.parameter(index, self._values)
         self._parameter = parameter
         listing = self._list_mode()
+        former = self._former_value(index, parameter)
         self.lbl_progress.setText(self._progress_text(index, parameter))
         self.lbl_parameter.setText(parameter_title(parameter))
-        if parameter.choices:
+        if parameter.choices and former is not None:
+            self.lbl_range.setText(
+                f"Bitte eine der Möglichkeiten wählen. Bisher: {parameter.choices[former]}."
+            )
+        elif parameter.choices:
             self.lbl_range.setText("Bitte eine der Möglichkeiten wählen.")
         elif listing:
             self.lbl_range.setText(
@@ -517,11 +573,71 @@ class InputPanel(QtWidgets.QWidget):
         self.scr_input.verticalScrollBar().setValue(0)
         buttons = self.grd_choices.buttons()
         if dropdown:
+            if former is not None:
+                self.cmb_choice.setCurrentIndex(former)
             self.cmb_choice.setFocus()
         elif buttons:
-            buttons[0].setFocus()
+            buttons[former or 0].setFocus()
         else:
+            self._prefill(index)
             self.le_value.setFocus()
+
+    def _former_value(self, index: int, parameter: ParameterDef) -> int | None:
+        """
+        Früher gewählte Auswahl für Eingabe ``index`` nach einem Zurückspringen.
+
+        None bei Zahlen, ohne frühere Eingabe oder wenn die Auswahl nicht mehr passt.
+        """
+        if not parameter.choices or index >= len(self._former):
+            return None
+        value = self._former[index]
+        if value != int(value) or not 0 <= value < len(parameter.choices):
+            return None
+        return int(value)
+
+    def _prefill(self, index: int) -> None:
+        """Nach einem Zurückspringen steht der frühere Wert markiert im Feld (bei Listen alle)."""
+        if index >= len(self._former):
+            return
+        later = self._former[index:] if self._list_mode() else self._former[index : index + 1]
+        self.le_value.setText(", ".join(format_number(value) for value in later))
+        self.le_value.selectAll()
+
+    def go_back(self, index: int | None = None) -> bool:
+        """
+        Springt zur Eingabe Nummer ``index`` (ab 0) zurück, ohne Angabe zur letzten.
+
+        Diese und alle späteren Eingaben werden zurückgenommen und als Vorschlag
+        vorgemerkt: Beim erneuten Abfragen stehen sie im Feld und werden mit „Weiter“
+        bestätigt oder überschrieben. Ein gerade im Feld getippter Wert bleibt
+        ebenso vorgemerkt. False, wenn es keine solche Eingabe gibt.
+        """
+        if not self._active or not self._values:
+            return False
+        target = len(self._values) - 1 if index is None else index
+        if not 0 <= target < len(self._values):
+            return False
+        later = self._former[len(self._values) :]
+        typed = self._typed_values()
+        if typed is not None:
+            later = typed if self._list_mode() else [*typed, *later[1:]]
+        self._former = [*self._values, *later]
+        self._values = self._values[:target]
+        self._entries = self._entries[:target]
+        self._refresh_values()
+        self._show_parameter()
+        return True
+
+    def _typed_values(self) -> list[Decimal] | None:
+        """Gültig lesbare Zahlen im Feld; None bei leerem Feld, Auswahl oder Tippfehler."""
+        text = self.le_value.text()
+        if not self.accepts_numbers() or not text.strip():
+            return None
+        texts = [entry for _start, entry in list_entries(text)] if self._list_mode() else [text]
+        try:
+            return [parse_number(entry) for entry in texts]
+        except ValidationError:
+            return None
 
     def _lock_keys(self, parameter: ParameterDef, listing: bool) -> None:
         """Sperrt Tasten, die für diesen Parameter nicht sinnvoll sind (/F120/)."""
@@ -552,8 +668,10 @@ class InputPanel(QtWidgets.QWidget):
         self.lst_values.addItems(self._entries)
         self.lst_values.scrollToBottom()
         has_entries = bool(self._entries)
+        self.frm_values.setVisible(has_entries)
         self.lbl_values_title.setVisible(has_entries)
         self.lst_values.setVisible(has_entries)
+        self.btn_back.setEnabled(has_entries)
         self._fit_values_list()
 
     def _fit_values_list(self) -> None:
@@ -582,7 +700,7 @@ class InputPanel(QtWidgets.QWidget):
         self.le_value.setFocus()
 
     def confirm(self) -> bool:
-        """OK: Wert oder Liste lesen, prüfen und zum nächsten Parameter gehen (/F130/, /F140/)."""
+        """Weiter: Wert oder Liste lesen, prüfen, zum nächsten Parameter (/F130/, /F140/)."""
         parameter = self.current_parameter()
         if parameter is None or parameter.choices:
             return False
@@ -607,7 +725,7 @@ class InputPanel(QtWidgets.QWidget):
         return self._commit(Decimal(index))
 
     def choose_selected(self) -> bool:
-        """„OK“ neben der Auswahlliste: den gewählten Eintrag übernehmen."""
+        """„Weiter“ neben der Auswahlliste: den gewählten Eintrag übernehmen."""
         if self.frm_select.isHidden() or self.cmb_choice.currentIndex() < 0:
             return False
         return self.choose(self.cmb_choice.currentIndex())
@@ -723,12 +841,13 @@ class InputPanel(QtWidgets.QWidget):
             f"Aktuelle Eingabe: {parameter_title(parameter)}\n"
             f"Erlaubt: {parameter.range_text()}\n\n"
             "Zahlen mit Komma als Dezimaltrennzeichen eingeben (Punkt geht auch). "
-            "Mit „Nebenrechnung“ lässt sich ein Wert vorher mit dem Grundrechner ausrechnen."
+            "Mit „Nebenrechnung“ lässt sich ein Wert vorher mit dem Grundrechner ausrechnen. "
+            "„Zurück“ oder ein Klick auf eine bisherige Eingabe ändert diese Eingabe."
         )
         if self._list_mode():
             parts.append(
                 "Mehrere Werte lassen sich auf einmal eingeben, getrennt durch Komma, "
-                "Semikolon oder Leerzeichen, z. B. „1, 2, 2, 3“. „OK“ übernimmt alle, "
+                "Semikolon oder Leerzeichen, z. B. „1, 2, 2, 3“. „Weiter“ übernimmt alle, "
                 "„Fertig“ rechnet."
             )
         return "\n\n".join(parts)
@@ -745,10 +864,15 @@ class InputPanel(QtWidgets.QWidget):
         if parameter is None or parameter.choices:
             return
         dialog = SideCalculatorDialog(
-            self, self.on_side_calculation, target=parameter_title(parameter)
+            self,
+            self.on_side_calculation,
+            target=parameter_title(parameter),
+            validate=self.value_problem,
         )
+        frame = nullcontext() if self.side_frame is None else self.side_frame(dialog)
         try:
-            accepted = dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+            with frame:
+                accepted = dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
             if accepted and dialog.result_value is not None:
                 self._put_value(dialog.result_value)
         finally:

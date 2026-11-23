@@ -1,10 +1,7 @@
 import sys
 
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
-from database.storage import database_exists
-from db_encryption.decrypt_message import DecryptMessage
-from db_encryption.setup_password import SetupPassword
 from modulregister.registry import (
     STATUS_ACTIVE,
     ModuleSelectionError,
@@ -13,6 +10,7 @@ from modulregister.registry import (
 )
 
 REGISTER_FLAG = "--register-modules"
+QT_TRANSLATION = "qtbase_de"
 
 
 def register() -> int:
@@ -27,11 +25,17 @@ def register() -> int:
     return 0 if all(status == STATUS_ACTIVE for status in statuses.values()) else 1
 
 
-def password_dialog() -> SetupPassword | DecryptMessage:
-    """Erster Start: Passwort festlegen, danach: Ergebnisliste entsperren."""
-    if database_exists():
-        return DecryptMessage()
-    return SetupPassword()
+def install_german(app: QtWidgets.QApplication) -> QtCore.QTranslator | None:
+    """
+    Deutsche Texte für alles, was Qt selbst beschriftet (OK/Abbrechen, Ja/Nein,
+    Kontextmenüs der Eingabefelder). None, wenn die Übersetzung fehlt.
+    """
+    translator = QtCore.QTranslator(app)
+    folder = QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.TranslationsPath)
+    if not translator.load(QT_TRANSLATION, folder):
+        return None
+    app.installTranslator(translator)
+    return translator
 
 
 def main():
@@ -39,6 +43,7 @@ def main():
         sys.exit(register())
 
     app = QtWidgets.QApplication(sys.argv)
+    install_german(app)
 
     try:
         modules = load_branch_modules()
@@ -46,13 +51,9 @@ def main():
         QtWidgets.QMessageBox.critical(None, "JustForYou", f"Ungültige Modulauswahl:\n{error}")
         sys.exit(2)
 
-    dialog = password_dialog()
-    if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-        sys.exit(0)
-
     from mainwindow.mainwindow import Mainwindow
 
-    window = Mainwindow(dialog.connection, modules)
+    window = Mainwindow(None, modules)
     window.show()
 
     sys.exit(app.exec())

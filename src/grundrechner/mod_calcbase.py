@@ -206,11 +206,15 @@ class ResultItem:
 
     ``value`` ist der Zahlenwert, den der Benutzer in eine andere Eingabe
     übernehmen kann; None, wenn der Eintrag keinen sinnvollen Zahlenwert hat.
+    ``entries`` sind bei langen Listen (z. B. allen Primzahlen bis 1.000.000)
+    die einzelnen Listeneinträge; die Oberfläche zeigt sie seitenweise, statt
+    ``text`` zu kürzen. Gespeichert wird ``entries`` nicht.
     """
 
     label: str
     text: str
     value: Decimal | None = None
+    entries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

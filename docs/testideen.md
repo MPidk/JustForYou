@@ -23,7 +23,7 @@ neu dazukommen. Jede Zeile: Was wird gemacht → was wird erwartet.
 - Große Schrift (24 pt, 32 pt) → keine abgeschnittenen Schaltflächentexte.
 
 ## Übernahme aus der Ergebnisliste
-- Während einer Parametereingabe auf einen Eintrag mit einem Wert klicken → Wert steht im Feld, geprüft wird erst mit OK.
+- Während einer Parametereingabe auf einen Eintrag mit einem Wert klicken → Wert steht im Feld, geprüft wird erst mit „Weiter“.
 - Eintrag mit mehreren Werten (z. B. Kredit: Rate, Schlussrate, Zinsen) → Auswahl, welcher Wert übernommen wird.
 - Wert passt nicht zum Parameter (Kommazahl bei Laufzeit) → Meldung, keine Übernahme.
 - Klick auf einen Eintrag ohne laufende Eingabe → Grundrechner-Ausdruck wird geladen bzw. Wert ins Rechenfeld übernommen.
