@@ -34,6 +34,7 @@ python_version = "3.13"
 files = ["src"]
 mypy_path = "src"
 explicit_package_bases = true
+strict = true
 
 [[tool.mypy.overrides]]
 module = ["PyQt6.*"]
@@ -43,3 +44,19 @@ follow_imports_for_stubs = true
 [[tool.mypy.overrides]]
 module = ["sqlcipher3.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["mainwindow.*", "eingabemodul.*", "db_encryption.*"]
+disallow_subclassing_any = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+module = [
+    "mainwindow.mainwindow",
+    "mainwindow.calculator",
+    "mainwindow.history_column",
+    "mainwindow.module_area",
+]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false

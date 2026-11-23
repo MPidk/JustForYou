@@ -27,22 +27,13 @@ from eingabemodul.input_dialog import InputDialog
 from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import SideCalculatorDialog
 from grundrechner.mod_calcbase import CalculationError, Series, to_decimal
-from mainwindow import mainwindow
+from mainwindow import history_column, mainwindow
 from mainwindow.appearance_dialog import Appearance, AppearanceDialog
+from mainwindow.calculator import KEY_MAX, KEY_MIN, SEGMENT_FAMILY
 from mainwindow.chart import SeriesChart
-from mainwindow.mainwindow import (
-    BRANCH_ROLE,
-    COUNT_ROLE,
-    ITEMS_ROLE,
-    KEY_MAX,
-    KEY_MIN,
-    RESULT_ROLE,
-    SEGMENT_FAMILY,
-    TIME_ROLE,
-    WEEKDAYS,
-    Mainwindow,
-    make_palette,
-)
+from mainwindow.history_column import ITEMS_ROLE, WEEKDAYS
+from mainwindow.mainwindow import Mainwindow, make_palette
+from mainwindow.shared import BRANCH_ROLE, COUNT_ROLE, RESULT_ROLE, TIME_ROLE
 from mainwindow.theme import BACKGROUNDS, DARK, LIGHT
 from modulregister.registry import all_branch_modules, known_modules
 
@@ -1134,10 +1125,10 @@ def test_f40_clear_history_asks_first(window, monkeypatch):
 
         return confirm
 
-    monkeypatch.setattr(mainwindow, "confirm", answer(False))
+    monkeypatch.setattr(history_column, "confirm", answer(False))
     window.act_clear_history.trigger()
     assert len(history(window)) == 1
-    monkeypatch.setattr(mainwindow, "confirm", answer(True))
+    monkeypatch.setattr(history_column, "confirm", answer(True))
     window.act_clear_history.trigger()
     assert history(window) == []
     assert asked[0][1] == "Löschen"
@@ -1152,7 +1143,7 @@ def test_confirm_has_german_buttons(app, monkeypatch):
         return 0
 
     monkeypatch.setattr(QMessageBox, "exec", run)
-    assert mainwindow.confirm(None, "Titel", "Frage?", "Löschen") in (True, False)
+    assert history_column.confirm(None, "Titel", "Frage?", "Löschen") in (True, False)
     assert sorted(seen) == ["Abbrechen", "Löschen"]
 
 
