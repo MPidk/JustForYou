@@ -1,99 +1,59 @@
 import re
+from decimal import Decimal
 
 from grundrechner.mod_calcbase import (
     CalculationError,
-    CalculationResult,
-    CalculatorModule,
     ValidationError,
+    is_representable,
     round_significant,
 )
 
 NUMBER_PATTERN = re.compile(r"[0-9]+/[0-9]+(?![.0-9])|[0-9]+(?:\.[0-9]+)?|\.[0-9]+")
 OPERATOR_PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2}
 UNARY_PRECEDENCE = 3
-INFINITY = float("inf")
 SCIENTIFIC_CHARACTERS = {"√": "Wurzel", "!": "Fakultät", "^": "Potenz"}
 VALUE_EXPECTED_AFTER = (None, "operator", "unary", "open")
+TOO_LARGE = "Das Ergebnis ist zu groß und kann nicht dargestellt werden."
 
 
-class BasicCalculator(CalculatorModule):
+class BasicCalculator:
     """
     Grundrechner (/F170/–/F195/): Ziffern, Dezimalkomma, Vorzeichen,
     + − × ÷, Klammern über beliebig viele Ebenen und Brüche ``a/b``.
 
-    Wissenschaftliche Funktionen (√, !, ^) gehören nach /A20/ in das
-    Branchenmodul „Mathematische Funktionen“ und werden hier abgelehnt.
+    Gerechnet wird mit ``Decimal`` (/M110/), das Ergebnis auf sechs
+    signifikante Stellen gerundet. Wissenschaftliche Funktionen (√, !, ^)
+    gehören nach /A20/ in das Branchenmodul „Mathematische Funktionen“ und
+    werden hier abgelehnt.
     """
 
-    name = "Grundrechner"
-
     def validate(self, expression: str) -> bool:
-        """
-        Prüft eine Benutzereingabe auf syntaktische und
-        mathematische Gültigkeit.
-
-        Gibt True zurück, wenn die Eingabe gültig ist.
-        """
-
+        """True, wenn ``expression`` syntaktisch und mathematisch gültig ist."""
         try:
             self._solve(expression)
-            return True
-
         except (ValidationError, CalculationError):
             return False
+        return True
 
-    def calculate(self, expression: str) -> CalculationResult:
-        """
-        Führt eine komplette Berechnung durch.
-        """
-
+    def calculate(self, expression: str) -> Decimal:
+        """Rechnet ``expression`` aus und rundet auf sechs signifikante Stellen."""
         if not isinstance(expression, str):
-            raise ValidationError(
-                "Die Eingabe muss als String übergeben werden."
-            )
-
+            raise ValidationError("Die Eingabe muss als String übergeben werden.")
         expression = expression.strip()
-
         if not expression:
-            raise ValidationError(
-                "Die Eingabe darf nicht leer sein."
-            )
+            raise ValidationError("Die Eingabe darf nicht leer sein.")
+        return round_significant(self._solve(expression))
 
-        result = self._solve(expression)
-
-        if abs(result) == INFINITY or result != result:
-            raise CalculationError(
-                "Das Ergebnis ist zu groß und kann nicht dargestellt werden."
-            )
-
-        return CalculationResult(
-            value=float(round_significant(result)),
-            expression=expression,
-            description="Grundrechenart"
-        )
-
-    def calculate_value(self, expression: str) -> float:
-        """
-        Komfortfunktion, wenn nur der Zahlenwert benötigt wird.
-        """
-
-        return self.calculate(expression).value
-
-    def use_module_result(
-        self,
-        result: CalculationResult
-    ) -> float:
-        """
-        Übernimmt das Ergebnis eines anderen Moduls als
-        Zahlenwert für eine Nebenrechnung.
-        """
-
-        return result.as_parameter()
-
-    def _solve(self, expression: str) -> float:
+    def _solve(self, expression: str) -> Decimal:
         prepared = self._prepare_expression(expression)
         tokens = self._check_structure(self._tokenize(prepared))
-        return self._evaluate(self._to_postfix(tokens))
+        try:
+            result = self._evaluate(self._to_postfix(tokens))
+        except ArithmeticError as error:
+            raise CalculationError(TOO_LARGE) from error
+        if not is_representable(result):
+            raise CalculationError(TOO_LARGE)
+        return result
 
     @staticmethod
     def _prepare_expression(expression: str) -> str:
@@ -269,20 +229,20 @@ class BasicCalculator(CalculatorModule):
         return output
 
     @staticmethod
-    def _number_value(text: str) -> float:
+    def _number_value(text: str) -> Decimal:
         if "/" not in text:
-            return float(text)
+            return Decimal(text)
 
         numerator, denominator = text.split("/")
-        if float(denominator) == 0:
+        if Decimal(denominator) == 0:
             raise CalculationError(
                 "Division durch 0 ist nicht möglich."
             )
 
-        return float(numerator) / float(denominator)
+        return Decimal(numerator) / Decimal(denominator)
 
-    def _evaluate(self, postfix: list[tuple[str, str]]) -> float:
-        stack: list[float] = []
+    def _evaluate(self, postfix: list[tuple[str, str]]) -> Decimal:
+        stack: list[Decimal] = []
 
         for kind, text in postfix:
             if kind == "number":
@@ -297,7 +257,7 @@ class BasicCalculator(CalculatorModule):
         return stack[0]
 
     @staticmethod
-    def _apply(operator: str, left: float, right: float) -> float:
+    def _apply(operator: str, left: Decimal, right: Decimal) -> Decimal:
         if operator == "+":
             return left + right
 

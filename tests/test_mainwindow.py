@@ -1652,7 +1652,7 @@ def test_spin_box_arrows_use_bundled_icons(window):
 def test_ans_works_with_very_small_results(window):
     press(window, "1/10000000000=")
     press(window, "*2=")
-    assert window.last_result == 2e-10
+    assert window.last_result == Decimal("2E-10")
     assert history(window)[-1][1] == "2E-10"
 
 

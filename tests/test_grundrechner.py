@@ -56,11 +56,11 @@ def test_format_money():
 
 
 def test_t10_mixed_expression():
-    assert BasicCalculator().calculate("2 + 4 × 2,6 − 2 × (0,5 − 2)").value == 15.4
+    assert BasicCalculator().calculate("2 + 4 × 2,6 − 2 × (0,5 − 2)") == Decimal("15.4")
 
 
 def test_t11_six_significant_digits():
-    assert BasicCalculator().calculate("1 ÷ 3").value == 0.333333
+    assert BasicCalculator().calculate("1 ÷ 3") == Decimal("0.333333")
 
 
 def test_t12_division_by_zero():
@@ -96,12 +96,12 @@ def test_surplus_closing_bracket():
     ],
 )
 def test_rules(expression, expected):
-    assert BasicCalculator().calculate(expression).value == expected
+    assert BasicCalculator().calculate(expression) == to_decimal(expected)
 
 
 def test_l80_ten_bracket_levels():
-    assert BasicCalculator().calculate("(" * 10 + "1+1" + ")" * 10).value == 2
-    assert BasicCalculator().calculate("(" * 50 + "1+1" + ")" * 50).value == 2
+    assert BasicCalculator().calculate("(" * 10 + "1+1" + ")" * 10) == 2
+    assert BasicCalculator().calculate("(" * 50 + "1+1" + ")" * 50) == 2
 
 
 @pytest.mark.parametrize(
@@ -180,10 +180,14 @@ def test_too_large_values_raise_calculation_error(expression):
         BasicCalculator().calculate(expression)
 
 
-def test_calculate_value_and_module_result():
-    calculator = BasicCalculator()
-    assert calculator.calculate_value("1+1") == 2
-    assert calculator.use_module_result(calculator.calculate("2+2")) == 4
+def test_calculate_returns_exact_decimal():
+    assert BasicCalculator().calculate("0,1 + 0,2") == Decimal("0.3")
+    assert isinstance(BasicCalculator().calculate("1+1"), Decimal)
+
+
+def test_huge_result_is_calculation_error():
+    with pytest.raises(CalculationError, match="zu groß"):
+        BasicCalculator().calculate("9" * 300 + "×" + "9" * 300)
 
 
 @pytest.mark.parametrize(
@@ -200,7 +204,7 @@ def test_calculate_value_and_module_result():
     ],
 )
 def test_fraction_is_one_number(expression, expected):
-    assert BasicCalculator().calculate(expression).value == expected
+    assert BasicCalculator().calculate(expression) == to_decimal(expected)
 
 
 def test_fraction_with_zero_denominator():
@@ -278,4 +282,4 @@ def test_format_plain_never_uses_exponent():
     assert format_plain(1e-10) == "0,0000000001"
     assert format_plain(-2.5e16) == "−25000000000000000"
     assert format_plain(36.0) == "36"
-    assert BasicCalculator().calculate(f"({format_plain(1e-10)})×2").value == 2e-10
+    assert BasicCalculator().calculate(f"({format_plain(1e-10)})×2") == Decimal("2E-10")

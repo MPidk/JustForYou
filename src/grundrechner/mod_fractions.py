@@ -9,8 +9,10 @@ from decimal import Decimal
 
 from grundrechner.mod_calcbase import (
     CalculationError,
+    NumberLike,
     ValidationError,
     round_significant,
+    to_decimal,
 )
 
 
@@ -22,17 +24,18 @@ def gcd(first: int, second: int) -> int:
     return first
 
 
-def fraction_parts(value: float) -> tuple[bool, int, int]:
+def fraction_parts(value: NumberLike) -> tuple[bool, int, int]:
     """
     Zerlegt eine Dezimalzahl in ``(negativ, Zähler, Nenner)``.
 
     Der Bruch ist vollständig gekürzt, Zähler und Nenner sind nicht negativ.
     Beispiel: 0,125 ergibt ``(False, 1, 8)``.
     """
-    if value != value or value in (float("inf"), float("-inf")):
+    number = to_decimal(value)
+    if not number.is_finite():
         raise ValidationError("Der Wert muss eine gültige Zahl sein.")
 
-    negative, digits, exponent = Decimal(str(value)).as_tuple()
+    negative, digits, exponent = number.as_tuple()
     numerator = 0
     for digit in digits:
         numerator = numerator * 10 + digit
@@ -48,7 +51,7 @@ def fraction_parts(value: float) -> tuple[bool, int, int]:
     return bool(negative) and numerator != 0, numerator // divisor, denominator // divisor
 
 
-def mixed_parts(value: float) -> tuple[bool, int, int, int]:
+def mixed_parts(value: NumberLike) -> tuple[bool, int, int, int]:
     """
     Zerlegt eine Dezimalzahl in einen gemischten Bruch
     ``(negativ, Ganze, Zähler, Nenner)``; 1,5 ergibt ``(False, 1, 1, 2)``.
@@ -57,7 +60,7 @@ def mixed_parts(value: float) -> tuple[bool, int, int, int]:
     return negative, numerator // denominator, numerator % denominator, denominator
 
 
-def fraction_text(value: float, minus: str = "-") -> str:
+def fraction_text(value: NumberLike, minus: str = "-") -> str:
     """
     Bruchdarstellung als Text: ``3/4``, bei Werten über 1 zusätzlich als
     gemischter Bruch (``3/2 = 1 1/2``), ganze Zahlen ohne Nenner.

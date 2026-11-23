@@ -4,7 +4,7 @@ import traceback
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal
 from html import escape
 from pathlib import Path
@@ -32,8 +32,10 @@ from PyQt6.QtGui import (
     QTextDocument,
     QTextImageFormat,
 )
+from sqlcipher3 import dbapi2 as sqlite
 
-from database.storage import items_from_json, items_to_json, settings_path
+from database.result_list import Entry, ResultList
+from database.storage import settings_path
 from db_encryption.history_lock import HistoryLock
 from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import NR_PREFIX
@@ -42,7 +44,6 @@ from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import (
     BranchFunction,
     BranchModule,
-    CalculationResult,
     CalculatorError,
     FunctionResult,
     NumberLike,
@@ -77,7 +78,6 @@ BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "mainwindow.ui"
 
 BASIC_BRANCH = "Grundrechner"
-UNKNOWN_BRANCH = "Unbekannt"
 SETTING_THEME = "theme"
 SETTING_FONT_FAMILY = "font_family"
 SETTING_FONT_SIZE = "font_size"
@@ -434,14 +434,13 @@ class Mainwindow(QtWidgets.QMainWindow):
             if button.property("role") in KEY_ROLES
         ]
         self.key_size: int | None = None
-        self.connection = connection
+        self.results = ResultList(connection)
         loaded = all_branch_modules() if modules is None else modules
         self.modules = dict(loaded)
-        self.branch_ids: dict[str, int] = {}
         self.charts: dict[str, SeriesChart] = {}
         self.showMaximized()
 
-        self.last_result: float | None = None
+        self.last_result: Decimal | None = None
         self.input_text = ""
         self.background_tasks: set[BackgroundTask] = set()
         sys.excepthook = self._report_unexpected_error
@@ -452,7 +451,6 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.status_calc_count = QtWidgets.QLabel()
         self.status_bar.addPermanentWidget(self.status_calc_count)
         self.settings = QSettings(str(settings_path()), QtCore.QSettings.Format.IniFormat)
-        self.pending_entries: list[tuple[str, str, str, str | None, str]] = []
         self.calculator_collapsed = False
         self._setup_columns()
         self._setup_splitter()
@@ -588,28 +586,26 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.history_lock.setVisible(locked)
         self.tv_calc_history.setVisible(not locked)
 
+    @property
+    def connection(self) -> sqlite.Connection | None:
+        """Geöffnete Datenbank der Ergebnisliste, None solange sie gesperrt ist."""
+        return self.results.connection
+
+    @property
+    def pending_entries(self) -> list[tuple[str, str]]:
+        """Berechnungen, die bei gesperrter Ergebnisliste vorgemerkt sind."""
+        return self.results.pending
+
     def history_locked(self) -> bool:
         """True, solange die Ergebnisliste nicht mit dem Passwort geöffnet ist."""
-        return self.connection is None
+        return self.results.locked
 
     def unlock_history(self, connection) -> None:
         """
         Ergebnisliste entsperrt: Verbindung übernehmen und die Berechnungen, die
         seit dem Start gemacht wurden, mit ihrer Uhrzeit nachtragen.
         """
-        self.connection = connection
-        self.branch_ids.clear()
-        if self.pending_entries:
-            self.connection.executemany(
-                "INSERT INTO CALCULATIONS (calculation, result, branch_id, items, created_on) "
-                "VALUES (?, ?, ?, ?, ?);",
-                [
-                    (calculation, result, self._branch_id(branch), items, created)
-                    for calculation, result, branch, items, created in self.pending_entries
-                ],
-            )
-            self.connection.commit()
-            self.pending_entries.clear()
+        self.results.open(connection)
         self.act_clear_history.setEnabled(True)
         self._show_history_lock(False)
         self.refresh_list()
@@ -1120,7 +1116,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._save_calculation(
             result.task, result.result, self.modules[key].branch_name, self._stored_items(result)
         )
-        self.last_result = float(result.value)
+        self.last_result = result.value
         if len(result.items) > 1:
             self._show_result(result.task, self._main_text(result))
             if not self.input_panel.is_active():
@@ -1297,7 +1293,7 @@ class Mainwindow(QtWidgets.QMainWindow):
                 return None
             return before + format_number(fraction_to_decimal(int(numerator), int(denominator)))
 
-        value = self.last_result if token == "Ans" else float(token.replace(",", "."))
+        value = self.last_result if token == "Ans" else Decimal(token.replace(",", "."))
         negative, numerator, denominator = fraction_parts(value)
         return f"{before}{'−' if negative else ''}{numerator}/{denominator}"
 
@@ -1471,7 +1467,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._set_input(self.input_text[:-1])
 
     @staticmethod
-    def _calculate_expression(expression: str) -> CalculationResult:
+    def _calculate_expression(expression: str) -> Decimal:
         """Grundrechner: nur Grundrechenarten, Klammern und Brüche (/F170/–/F195/)."""
         return BasicCalculator().calculate(expression)
 
@@ -1507,9 +1503,9 @@ class Mainwindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Fehler", str(e))
             return
 
-        result_text = format_number(result.value)
+        result_text = format_number(result)
         self._set_input(f"{self.input_text}\n{RESULT_PREFIX}{result_text}")
-        self.last_result = result.value
+        self.last_result = result
         self.just_calculated = True
         self.showing_fraction = False
 
@@ -1548,15 +1544,8 @@ class Mainwindow(QtWidgets.QMainWindow):
         if not self._is_last_entry(decimal_text, fraction_text):
             self._save_calculation(decimal_text, fraction_text, BASIC_BRANCH)
 
-    def _is_last_entry(self, calculation, result):
-        if self.connection is None:
-            return bool(self.pending_entries) and self.pending_entries[-1][:2] == (
-                calculation,
-                result,
-            )
-        cur = self.connection.cursor()
-        cur.execute("SELECT calculation, result FROM CALCULATIONS ORDER BY id DESC LIMIT 1;")
-        return cur.fetchone() == (calculation, result)
+    def _is_last_entry(self, calculation: str, result: str) -> bool:
+        return self.results.last() == (calculation, result)
 
     def _run_in_background(self, work, on_finished, button):
         if button is not None:
@@ -1587,28 +1576,6 @@ class Mainwindow(QtWidgets.QMainWindow):
     def _report_unexpected_error(self, kind, error, trace):
         traceback.print_exception(kind, error, trace)
         self.status_bar.showMessage(f"Unerwarteter Fehler: {kind.__name__}: {error}")
-
-    def _branch_id(self, branch: str) -> int:
-        """
-        ID eines Namens in REF_BRANCHES (z. B. „Prozentrechner“); fehlt er, wird er angelegt.
-
-        So braucht ein neues Modul keinen festen Eintrag im Hauptfenster.
-        """
-        if branch in self.branch_ids:
-            return self.branch_ids[branch]
-        row = self.connection.execute(
-            "SELECT ID FROM REF_BRANCHES WHERE BRANCH = ?;", (branch,)
-        ).fetchone()
-        if row is None:
-            cursor = self.connection.execute(
-                "INSERT INTO REF_BRANCHES (BRANCH) VALUES (?);", (branch,)
-            )
-            self.connection.commit()
-            branch_id = int(cursor.lastrowid)
-        else:
-            branch_id = int(row[0])
-        self.branch_ids[branch] = branch_id
-        return branch_id
 
     def _build_file_menu(self) -> None:
         """Datei: Neue Berechnung (aus den geladenen Modulen), Ergebnisliste löschen, Beenden."""
@@ -1652,41 +1619,29 @@ class Mainwindow(QtWidgets.QMainWindow):
             "Löschen",
         ):
             return
-        cur = self.connection.cursor()
-        cur.execute("DELETE FROM CALCULATIONS;")
-        self.connection.commit()
+        self.results.clear()
         self.refresh_list()
 
     def _save_calculation(
         self, expression: str, value: str, branch: str, items: Sequence[ResultItem] = ()
     ):
         """
-        Eintrag in der Ergebnisliste; ``items`` landen als JSON in der Spalte ITEMS.
+        Eintrag in der Ergebnisliste (``ResultList``).
 
-        Ist die Ergebnisliste noch gesperrt, wird der Eintrag mit seiner Uhrzeit
-        vorgemerkt und beim Entsperren gespeichert.
+        Ist die Ergebnisliste noch gesperrt, wird der Eintrag vorgemerkt und
+        beim Entsperren gespeichert; angezeigt wird er erst dann.
         """
-        stored = items_to_json(items) if items else None
-        if self.connection is None:
-            created = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-            self.pending_entries.append((expression, value, branch, stored, created))
-            self._update_calculation_count()
-            return
         try:
-            cur = self.connection.cursor()
-            cur.execute(
-                "INSERT INTO CALCULATIONS (calculation, result, branch_id, items) "
-                "VALUES (?, ?, ?, ?);",
-                (expression, value, self._branch_id(branch), stored),
-            )
-            self.connection.commit()
+            entry = self.results.add(expression, value, branch, items)
         except Exception as e:
             QtWidgets.QMessageBox.critical(
                 self, "Fehler", f"Speichern in der Datenbank fehlgeschlagen:\n{e}"
             )
             return
-
-        self._add_history_entry(expression, value, branch, tuple(items))
+        if self.results.locked:
+            self._update_calculation_count()
+            return
+        self._add_history_entry(entry)
 
     def _insert(self, text: str, is_operator: bool = False):
         """
@@ -1705,44 +1660,26 @@ class Mainwindow(QtWidgets.QMainWindow):
         else:
             self._set_input(self.input_text + text)
 
-    def refresh_list(self):
-        if self.connection is None:
-            self.history_model.clear()
-            self._update_calculation_count()
-            return
-        cur = self.connection.cursor()
-
-        cur.execute(
-            "SELECT c.calculation, substr(c.result, 1, ?), "
-            "datetime(c.created_on, 'localtime'), COALESCE(b.branch, ?), c.items "
-            "FROM CALCULATIONS c LEFT JOIN REF_BRANCHES b ON c.branch_id = b.id "
-            "ORDER BY c.id DESC;",
-            (MAX_DISPLAY_LENGTH + 1, UNKNOWN_BRANCH),
-        )
-        days = {}
-        for row in cur.fetchall():
-            days.setdefault(row[2][:10], []).append(row)
-
+    def refresh_list(self) -> None:
+        """Ergebnisliste neu aufbauen: Tage als Gruppen, der neueste Tag und Eintrag oben."""
         self.history_model.clear()
+        days: dict[str, list[Entry]] = {}
+        for entry in self.results.entries(MAX_DISPLAY_LENGTH + 1):
+            days.setdefault(entry.created_on[:10], []).append(entry)
         for position, (day, entries) in enumerate(days.items()):
             header = QStandardItem(self._day_label(day))
             header.setData(day, DAY_ROLE)
             header.setData(len(entries), COUNT_ROLE)
-            for calculation, result, created_on, branch, items in entries:
-                header.appendRow(
-                    self._history_entry(
-                        calculation, result, created_on, branch, items_from_json(items)
-                    )
-                )
+            for entry in entries:
+                header.appendRow(self._history_entry(entry))
             self.history_model.appendRow(header)
             if self.day_states.get(day, position == 0):
                 self.tv_calc_history.expand(header.index())
-
         self._update_calculation_count()
 
     def _update_calculation_count(self):
-        if self.connection is None:
-            waiting = len(self.pending_entries)
+        if self.results.locked:
+            waiting = self.results.count()
             text = "Ergebnisliste gesperrt"
             if waiting:
                 text += f" · {waiting} neue Berechnung{'' if waiting == 1 else 'en'} vorgemerkt"
@@ -1752,9 +1689,8 @@ class Mainwindow(QtWidgets.QMainWindow):
             "gespeicherte Berechnungen: " + str(self.get_calculation_count())
         )
 
-    def _add_history_entry(self, calculation, result, branch, items=()):
-        now = datetime.now()
-        day = now.strftime("%Y-%m-%d")
+    def _add_history_entry(self, entry: Entry) -> None:
+        day = entry.created_on[:10]
         header = self.history_model.item(0)
         if header is None or header.data(DAY_ROLE) != day:
             previous = header
@@ -1767,31 +1703,25 @@ class Mainwindow(QtWidgets.QMainWindow):
                 is_open = self.day_states.get(previous.data(DAY_ROLE), False)
                 self.tv_calc_history.setExpanded(previous.index(), is_open)
 
-        entry = self._history_entry(
-            calculation,
-            result,
-            now.strftime("%Y-%m-%d %H:%M:%S"),
-            branch,
-            items,
-        )
-        header.insertRow(0, entry)
+        header.insertRow(0, self._history_entry(entry))
         header.setData(header.data(COUNT_ROLE) + 1, COUNT_ROLE)
         self._update_calculation_count()
 
     @staticmethod
-    def _history_entry(calculation, result, created_on, branch, items=()):
+    def _history_entry(entry: Entry) -> QStandardItem:
+        result = entry.result
         shortened = result
         if len(result) > MAX_DISPLAY_LENGTH:
             shortened = result[:MAX_DISPLAY_LENGTH] + " …"
 
-        entry = QStandardItem(calculation)
-        entry.setData(shortened, RESULT_ROLE)
-        entry.setData(created_on[11:16], TIME_ROLE)
-        entry.setData(branch, BRANCH_ROLE)
-        entry.setData(tuple(items), ITEMS_ROLE)
-        if len(calculation) + len(result) > TOOLTIP_FROM_LENGTH:
-            entry.setToolTip(f"<p>{escape(calculation)}<br><b>{escape(shortened)}</b></p>")
-        return entry
+        item = QStandardItem(entry.calculation)
+        item.setData(shortened, RESULT_ROLE)
+        item.setData(entry.created_on[11:16], TIME_ROLE)
+        item.setData(entry.branch, BRANCH_ROLE)
+        item.setData(tuple(entry.items), ITEMS_ROLE)
+        if len(entry.calculation) + len(result) > TOOLTIP_FROM_LENGTH:
+            item.setToolTip(f"<p>{escape(entry.calculation)}<br><b>{escape(shortened)}</b></p>")
+        return item
 
     @staticmethod
     def _day_label(day):
@@ -2055,15 +1985,9 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._close_db()
         event.accept()
 
-    def _close_db(self):
-        if self.connection is not None:
-            self.connection.close()
-            self.connection = None
+    def _close_db(self) -> None:
+        self.results.close()
 
     def get_calculation_count(self) -> int:
         """Gespeicherte Einträge; gesperrt die Zahl der vorgemerkten Berechnungen."""
-        if self.connection is None:
-            return len(self.pending_entries)
-        cur = self.connection.cursor()
-        cur.execute("SELECT COUNT(*) FROM CALCULATIONS;")
-        return cur.fetchone()[0]
+        return self.results.count()

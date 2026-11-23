@@ -1,6 +1,7 @@
 """Grundrechner als Nebenrechner für das Eingabemodul (/F150/, /M60/)."""
 
 from collections.abc import Callable
+from decimal import Decimal
 from typing import override
 
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -91,13 +92,13 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         on_calculation: Callable[[str, str], None] | None = None,
         target: str = "",
         calculator: BasicCalculator | None = None,
-        validate: Callable[[float], str] | None = None,
+        validate: Callable[[Decimal], str] | None = None,
     ) -> None:
         super().__init__(parent)
         self.on_calculation = on_calculation
         self.validate = validate
         self.calculator = calculator if calculator is not None else BasicCalculator()
-        self.result_value: float | None = None
+        self.result_value: Decimal | None = None
         self.result_text = ""
         self.problem = ""
         self._just_calculated = False
@@ -219,7 +220,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         except (ArithmeticError, ValueError):
             self._show_error("Der Ausdruck kann nicht berechnet werden.")
             return False
-        self.result_value = float(result.value)
+        self.result_value = result
         self.result_text = format_number(self.result_value)
         self._just_calculated = True
         self._hide_error()
