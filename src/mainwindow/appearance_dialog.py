@@ -1,19 +1,16 @@
 """Darstellungsdialog: Schriftart, Schriftgröße und Hintergrundfarbe (Kap. 7.2)."""
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from PyQt6 import QtCore, QtGui, QtWidgets, uic
 
+from auslieferung.schemes import BLACK, normalize_color, text_color_for
 from eingabemodul.widgets import SOFT_HYPHEN, ButtonGrid, make_button, make_key
 
 MIN_FONT_SIZE = 10
 MAX_FONT_SIZE = 32
 BASE_FONT_SIZE = 10
-BLACK = "#000000"
-WHITE = "#FFFFFF"
-HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 PREVIEW_TEXT = "Zinssatz 10 % · Rate 1054,99 € · 0123456789"
 PREVIEW_DISPLAY = "1054,99"
 PREVIEW_KEYS = (
@@ -42,38 +39,6 @@ class Appearance:
 def clamp_font_size(size: int) -> int:
     """Schriftgröße auf den erlaubten Bereich begrenzen."""
     return max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, int(size)))
-
-
-def normalize_color(color: str) -> str:
-    """Prüft eine Farbe im Format #RRGGBB und gibt sie in Großbuchstaben zurück."""
-    if HEX_COLOR.fullmatch(color.strip()) is None:
-        raise ValueError(f"Farbe muss als #RRGGBB angegeben werden, nicht {color!r}.")
-    return color.strip().upper()
-
-
-def relative_luminance(color: str) -> float:
-    """Relative Leuchtdichte nach WCAG 2 (0 = Schwarz, 1 = Weiß)."""
-    value = normalize_color(color)
-
-    def linear(channel: str) -> float:
-        share = int(channel, 16) / 255
-        return share / 12.92 if share <= 0.04045 else ((share + 0.055) / 1.055) ** 2.4
-
-    red, green, blue = linear(value[1:3]), linear(value[3:5]), linear(value[5:7])
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-
-
-def contrast_ratio(first: str, second: str) -> float:
-    """Kontrastverhältnis zweier Farben nach WCAG 2 (1 bis 21)."""
-    light, dark = sorted((relative_luminance(first), relative_luminance(second)), reverse=True)
-    return (light + 0.05) / (dark + 0.05)
-
-
-def text_color_for(background: str) -> str:
-    """Schwarz oder Weiß, je nachdem, was auf ``background`` besser lesbar ist."""
-    if contrast_ratio(background, BLACK) >= contrast_ratio(background, WHITE):
-        return BLACK
-    return WHITE
 
 
 def checked_appearance(appearance: Appearance) -> Appearance:

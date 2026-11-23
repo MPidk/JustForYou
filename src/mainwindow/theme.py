@@ -5,15 +5,10 @@ from functools import cache
 from pathlib import Path
 
 from PyQt6 import QtWidgets
-from PyQt6.QtGui import QColor, QFontDatabase
+from PyQt6.QtGui import QFontDatabase
 
-from mainwindow.appearance_dialog import (
-    Appearance,
-    clamp_font_size,
-    contrast_ratio,
-    normalize_color,
-    text_color_for,
-)
+from auslieferung.schemes import contrast_ratio, mix, normalize_color, text_color_for
+from mainwindow.appearance_dialog import Appearance, clamp_font_size
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 STYLE_FILE = UI_DIR / "retro.qss"
@@ -66,17 +61,6 @@ def scaled(value: int, percent: int) -> int:
     if value <= 0 or value >= QtWidgets.QWIDGETSIZE_MAX:
         return value
     return max(1, round(value * percent / 100))
-
-
-def mix(first: str, second: str, share: float) -> str:
-    """Mischfarbe aus ``share`` Anteilen ``first`` und dem Rest ``second`` als #RRGGBB."""
-    a, b = QColor(first), QColor(second)
-    mixed = QColor(
-        round(a.red() * share + b.red() * (1 - share)),
-        round(a.green() * share + b.green() * (1 - share)),
-        round(a.blue() * share + b.blue() * (1 - share)),
-    )
-    return str(mixed.name()).upper()
 
 
 def accent_for(background: str) -> str:

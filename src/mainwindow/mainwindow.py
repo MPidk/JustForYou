@@ -23,6 +23,7 @@ from PyQt6.QtGui import (
 )
 from sqlcipher3 import dbapi2 as sqlite
 
+from auslieferung.schemes import normalize_color, text_color_for
 from database.result_list import ResultList
 from database.storage import settings_path
 from db_encryption.history_lock import HistoryLock
@@ -35,13 +36,7 @@ from grundrechner.mod_calcbase import (
     format_plain,
 )
 from mainwindow import theme
-from mainwindow.appearance_dialog import (
-    Appearance,
-    AppearanceDialog,
-    clamp_font_size,
-    normalize_color,
-    text_color_for,
-)
+from mainwindow.appearance_dialog import Appearance, AppearanceDialog, clamp_font_size
 from mainwindow.background import BackgroundTask
 from mainwindow.calculator import CalculatorMixin
 from mainwindow.chart import SeriesChart

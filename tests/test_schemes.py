@@ -1,0 +1,145 @@
+"""Farbschemata ohne Qt: Katalog, Ableitung der Akzentfamilie, Lesbarkeit, Auswahl."""
+
+import pytest
+
+from auslieferung.schemes import (
+    DARK,
+    DEFAULT_SCHEME,
+    LIGHT,
+    LIGHT_TEXT_SURFACE,
+    MAX_SCHEMES,
+    MIN_TEXT_CONTRAST,
+    SCHEMES,
+    contrast_ratio,
+    darkened_for,
+    key_colors,
+    mix,
+    normalize_color,
+    scheme_keys,
+    scheme_or_first,
+    schemes_for,
+)
+
+ORIGINAL_ORANGE_DARK = {
+    "base": "#FF9F0A",
+    "top": "#FFC870",
+    "bottom": "#E08600",
+    "hover": "#FFB340",
+    "hover_top": "#FFD48F",
+    "hover_bottom": "#E89512",
+}
+ORIGINAL_ORANGE_LIGHT = {
+    "base": "#FF9500",
+    "top": "#FFC266",
+    "bottom": "#E08300",
+    "border": "#CC7700",
+    "readable": "#9A5200",
+}
+CHANNEL_TOLERANCE = 10
+DARK_KEY_SURFACE = "#333333"
+
+
+def channel_distance(first, second):
+    return max(abs(int(first[i : i + 2], 16) - int(second[i : i + 2], 16)) for i in (1, 3, 5))
+
+
+def test_catalog_has_more_schemes_than_a_customer_may_choose():
+    assert len(SCHEMES) > MAX_SCHEMES
+    assert len(set(scheme_keys())) == len(SCHEMES)
+    assert len({scheme.title for scheme in SCHEMES}) == len(SCHEMES)
+    assert scheme_keys()[0] == DEFAULT_SCHEME
+
+
+@pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
+def test_every_color_is_a_valid_hex_color(scheme):
+    for color in (
+        scheme.dark_background,
+        scheme.dark_accent,
+        scheme.light_background,
+        scheme.light_accent,
+    ):
+        assert normalize_color(color) == color
+
+
+@pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
+def test_dark_accent_is_readable_on_window_and_keys(scheme):
+    assert contrast_ratio(scheme.dark_accent, scheme.dark_background) >= MIN_TEXT_CONTRAST
+    assert contrast_ratio(scheme.dark_accent, DARK_KEY_SURFACE) >= 3
+
+
+@pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
+@pytest.mark.parametrize("theme", [DARK, LIGHT])
+def test_key_label_is_readable_on_its_key(scheme, theme):
+    colors = key_colors(scheme.accent(theme))
+
+    assert contrast_ratio(colors.label, colors.base) >= 3
+    assert contrast_ratio(colors.on, colors.base) >= 3
+
+
+@pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
+def test_light_text_accent_is_readable_on_light_surfaces(scheme):
+    readable = key_colors(scheme.light_accent).readable
+
+    assert contrast_ratio(readable, LIGHT_TEXT_SURFACE) >= MIN_TEXT_CONTRAST
+    assert contrast_ratio(readable, scheme.light_background) >= MIN_TEXT_CONTRAST
+
+
+def test_orange_family_is_derived_close_to_the_original_design():
+    dark = key_colors("#FF9F0A")
+    light = key_colors("#FF9500")
+
+    for name, original in ORIGINAL_ORANGE_DARK.items():
+        assert channel_distance(getattr(dark, name), original) <= CHANNEL_TOLERANCE, name
+    for name, original in ORIGINAL_ORANGE_LIGHT.items():
+        assert channel_distance(getattr(light, name), original) <= CHANNEL_TOLERANCE, name
+
+
+def test_scheme_gives_background_and_accent_per_theme():
+    orange = SCHEMES[0]
+
+    assert (orange.background(DARK), orange.accent(DARK)) == ("#000000", "#FF9F0A")
+    assert (orange.background(LIGHT), orange.accent(LIGHT)) == ("#F2F2F2", "#FF9500")
+
+
+def test_mix_takes_the_share_of_the_first_color():
+    assert mix("#FFFFFF", "#000000", 1) == "#FFFFFF"
+    assert mix("#FFFFFF", "#000000", 0) == "#000000"
+    assert mix("#FF0000", "#0000FF", 0.5) == "#800080"
+
+
+def test_darkened_for_keeps_readable_colors_and_darkens_others():
+    assert darkened_for("#000000", "#FFFFFF") == "#000000"
+    darker = darkened_for("#FFCC00", "#FFFFFF")
+
+    assert darker != "#FFCC00"
+    assert contrast_ratio(darker, "#FFFFFF") >= MIN_TEXT_CONTRAST
+
+
+def test_schemes_for_none_means_all():
+    assert schemes_for(None) == SCHEMES
+
+
+def test_schemes_for_keeps_the_given_order():
+    assert [scheme.key for scheme in schemes_for(["rot", "orange"])] == ["rot", "orange"]
+
+
+@pytest.mark.parametrize(
+    ("keys", "message"),
+    [
+        (["orange", "gibts_nicht"], "Unbekannte Farbschemata: gibts_nicht"),
+        (["orange", "orange"], "doppelt"),
+        ([], "1 bis 4"),
+        (["orange", "blau", "gruen", "rot", "violett"], "1 bis 4"),
+    ],
+)
+def test_schemes_for_rejects_invalid_selections(keys, message):
+    with pytest.raises(ValueError, match=message):
+        schemes_for(keys)
+
+
+def test_scheme_or_first_falls_back_to_the_first_allowed():
+    allowed = schemes_for(["blau", "rot"])
+
+    assert scheme_or_first("rot", allowed).key == "rot"
+    assert scheme_or_first("orange", allowed).key == "blau"
+    assert scheme_or_first("", allowed).key == "blau"

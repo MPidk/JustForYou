@@ -3,6 +3,7 @@ import os
 import pytest
 from PyQt6 import QtGui, QtWidgets
 
+from auslieferung.schemes import contrast_ratio, text_color_for
 from mainwindow.appearance_dialog import (
     MAX_FONT_SIZE,
     MIN_FONT_SIZE,
@@ -10,9 +11,7 @@ from mainwindow.appearance_dialog import (
     AppearanceDialog,
     checked_appearance,
     clamp_font_size,
-    contrast_ratio,
     preview_stylesheet,
-    text_color_for,
 )
 
 ACCEPTED = QtWidgets.QDialog.DialogCode.Accepted
