@@ -2,8 +2,9 @@
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets, uic
 
 from eingabemodul.widgets import SOFT_HYPHEN, ButtonGrid, make_button, make_key
 
@@ -26,6 +27,7 @@ DISPLAY_FONT = "DSEG7 Classic"
 DISPLAY_PIXELS = 28
 KEY_PIXELS = 26
 BUTTON_PIXELS = 17
+UI_FILE = Path(__file__).resolve().parent / "ui" / "appearance_dialog.ui"
 
 
 @dataclass(frozen=True)
@@ -142,9 +144,6 @@ class AppearanceDialog(QtWidgets.QDialog):
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("dlg_appearance")
-        self.setWindowTitle("Darstellung")
-        self.setMinimumWidth(460)
         self._defaults = checked_appearance(defaults)
         start = checked_appearance(appearance)
         self._family = start.family
@@ -155,54 +154,26 @@ class AppearanceDialog(QtWidgets.QDialog):
         self.spn_size.valueChanged.connect(self._size_changed)
 
     def _build(self, appearance: Appearance) -> None:
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
-        form = QtWidgets.QFormLayout()
-        form.setSpacing(10)
-        form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+        """
+        Aufbau aus ``ui/appearance_dialog.ui``.
 
-        self.cmb_font = QtWidgets.QFontComboBox()
-        self.cmb_font.setObjectName("cmb_font")
+        Die Vorschautasten und die Schaltflächen-Raster (``ButtonGrid``) entstehen
+        hier im Code und kommen in die dafür vorgesehenen Layouts der .ui-Datei.
+        """
+        uic.loadUi(str(UI_FILE), self)
         self.cmb_font.setCurrentFont(QtGui.QFont(appearance.family))
-        self.cmb_font.setMinimumHeight(40)
-        self.cmb_font.setSizeAdjustPolicy(
-            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        self.cmb_font.setMinimumContentsLength(12)
-        form.addRow("Schriftart:", self.cmb_font)
-
-        self.spn_size = QtWidgets.QSpinBox()
-        self.spn_size.setObjectName("spn_size")
         self.spn_size.setRange(MIN_FONT_SIZE, MAX_FONT_SIZE)
-        self.spn_size.setSuffix(" pt")
         self.spn_size.setValue(appearance.size)
-        self.spn_size.setMinimumHeight(40)
-        form.addRow("Schriftgröße:", self.spn_size)
 
-        self.lbl_background = QtWidgets.QLabel()
-        self.lbl_background.setObjectName("lbl_background")
-        self.lbl_background.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.lbl_background.setMinimumHeight(40)
         self.grd_background = ButtonGrid("grd_background", 1)
         self.btn_background = make_button("btn_background", "Farbe wählen …")
         self.btn_background.setAutoDefault(False)
         self.btn_background.clicked.connect(self.choose_background)
         self.grd_background.add_button(self.btn_background)
-        color_row = QtWidgets.QHBoxLayout()
-        color_row.addWidget(self.lbl_background, 1)
-        color_row.addWidget(self.grd_background, 1)
-        form.addRow("Hintergrundfarbe:", color_row)
-        layout.addLayout(form)
-
-        self.lbl_preview_hint = QtWidgets.QLabel(
-            "Vorschau – das Programm ändert sich erst mit „Übernehmen“."
-        )
-        self.lbl_preview_hint.setObjectName("lbl_preview_hint")
-        self.lbl_preview_hint.setProperty("role", "hint")
-        self.lbl_preview_hint.setWordWrap(True)
-        layout.addWidget(self.lbl_preview_hint)
-        layout.addWidget(self._build_preview(), 1)
+        self.lay_color_row.addWidget(self.grd_background)
+        self.lay_color_row.setStretch(0, 1)
+        self.lay_color_row.setStretch(1, 1)
+        self._build_preview()
 
         self.grd_buttons = ButtonGrid("grd_buttons", 3)
         self.btn_reset = make_button(
@@ -225,39 +196,24 @@ class AppearanceDialog(QtWidgets.QDialog):
             button.setAutoDefault(False)
             self.grd_buttons.add_button(button, label)
         self.btn_apply.setDefault(True)
-        layout.addWidget(self.grd_buttons)
+        self.lay_dialog.addWidget(self.grd_buttons)
 
-    def _build_preview(self) -> QtWidgets.QWidget:
-        self.frm_preview = QtWidgets.QFrame()
-        self.frm_preview.setObjectName("frm_preview")
-        preview = QtWidgets.QVBoxLayout(self.frm_preview)
-        preview.setContentsMargins(14, 14, 14, 14)
-        preview.setSpacing(10)
-        self.lbl_preview_display = QtWidgets.QLabel(PREVIEW_DISPLAY)
-        self.lbl_preview_display.setObjectName("lbl_preview_display")
-        self.lbl_preview_display.setAlignment(
-            QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
-        )
-        preview.addWidget(self.lbl_preview_display)
-        keys = QtWidgets.QHBoxLayout()
-        keys.setSpacing(8)
+    def _build_preview(self) -> None:
+        """Vorschau: Anzeige, Tasten und Schaltfläche wie im Programm, darunter Beispieltext."""
+        self.lbl_preview_display.setText(PREVIEW_DISPLAY)
+        self.lbl_preview.setText(PREVIEW_TEXT)
         self.preview_keys: list[QtWidgets.QPushButton] = []
         for name, text, role in PREVIEW_KEYS:
             key = make_key(name, text, role)
             self.preview_keys.append(key)
-            keys.addWidget(key)
-        preview.addLayout(keys)
+            self.lay_preview_keys.addWidget(key)
         self.grd_preview_tool = ButtonGrid("grd_preview_tool", 1)
         self.btn_preview_tool = make_button("btn_preview_tool", "Nebenrechnung", "tool")
         self.btn_preview_tool.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.btn_preview_tool.setAutoDefault(False)
         self.grd_preview_tool.add_button(self.btn_preview_tool, f"Neben{SOFT_HYPHEN}rechnung")
-        preview.addWidget(self.grd_preview_tool)
-        self.lbl_preview = QtWidgets.QLabel(PREVIEW_TEXT)
-        self.lbl_preview.setObjectName("lbl_preview")
-        self.lbl_preview.setWordWrap(True)
-        preview.addWidget(self.lbl_preview, 1)
-        return self.frm_preview
+        self.lay_preview.insertWidget(2, self.grd_preview_tool)
+        self.lay_preview.setStretchFactor(self.lbl_preview, 1)
 
     def appearance(self) -> Appearance:
         """Die gewählte Darstellung (gilt erst nach „Übernehmen“ für das Programm)."""
