@@ -86,6 +86,15 @@ class SideCalculatorDialog(QtWidgets.QDialog):
     „Übernehmen“ gesperrt und zeigt den Grund als Tooltip und im Dialog.
     """
 
+    lbl_target: QtWidgets.QLabel
+    le_expression: QtWidgets.QLineEdit
+    lbl_result: QtWidgets.QLabel
+    lbl_error: QtWidgets.QLabel
+    frm_keypad: QtWidgets.QWidget
+    lay_keypad: QtWidgets.QGridLayout
+    btn_take: QtWidgets.QPushButton
+    btn_discard: QtWidgets.QPushButton
+
     def __init__(
         self,
         parent: QtWidgets.QWidget | None = None,

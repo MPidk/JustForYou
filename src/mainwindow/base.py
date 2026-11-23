@@ -5,7 +5,9 @@ Gemeinsame Grundlage der Teile des Hauptfensters.
 ``HistoryMixin`` (Ergebnisliste) und ``ModuleAreaMixin`` (Modulbereich)
 zusammen. Hier steht der Zustand, den diese Teile gemeinsam nutzen; gesetzt
 wird er in ``Mainwindow.__init__``. Die Widgets aus ``ui/mainwindow.ui``
-(``btn_calc_*``, ``te_calc_display`` …) legt ``uic.loadUi`` an.
+(``btn_calc_*``, ``te_calc_display`` …) legt ``uic.loadUi`` an; die der Code
+anspricht, stehen unten mit Typ. ``tests/test_ui_widgets.py`` prüft, dass sie
+in der .ui-Datei mit genau dieser Klasse vorkommen.
 """
 
 from collections.abc import Sequence
@@ -51,6 +53,26 @@ class MainwindowBase(QtWidgets.QMainWindow):
     fit_timer: QtCore.QTimer
     pending_function: tuple[str, BranchFunction] | None
     closed: bool
+
+    lay_main: QtWidgets.QHBoxLayout
+    spl_main: QtWidgets.QSplitter
+    frm_calc_body: QtWidgets.QFrame
+    lay_calc_body: QtWidgets.QVBoxLayout
+    lay_calc_header: QtWidgets.QHBoxLayout
+    lay_calc_keypad: QtWidgets.QGridLayout
+    stk_calc: QtWidgets.QStackedWidget
+    page_keypad: QtWidgets.QWidget
+    te_calc_display: QtWidgets.QTextEdit
+    btn_calc_equals: QtWidgets.QPushButton
+    btn_view_theme: QtWidgets.QPushButton
+    wdg_modules: QtWidgets.QWidget
+    lay_modules: QtWidgets.QVBoxLayout
+    stk_modules: QtWidgets.QStackedWidget
+    tv_calc_history: QtWidgets.QTreeView
+    menu_file: QtWidgets.QMenu
+    menu_file_new: QtWidgets.QMenu
+    menu_view: QtWidgets.QMenu
+    act_view_light: QtGui.QAction
 
     def _set_input(self, text: str) -> None:
         """Text ins Rechenfeld setzen und anzeigen. Umgesetzt in ``CalculatorMixin``."""

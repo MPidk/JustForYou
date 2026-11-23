@@ -93,6 +93,10 @@ Darstellungsdialog und Nebenrechnung. Im Code bleibt nur, was aus Daten entsteht
 Eingabefeld baut sich aus der jeweiligen Funktion auf und bleibt deshalb Code; es ist wie das
 Hauptfenster in Teile gegliedert (`input_panel.py` Ablauf, `input_layout.py` Aufbau,
 `input_keys.py` Tastatur, `input_values.py` Zahlen ohne Qt).
+Widgets aus einer .ui-Datei, die der Code anspricht, stehen mit Typ in der Klasse, die sie lädt
+(beim Hauptfenster in `MainwindowBase`). `tests/test_ui_widgets.py` prüft, dass jedes benutzte
+Widget annotiert ist, in der .ui-Datei mit genau dieser Klasse vorkommt und nach `loadUi` diesen
+Typ hat. Wer ein Widget im Designer umbenennt oder austauscht, merkt es so sofort im Test.
 
 ### 8. Typprüfung
 `mypy` läuft mit `strict = true` für alle Dateien. Für die Oberfläche gilt eine Lockerung: Die

@@ -146,6 +146,15 @@ class HistoryLock(QtWidgets.QFrame):
 
     unlocked = QtCore.pyqtSignal(object)
 
+    wdg_lock_icon: LockIcon
+    lbl_lock_title: QtWidgets.QLabel
+    lbl_lock_hint: QtWidgets.QLabel
+    le_password: QtWidgets.QLineEdit
+    le_password_confirm: QtWidgets.QLineEdit
+    cb_show: QtWidgets.QCheckBox
+    btn_unlock: QtWidgets.QPushButton
+    lbl_lock_error: QtWidgets.QLabel
+
     def __init__(self, path: Path | None = None, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("frm_history_lock")
