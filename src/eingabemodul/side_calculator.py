@@ -2,16 +2,14 @@
 
 from collections.abc import Callable
 from decimal import Decimal
+from pathlib import Path
 from typing import override
 
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets, uic
 
 from eingabemodul.widgets import (
     DIALOG_STYLE,
-    FIELD_MIN_HEIGHT,
-    make_button,
     make_key,
-    make_label,
     set_state,
     size_keypad,
 )
@@ -25,6 +23,7 @@ SIDE_STYLE = (
     "\nQPushButton#btn_discard, QPushButton#btn_take { border-radius: 14px; padding: 0px 16px; }"
 )
 DIGITS = "0123456789"
+UI_FILE = Path(__file__).resolve().parent / "ui" / "side_calculator.ui"
 OPERATORS = {
     "+": "+",
     "-": "−",
@@ -103,71 +102,32 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self.result_text = ""
         self.problem = ""
         self._just_calculated = False
-        self.setObjectName("dlg_side_calculator")
-        self.setWindowTitle("Nebenrechnung")
         self.setWindowFlag(QtCore.Qt.WindowType.FramelessWindowHint)
         self.setStyleSheet(DIALOG_STYLE + SIDE_STYLE)
         self._build(target)
         self.le_expression.setFocus()
 
     def _build(self, target: str) -> None:
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(10)
+        """
+        Aufbau aus ``ui/side_calculator.ui``.
 
-        self.lbl_side_title = make_label("lbl_side_title", "Nebenrechnung", "heading")
-        layout.addWidget(self.lbl_side_title)
+        Die Tasten kommen aus ``KEYPAD`` und werden hier in das leere Tastenfeld
+        der .ui-Datei eingetragen.
+        """
+        uic.loadUi(str(UI_FILE), self)
         hint = "Ausdruck eingeben und mit „=“ berechnen."
-        if target:
-            hint = f"Für „{target}“. {hint}"
-        self.lbl_target = make_label("lbl_target", hint, "hint")
-        layout.addWidget(self.lbl_target)
-
-        self.le_expression = QtWidgets.QLineEdit()
-        self.le_expression.setObjectName("le_expression")
-        self.le_expression.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
-        self.le_expression.setMinimumHeight(FIELD_MIN_HEIGHT)
-        self.le_expression.setPlaceholderText("z. B. 12 × 3")
-        self.le_expression.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.NoContextMenu)
-        self.le_expression.setAcceptDrops(False)
+        self.lbl_target.setText(f"Für „{target}“. {hint}" if target else hint)
         self.le_expression.installEventFilter(self)
         self.le_expression.textChanged.connect(self._expression_changed)
-        layout.addWidget(self.le_expression)
-
-        self.lbl_result = make_label("lbl_result")
-        self.lbl_result.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
-        layout.addWidget(self.lbl_result)
-        self.lbl_error = make_label("lbl_error", role="")
-        self.lbl_error.setProperty("state", "error")
-        self.lbl_error.hide()
-        layout.addWidget(self.lbl_error)
-
-        self.frm_keypad = QtWidgets.QWidget()
-        self.frm_keypad.setObjectName("frm_keypad")
-        grid = QtWidgets.QGridLayout(self.frm_keypad)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(8)
         for row, keys in enumerate(KEYPAD):
             for column, (name, text, role, tooltip) in enumerate(keys):
                 button = make_key(name, text, role, tooltip)
                 button.clicked.connect(self._key_action(name, text))
                 setattr(self, name, button)
-                grid.addWidget(button, row, column)
-        layout.addWidget(self.frm_keypad, 1)
-
-        buttons = QtWidgets.QHBoxLayout()
-        buttons.setSpacing(10)
-        self.btn_discard = make_button(
-            "btn_discard", "Verwerfen", tooltip="Nebenrechnung schließen, nichts übernehmen"
-        )
+                self.lay_keypad.addWidget(button, row, column)
         self.btn_discard.clicked.connect(self.reject)
-        self.btn_take = make_button("btn_take", "Übernehmen", "primary", TAKE_TIP)
-        self.btn_take.setEnabled(False)
+        self.btn_take.setToolTip(TAKE_TIP)
         self.btn_take.clicked.connect(self.take)
-        buttons.addWidget(self.btn_discard)
-        buttons.addStretch(1)
-        buttons.addWidget(self.btn_take)
-        layout.addLayout(buttons)
 
     def _key_action(self, name: str, text: str) -> Callable[[], None]:
         if name == "btn_key_clear":

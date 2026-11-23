@@ -80,7 +80,16 @@ Die Tasten-Slots (`on_btn_calc_*_clicked`) stehen in `Mainwindow` selbst, weil
 `uic.loadUi` sie über `connectSlotsByName` verbindet. Ziel: keine Datei über etwa
 1000 Zeilen.
 
-### 7. Typprüfung
+### 7. Oberfläche aus .ui-Dateien
+Fenster und Dialoge mit festem Aufbau stehen als Qt-Designer-Datei im Ordner `ui/` ihres
+Pakets und werden mit `uic.loadUi` geladen: Hauptfenster, Schloss vor der Ergebnisliste,
+Darstellungsdialog und Nebenrechnung. Im Code bleibt nur, was aus Daten entsteht (Tasten aus
+`KEYPAD`, Schaltflächen-Raster `ButtonGrid`), dazu die Verbindungen und die Logik. Das
+Eingabefeld baut sich aus der jeweiligen Funktion auf und bleibt deshalb Code; es ist wie das
+Hauptfenster in Teile gegliedert (`input_panel.py` Ablauf, `input_layout.py` Aufbau,
+`input_keys.py` Tastatur, `input_values.py` Zahlen ohne Qt).
+
+### 8. Typprüfung
 `mypy` läuft mit `strict = true`. Für die Oberfläche gilt eine Lockerung: Die Stubs von
 PyQt6 ab 6.12 enthalten einen Syntaxfehler, der mypy ganz stoppt. Deshalb steht
 `follow_imports = "skip"` für PyQt6 in `pyproject.toml`. Qt-Klassen sind für mypy daher
