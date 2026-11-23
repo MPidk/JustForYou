@@ -32,9 +32,10 @@ TAG_FONT_SCALE = 0.85
 
 class HistoryDelegate(QtWidgets.QStyledItemDelegate):
     """
-    Zeichnet die Ergebnisliste: Tage als aufklappbare Überschriften mit Anzahl,
-    Einträge mit Uhrzeit, Bereich (z. B. „Prozentrechner“) und Ergebnis; Brüche
-    erscheinen gestapelt.
+    Zeichnet die Ergebnisliste.
+
+    Tage erscheinen als aufklappbare Überschriften mit Anzahl, Einträge mit
+    Uhrzeit, Bereich (z. B. „Prozentrechner“) und Ergebnis; Brüche gestapelt.
     """
 
     @staticmethod

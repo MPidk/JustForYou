@@ -176,9 +176,11 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         return lambda: self.type_text(text)
 
     def expression(self) -> str:
+        """Der eingegebene Ausdruck ohne Leerzeichen am Rand."""
         return self.le_expression.text().strip()
 
     def clear(self) -> None:
+        """Ausdruck und Fehlermeldung löschen."""
         self.le_expression.clear()
         self._hide_error()
 

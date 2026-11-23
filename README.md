@@ -40,7 +40,9 @@ die beschrifteten Einzelwerte (Spalte `ITEMS`, z. B. Rate, Schlussrate und
 Zinsen gesamt). Ältere Ergebnislisten ohne diese Spalte werden beim Öffnen
 automatisch ergänzt; ihre bisherigen Einträge bleiben erhalten.
 
-Die frühere Datei `src/database/database_encr.db` wird nicht mehr verwendet.
+Die frühere Datei `src/database/database_encr.db` wurde nicht mehr verwendet und ist
+aus dem Repository entfernt; `*.db` steht in `.gitignore`. Wer sie lokal noch hat,
+kann sie löschen.
 
 ## Erster Start
 
@@ -84,6 +86,11 @@ ausprobieren:
 
 `python main.py --register-modules` prüft entsprechend alle sechs Module bzw.
 die Auswahl aus `JFY_MODULES`.
+
+## Architektur
+
+Aufbau, Schichten und bewusste Abweichungen vom Pflichtenheft stehen in
+`docs/architektur.md`.
 
 ## Neues Branchenmodul hinzufügen
 

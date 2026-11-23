@@ -1,3 +1,5 @@
+"""Startfenster von JustForYou (Kap. 7.2): setzt Grundrechner, Module und Liste zusammen."""
+
 import re
 import sys
 import traceback
@@ -55,6 +57,7 @@ from modulregister.registry import all_branch_modules
 
 
 def make_palette(colors):
+    """QPalette aus einer Zuordnung Farbrolle → Farbe (siehe ``config``)."""
     p = QPalette()
     for role, c in colors.items():
         p.setColor(role, QColor(c))
@@ -278,8 +281,10 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     def _setup_calc_pages(self) -> None:
         """
-        Das Rechnergehäuse zeigt unter der Anzeige die Tastatur, das Eingabemodul
-        oder die Tabelle eines Ergebnisses mit mehreren Werten (Kap. 7.2).
+        Seiten des Rechnergehäuses unter der Anzeige (Kap. 7.2).
+
+        Gezeigt wird die Tastatur, das Eingabemodul oder die Tabelle eines
+        Ergebnisses mit mehreren Werten.
 
         Die Seiten zählen nicht für die Größe des Stapels; wie viel Höhe die
         Anzeige abgibt, regelt allein ``_fit_calculator`` über ihre Maximalhöhe.

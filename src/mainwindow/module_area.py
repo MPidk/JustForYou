@@ -125,6 +125,7 @@ class ModuleAreaMixin(MainwindowBase):
         return turn
 
     def page_count(self) -> int:
+        """Anzahl der Seiten der Ergebnistabelle (mindestens 1)."""
         return max(1, -(-len(self.page_entries) // PAGE_SIZE))
 
     def show_page(self, index: int) -> None:

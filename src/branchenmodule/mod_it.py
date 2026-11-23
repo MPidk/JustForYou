@@ -309,8 +309,10 @@ class ITModule(BranchModule):
     order = 50
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
+        """Funktionen des Moduls (Kap. 9.2)."""
         return FUNCTIONS
 
 
 def branch_module() -> BranchModule:
+    """Einstieg für das Modulregister: liefert ein ``ITModule``."""
     return ITModule()

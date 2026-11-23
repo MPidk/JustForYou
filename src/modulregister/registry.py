@@ -56,8 +56,10 @@ class ModuleSelectionError(ValueError):
 
 def self_test(module: BranchModule) -> bool:
     """
-    Generischer Selbsttest: Jede Funktion mit ``example`` muss genau den erwarteten
-    Wert liefern, und mindestens eine Funktion muss ein Beispiel haben.
+    Generischer Selbsttest eines Moduls.
+
+    Jede Funktion mit ``example`` muss genau den erwarteten Wert liefern, und
+    mindestens eine Funktion muss ein Beispiel haben.
     """
     examples = [
         (function, function.example)
@@ -259,6 +261,7 @@ def load_branch_modules(
 
 
 def save_statuses(path: Path, specs: Sequence[ModuleSpec], statuses: dict[str, str]) -> None:
+    """Prüfergebnis in ``modules.db`` schreiben (nur Protokoll)."""
     checked_on = datetime.now().isoformat(timespec="seconds")
     rows = [(spec.key, spec.title, statuses[spec.key], checked_on) for spec in specs]
     connection = sqlite3.connect(path)

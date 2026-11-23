@@ -1,3 +1,5 @@
+"""Startpunkt von JustForYou: Module laden, Hauptfenster öffnen, --register-modules."""
+
 import sys
 
 from PyQt6 import QtCore, QtWidgets
@@ -27,8 +29,10 @@ def register() -> int:
 
 def install_german(app: QtWidgets.QApplication) -> QtCore.QTranslator | None:
     """
-    Deutsche Texte für alles, was Qt selbst beschriftet (OK/Abbrechen, Ja/Nein,
-    Kontextmenüs der Eingabefelder). None, wenn die Übersetzung fehlt.
+    Deutsche Texte für alles, was Qt selbst beschriftet.
+
+    Betrifft OK/Abbrechen, Ja/Nein und die Kontextmenüs der Eingabefelder.
+    None, wenn die Übersetzung fehlt.
     """
     translator = QtCore.QTranslator(app)
     folder = QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.TranslationsPath)
@@ -39,6 +43,7 @@ def install_german(app: QtWidgets.QApplication) -> QtCore.QTranslator | None:
 
 
 def main():
+    """Programmstart; mit --register-modules nur die Module prüfen."""
     if REGISTER_FLAG in sys.argv[1:]:
         sys.exit(register())
 

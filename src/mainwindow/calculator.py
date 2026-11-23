@@ -429,6 +429,7 @@ class CalculatorMixin(MainwindowBase):
     def _insert(self, text: str, is_operator: bool = False):
         """
         Hängt Text an die Eingabe an.
+
         Nach einer Berechnung beginnt eine neue Rechnung:
         - Operator (+ − × ÷): mit Ans starten, z. B. "Ans+5"
         - Zahl/Klammer: alles löschen und neu beginnen

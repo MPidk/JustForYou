@@ -36,7 +36,7 @@ OBERGRENZE = ParameterDef("Obergrenze", minimum=0, maximum=MAX_PRIME_LIMIT)
 
 
 def factorial(number: int) -> int:
-    """n! als Produkt 1 · 2 · … · n, 0! = 1."""
+    """Fakultät n! als Produkt 1 · 2 · … · n, 0! = 1."""
     result = 1
     for factor in range(2, number + 1):
         result *= factor
@@ -256,8 +256,10 @@ class MathModule(BranchModule):
     order = 30
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
+        """Funktionen des Moduls (Kap. 9.2)."""
         return FUNCTIONS
 
 
 def branch_module() -> BranchModule:
+    """Einstieg für das Modulregister: liefert ein ``MathModule``."""
     return MathModule()

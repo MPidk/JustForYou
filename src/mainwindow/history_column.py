@@ -70,8 +70,9 @@ class HistoryMixin(MainwindowBase):
 
     def unlock_history(self, connection) -> None:
         """
-        Ergebnisliste entsperrt: Verbindung übernehmen und die Berechnungen, die
-        seit dem Start gemacht wurden, mit ihrer Uhrzeit nachtragen.
+        Ergebnisliste entsperrt: Verbindung übernehmen.
+
+        Die Berechnungen seit dem Start werden mit ihrer Uhrzeit nachgetragen.
         """
         self.results.open(connection)
         self.act_clear_history.setEnabled(True)

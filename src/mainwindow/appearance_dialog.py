@@ -38,6 +38,7 @@ class Appearance:
 
 
 def clamp_font_size(size: int) -> int:
+    """Schriftgröße auf den erlaubten Bereich begrenzen."""
     return max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, int(size)))
 
 
@@ -263,9 +264,11 @@ class AppearanceDialog(QtWidgets.QDialog):
         return Appearance(self._family, self.spn_size.value(), self._background)
 
     def defaults(self) -> Appearance:
+        """Die Standarddarstellung (für „Zurücksetzen“)."""
         return self._defaults
 
     def set_family(self, family: str) -> None:
+        """Schriftart im Dialog setzen, ohne Signale auszulösen."""
         self.cmb_font.blockSignals(True)
         self.cmb_font.setCurrentFont(QtGui.QFont(family))
         self.cmb_font.blockSignals(False)
@@ -273,6 +276,7 @@ class AppearanceDialog(QtWidgets.QDialog):
         self._update_preview()
 
     def set_background(self, color: str) -> None:
+        """Hintergrundfarbe setzen und die Vorschau aktualisieren."""
         self._background = normalize_color(color)
         self._update_preview()
 
@@ -286,6 +290,7 @@ class AppearanceDialog(QtWidgets.QDialog):
         self.set_family(defaults.family)
 
     def choose_background(self) -> None:
+        """Hintergrundfarbe mit dem Farbdialog wählen."""
         color = QtWidgets.QColorDialog.getColor(
             QtGui.QColor(self._background), self, "Hintergrundfarbe wählen"
         )

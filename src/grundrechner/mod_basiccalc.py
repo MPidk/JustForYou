@@ -1,3 +1,5 @@
+"""Grundrechner: Ausdrücke mit + − × ÷, Klammern und Brüchen auswerten (Decimal)."""
+
 import re
 from decimal import Decimal
 
@@ -18,8 +20,10 @@ TOO_LARGE = "Das Ergebnis ist zu groß und kann nicht dargestellt werden."
 
 class BasicCalculator:
     """
-    Grundrechner (/F170/–/F195/): Ziffern, Dezimalkomma, Vorzeichen,
-    + − × ÷, Klammern über beliebig viele Ebenen und Brüche ``a/b``.
+    Grundrechner (/F170/–/F195/).
+
+    Ziffern, Dezimalkomma, Vorzeichen, + − × ÷, Klammern über beliebig viele
+    Ebenen und Brüche ``a/b``.
 
     Gerechnet wird mit ``Decimal`` (/M110/), das Ergebnis auf sechs
     signifikante Stellen gerundet. Wissenschaftliche Funktionen (√, !, ^)
@@ -199,7 +203,6 @@ class BasicCalculator:
         tokens: list[tuple[str, str]]
     ) -> list[tuple[str, str]]:
         """Shunting-Yard nach Dijkstra: Infix in umgekehrte polnische Notation."""
-
         output: list[tuple[str, str]] = []
         stack: list[tuple[str, str]] = []
 

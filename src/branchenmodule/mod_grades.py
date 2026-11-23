@@ -121,6 +121,7 @@ class GradesModule(BranchModule):
     modes = (MODE_GRADES, MODE_POINTS)
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
+        """Funktionen des Moduls (Kap. 9.2)."""
         if mode is None or mode == MODE_GRADES:
             return (GRADES_FUNCTION,)
         if mode == MODE_POINTS:
@@ -129,4 +130,5 @@ class GradesModule(BranchModule):
 
 
 def branch_module() -> BranchModule:
+    """Einstieg für das Modulregister: liefert ein ``GradesModule``."""
     return GradesModule()

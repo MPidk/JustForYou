@@ -16,6 +16,7 @@ SCROLLBAR_GAP = 6
 
 
 def make_label(text: str, role: str, parent: QtWidgets.QWidget | None = None) -> QtWidgets.QLabel:
+    """Beschriftung mit Stilrolle für Modulseiten."""
     label = QtWidgets.QLabel(text, parent)
     label.setProperty("role", role)
     label.setWordWrap(True)
@@ -136,6 +137,7 @@ class ModuleSwitch(QtWidgets.QWidget):
         self.setSizePolicy(policy)
 
     def add(self, name: str, title: str) -> QtWidgets.QPushButton:
+        """Umschalter für ein Modul anhängen."""
         button = QtWidgets.QPushButton(title)
         button.setObjectName(f"btn_module_{name}")
         button.setProperty("role", "module")
@@ -149,6 +151,7 @@ class ModuleSwitch(QtWidgets.QWidget):
         return button
 
     def set_current(self, index: int) -> None:
+        """Den Umschalter der sichtbaren Modulseite markieren."""
         button = self.group.button(index)
         if button is not None:
             button.setChecked(True)
@@ -280,6 +283,7 @@ class ModulePage(QtWidgets.QWidget):
         return self._functions
 
     def set_functions(self, functions: tuple[BranchFunction, ...]) -> None:
+        """Schaltflächen für ``functions`` neu aufbauen (z. B. nach Moduswechsel)."""
         for button in self.buttons.values():
             self.lay_functions.removeWidget(button)
             button.setParent(None)
