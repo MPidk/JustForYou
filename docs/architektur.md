@@ -97,3 +97,12 @@ PyQt6 ab 6.12 enthalten einen Syntaxfehler, der mypy ganz stoppt. Deshalb steht
 werden. Die verschobenen Teile des Hauptfensters dürfen vorerst noch untypisierte
 Funktionen haben, neue Dateien werden voll typisiert. `ruff` prüft zusätzlich die
 Docstrings nach Google-Konvention (Tests ausgenommen).
+
+### 9. Eigene Rechenverfahren (/M140/)
+Branchenmodule und Grundrechner nutzen keine Rechenbibliothek (`math`, `statistics` …).
+Grundlage ist der Zahlentyp `Decimal` mit seinen vier Grundrechenarten und dem Runden. Die
+Mathematischen Funktionen setzen alles selbst um: Fakultät, Quadratwurzel (Heron), Potenz mit
+ganzzahligem Exponenten (Quadrieren und Multiplizieren) und mit gebrochenem Exponenten über eigene
+Reihen für Logarithmus (atanh-Reihe) und Exponentialfunktion (Taylor-Reihe), Primzahlen (Sieb des
+Eratosthenes). `tests/test_architektur.py` prüft automatisch, dass in diesen Paketen keine
+Rechenbibliothek importiert wird und die unteren Schichten kein PyQt6 kennen.
