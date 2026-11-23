@@ -78,7 +78,7 @@ typisierten Zustand teilen (`base.py`):
 
 Ruft ein Teil eine Methode eines anderen auf (z. B. die Ergebnisliste `_set_input` des
 Grundrechners), steht sie mit Typ in `MainwindowBase` (`raise NotImplementedError`); so ist der
-Vertrag zwischen den Teilen sichtbar, mypy prüft ihn, und `tests/test_architektur.py` prüft, dass
+Vertrag zwischen den Teilen sichtbar, mypy prüft ihn, und `tests/test_mixin_vertrag.py` prüft, dass
 jede deklarierte Methode umgesetzt ist. Das Eingabefeld macht es mit `PanelBase` genauso.
 Mittelfristig können die Teile eigene Widgets mit Signalen werden (Komposition).
 Die Tasten-Slots (`on_btn_calc_*_clicked`) stehen in `Mainwindow` selbst, weil

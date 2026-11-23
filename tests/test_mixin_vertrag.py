@@ -1,7 +1,12 @@
+"""Vertrag der Teile von Hauptfenster und Eingabefeld (docs/architektur.md)."""
+
+import ast
+import sys
+from pathlib import Path
 
 
 def declared_contract(base):
-    """Methoden, die eine Basisklasse nur als Vertrag deklariert (Rumpf wirft NotImplementedError)."""
+    """Methoden, die eine Basisklasse nur als Vertrag deklariert (Rumpf wirft einen Fehler)."""
     tree = ast.parse(Path(sys.modules[base.__module__].__file__).read_text(encoding="utf-8"))
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == base.__name__)
     return [
