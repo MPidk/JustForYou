@@ -37,7 +37,7 @@ STOCKS = (
     "SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "AIR.DE", "MUV2.DE", "MBG.DE", "BMW.DE", "VOW3.DE",
     "BAS.DE", "BAYN.DE", "RWE.DE", "DBK.DE", "ADS.DE", "IFX.DE",
 )
-EXCHANGE_API_URL = "https://api.frankfurter.app/latest"
+EXCHANGE_API_URL = "https://api.frankfurter.dev/v1/latest"
 STOCK_API_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 USER_AGENT = "Mozilla/5.0 (JustForYou-Rechner)"
 TIMEOUT = 5.0
