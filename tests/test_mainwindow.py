@@ -449,6 +449,28 @@ def test_finance_network_error_shows_message_without_entry(window, asked, networ
     assert button.isEnabled() is True
 
 
+def test_currency_result_is_shown_while_history_is_locked(make_window, asked, network, warnings):
+    window = make_window(locked=True)
+    start_currency(window, asked)
+    network.release.set()
+    finish_background()
+    assert window.input_text.endswith("= 150,00 USD")
+    assert window.pending_entries == [
+        ("Währung: 100,00 EUR in USD", "150,00 USD (Kurs 1 EUR = 1,5 USD)")
+    ]
+    assert warnings == []
+
+
+def test_currency_error_is_reported_while_history_is_locked(make_window, asked, network, warnings):
+    network.fail = True
+    window = make_window(locked=True)
+    start_currency(window, asked)
+    network.release.set()
+    finish_background()
+    assert len(warnings) == 1
+    assert "Wechselkurs" in warnings[0]
+
+
 def test_result_after_closing_is_ignored(window, asked, network):
     start_currency(window, asked)
     window.close()

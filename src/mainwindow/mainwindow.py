@@ -114,6 +114,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         ]
         self.key_size: int | None = None
         self.results = ResultList(connection)
+        self.closed = False
         loaded = all_branch_modules() if modules is None else modules
         self.modules = dict(loaded)
         self.charts: dict[str, SeriesChart] = {}
@@ -587,6 +588,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @override
     def closeEvent(self, event):
+        self.closed = True
         self._save_splitter()
         self._close_db()
         event.accept()

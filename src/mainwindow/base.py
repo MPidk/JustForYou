@@ -44,3 +44,4 @@ class MainwindowBase(QtWidgets.QMainWindow):
     calculator_collapsed: bool
     fit_timer: QtCore.QTimer
     pending_function: tuple[str, BranchFunction] | None
+    closed: bool

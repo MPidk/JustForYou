@@ -448,13 +448,19 @@ class ModuleAreaMixin(MainwindowBase):
         self.status_bar.clearMessage()
 
     def _background_finished(self, task, result):
+        """
+        Ergebnis einer Hintergrundaufgabe zeigen, solange das Fenster offen ist.
+
+        Eine gesperrte Ergebnisliste ist kein Grund, das Ergebnis zu verwerfen:
+        Es wird angezeigt und vorgemerkt wie jede andere Berechnung.
+        """
         self._close_background_task(task)
-        if self.connection is not None:
+        if not self.closed:
             task.on_finished(result)
 
     def _background_failed(self, task, message):
         self._close_background_task(task)
-        if self.connection is not None:
+        if not self.closed:
             QtWidgets.QMessageBox.warning(self, "Fehler", message)
 
     def _build_file_menu(self) -> None:
