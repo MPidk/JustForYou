@@ -11,14 +11,8 @@ from decimal import Decimal
 
 from PyQt6 import QtWidgets
 
-from eingabemodul.input_panel import (
-    InputPanel,
-    SideCallback,
-    format_value,
-    list_entries,
-    parameter_title,
-    parse_number,
-)
+from eingabemodul.input_panel import InputPanel, SideCallback
+from eingabemodul.input_values import format_value, list_entries, parameter_title, parse_number
 from eingabemodul.widgets import DIALOG_STYLE
 from grundrechner.mod_calcbase import (
     BranchFunction,

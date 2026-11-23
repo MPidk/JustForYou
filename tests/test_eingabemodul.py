@@ -6,7 +6,8 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtTest import QTest
 
 from eingabemodul.input_dialog import InputDialog, ask_values, zahl_abfragen
-from eingabemodul.input_panel import InputPanel, list_entries, parse_number
+from eingabemodul.input_panel import InputPanel
+from eingabemodul.input_values import list_entries, parse_number
 from eingabemodul.side_calculator import NR_PREFIX, SideCalculatorDialog
 from eingabemodul.widgets import (
     SOFT_HYPHEN,
