@@ -5,9 +5,8 @@ Branchenmodul Mathematische Funktionen (/F400/–/F430/), alle Verfahren selbst 
 wandelt mit „a/b ⇄ ,“ schon jedes Ergebnis in einen Bruch um.
 """
 
-import math
 from collections.abc import Sequence
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 
 from grundrechner.mod_calcbase import (
     BranchFunction,
@@ -25,6 +24,10 @@ from grundrechner.mod_calcbase import (
 MAX_FACTORIAL = 170
 MAX_PRIME_LIMIT = 1_000_000
 HERON_TOLERANCE = Decimal("1E-25")
+WORK_DIGITS = 40
+SERIES_EPSILON = Decimal(10) ** -(WORK_DIGITS + 2)
+NEAR_ONE = Decimal("0.1")
+SMALL_POWER = Decimal("0.5")
 TOO_LARGE = "Das Ergebnis ist zu groß und kann nicht dargestellt werden."
 
 ZAHL_N = ParameterDef("n", minimum=0, maximum=MAX_FACTORIAL, integer=True)
@@ -59,14 +62,92 @@ def square_root(value: Decimal) -> Decimal:
     return approximation
 
 
+def integer_power(base: Decimal, exponent: int) -> Decimal:
+    """Potenz mit ganzzahligem Exponenten durch Quadrieren und Multiplizieren."""
+    if exponent < 0:
+        return 1 / integer_power(base, -exponent)
+    result = Decimal(1)
+    factor = base
+    while exponent:
+        if exponent % 2:
+            result *= factor
+        exponent //= 2
+        if exponent:
+            factor *= factor
+    return result
+
+
+def natural_log(value: Decimal) -> Decimal:
+    """
+    Natürlicher Logarithmus einer positiven Zahl.
+
+    Der Wert wird mit der Heron-Wurzel so oft halbiert (im Exponenten), bis er
+    nahe 1 liegt; dort konvergiert ln(x) = 2·(z + z³/3 + z⁵/5 + …) mit
+    z = (x − 1)/(x + 1) schnell. Jede Wurzel verdoppelt das Ergebnis wieder.
+    """
+    with localcontext() as context:
+        context.prec = WORK_DIGITS
+        halvings = 0
+        number = +value
+        while abs(number - 1) > NEAR_ONE:
+            number = square_root(number)
+            halvings += 1
+        ratio = (number - 1) / (number + 1)
+        square = ratio * ratio
+        term = ratio
+        total = ratio
+        denominator = 1
+        while abs(term) > SERIES_EPSILON:
+            term *= square
+            denominator += 2
+            total += term / denominator
+        return 2 * total * integer_power(Decimal(2), halvings)
+
+
+def exponential(power: Decimal) -> Decimal:
+    """
+    Exponentialfunktion: e hoch ``power`` über die Taylor-Reihe 1 + y + y²/2! + ….
+
+    Große Exponenten werden zuerst halbiert, bis die Reihe schnell konvergiert;
+    das Ergebnis wird danach entsprechend oft quadriert.
+    """
+    with localcontext() as context:
+        context.prec = WORK_DIGITS
+        squarings = 0
+        reduced = +power
+        while abs(reduced) > SMALL_POWER:
+            reduced /= 2
+            squarings += 1
+        term = Decimal(1)
+        total = Decimal(1)
+        count = 0
+        while abs(term) > SERIES_EPSILON:
+            count += 1
+            term = term * reduced / count
+            total += term
+        for _ in range(squarings):
+            total *= total
+        return total
+
+
 def power_value(base: Decimal, exponent: Decimal) -> Decimal:
-    """Potenz mit Prüfung des Definitionsbereichs."""
+    """
+    Potenz mit Prüfung des Definitionsbereichs, ohne Rechenbibliothek (/M140/).
+
+    Ganzzahlige Exponenten über ``integer_power``; gebrochene Exponenten bei
+    positiver Basis über Basis^Exponent = e^(Exponent · ln Basis).
+    """
     _check_power((base, exponent))
     if exponent == 0:
         return Decimal(1)
     whole = exponent == exponent.to_integral_value()
     try:
-        result = base ** (int(exponent) if whole else exponent)
+        if whole:
+            result = integer_power(base, int(exponent))
+        elif base == 0:
+            result = Decimal(0)
+        else:
+            result = exponential(exponent * natural_log(base))
     except ArithmeticError as error:
         raise CalculationError(TOO_LARGE) from error
     if not is_representable(result):
@@ -121,7 +202,10 @@ def whole_limits(lower: Decimal, upper: Decimal) -> tuple[int, int]:
     10,7 → 3 bis 10. Primzahlen sind ganze Zahlen; so liegt jede gefundene
     Primzahl wirklich zwischen den eingegebenen Grenzen.
     """
-    return math.ceil(lower), math.floor(upper)
+    return (
+        int(lower.to_integral_value(rounding=ROUND_CEILING)),
+        int(upper.to_integral_value(rounding=ROUND_FLOOR)),
+    )
 
 
 def _check_power(values: Sequence[Decimal]) -> None:
@@ -215,8 +299,10 @@ FUNCTIONS = (
             "Berechnet Basis hoch Exponent, also bei ganzzahligem Exponenten die Basis so "
             "oft mit sich selbst multipliziert, wie der Exponent angibt. Ein negativer "
             "Exponent bedeutet 1 geteilt durch die Potenz mit positivem Exponenten, "
-            "z. B. 2 hoch −2 = 1/4 = 0,25. 0 hoch einer negativen Zahl ist nicht definiert, "
-            "eine negative Basis nur mit ganzzahligem Exponenten."
+            "z. B. 2 hoch −2 = 1/4 = 0,25. Ein gebrochener Exponent wird über Logarithmus "
+            "und Exponentialfunktion berechnet: Basis hoch Exponent = e hoch (Exponent mal "
+            "ln Basis), beide als Reihe, z. B. 2 hoch 0,5 = 1,41421. 0 hoch einer negativen "
+            "Zahl ist nicht definiert, eine negative Basis nur mit ganzzahligem Exponenten."
         ),
         parameters=(BASIS, EXPONENT),
         compute=_potenz,
