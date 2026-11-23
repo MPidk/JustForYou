@@ -56,14 +56,4 @@ ignore_missing_imports = true
 module = ["mainwindow.*", "eingabemodul.*", "db_encryption.*"]
 disallow_subclassing_any = false
 warn_return_any = false
-
-[[tool.mypy.overrides]]
-module = [
-    "mainwindow.mainwindow",
-    "mainwindow.calculator",
-    "mainwindow.history_column",
-    "mainwindow.module_area",
-]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-disallow_untyped_calls = false
+disallow_untyped_decorators = false
