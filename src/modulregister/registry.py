@@ -37,6 +37,14 @@ MODULES_ENV = "JFY_MODULES"
 STATUS_ACTIVE = "aktiv"
 STATUS_MISSING = "fehlt"
 STATUS_BROKEN = "fehlerhaft"
+STATUS_REASONS = {
+    STATUS_MISSING: "Die Moduldatei fehlt.",
+    STATUS_BROKEN: "Das Modul lädt nicht oder rechnet seine Beispielrechnung falsch.",
+}
+FAILURE_INTRO = "Diese Branchenmodule konnten nicht geladen werden und fehlen im Programm:"
+FAILURE_HINT = (
+    "Alle anderen Funktionen stehen zur Verfügung. Bitte wenden Sie sich an Ihren Anbieter."
+)
 MODULE_PREFIX = "mod_"
 UNKNOWN_ORDER = 10_000
 
@@ -251,13 +259,46 @@ def load_branch_modules(
     Selbsttest bestehen, in der Reihenfolge der Auswahl. ``modules.db`` wird
     dabei weder gelesen noch geschrieben.
     """
-    chosen = _chosen(selection, specs)
+    return load_modules(selection, specs).modules
+
+
+@dataclass(frozen=True)
+class LoadedModules:
+    """Lauffähige Module für das Hauptfenster und gewählte Module, die nicht laufen."""
+
+    modules: dict[str, BranchModule]
+    failed: tuple[tuple[ModuleSpec, str], ...] = ()
+
+
+def load_modules(
+    selection: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None = None
+) -> LoadedModules:
+    """
+    Wie ``load_branch_modules``, merkt sich aber jedes gewählte Modul, das nicht lädt.
+
+    ``failed`` enthält dazu den Status (``STATUS_MISSING`` oder ``STATUS_BROKEN``),
+    damit der Programmstart es melden kann, statt das Modul still wegzulassen.
+    """
     modules: dict[str, BranchModule] = {}
-    for spec in chosen:
-        _status, instance = _instantiate(spec)
-        if instance is not None:
+    failed: list[tuple[ModuleSpec, str]] = []
+    for spec in _chosen(selection, specs):
+        status, instance = _instantiate(spec)
+        if instance is None:
+            failed.append((spec, status))
+        else:
             modules[spec.key] = instance
-    return modules
+    return LoadedModules(modules, tuple(failed))
+
+
+def failure_message(failed: Sequence[tuple[ModuleSpec, str]]) -> str:
+    """Hinweistext für gewählte Module, die nicht geladen wurden; leer, wenn alle laufen."""
+    if not failed:
+        return ""
+    lines = []
+    for spec, status in failed:
+        name = spec.key if spec.title in ("", spec.key) else f"{spec.title} ({spec.key})"
+        lines.append(f"• {name}: {STATUS_REASONS.get(status, status)}")
+    return "\n".join([FAILURE_INTRO, *lines, "", FAILURE_HINT])
 
 
 def save_statuses(path: Path, specs: Sequence[ModuleSpec], statuses: dict[str, str]) -> None:
