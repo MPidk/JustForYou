@@ -22,7 +22,7 @@ NOTE = ParameterDef("Note", minimum=1, maximum=6, integer=True)
 NOTENPUNKTE = ParameterDef("Notenpunkte", minimum=0, maximum=15, integer=True)
 
 
-def _evaluate(values: Sequence[float]) -> tuple[Decimal, int]:
+def _evaluate(values: Sequence[Decimal]) -> tuple[Decimal, int]:
     """Durchschnitt (2 Nachkommastellen) und kaufmännisch gerundete Empfehlung."""
     total = Decimal(sum(int(value) for value in values))
     average = total / Decimal(len(values))
@@ -31,39 +31,39 @@ def _evaluate(values: Sequence[float]) -> tuple[Decimal, int]:
     return rounded, recommendation
 
 
-def _list_text(values: Sequence[float]) -> str:
+def _list_text(values: Sequence[Decimal]) -> str:
     return "; ".join(str(int(value)) for value in values)
 
 
 def _summary_items(
-    values: Sequence[float], average: Decimal, recommendation: str, recommended: int
+    values: Sequence[Decimal], average: Decimal, recommendation: str, recommended: int
 ) -> tuple[ResultItem, ...]:
     return (
-        ResultItem("Anzahl", str(len(values)), float(len(values))),
-        ResultItem("Durchschnitt", format_cents(float(average)), float(average)),
-        ResultItem("Empfehlung", recommendation, float(recommended)),
+        ResultItem("Anzahl", str(len(values)), Decimal(len(values))),
+        ResultItem("Durchschnitt", format_cents(average), average),
+        ResultItem("Empfehlung", recommendation, Decimal(recommended)),
     )
 
 
-def _grades(values: Sequence[float]) -> FunctionResult:
+def _grades(values: Sequence[Decimal]) -> FunctionResult:
     average, recommendation = _evaluate(values)
     return FunctionResult(
         f"Notenauswertung (Noten): {_list_text(values)}",
-        f"Anzahl {len(values)}; Durchschnitt {format_cents(float(average))}; "
+        f"Anzahl {len(values)}; Durchschnitt {format_cents(average)}; "
         f"Empfehlung {recommendation}",
-        float(average),
+        average,
         items=_summary_items(values, average, str(recommendation), recommendation),
     )
 
 
-def _points(values: Sequence[float]) -> FunctionResult:
+def _points(values: Sequence[Decimal]) -> FunctionResult:
     average, recommendation = _evaluate(values)
     grade = GRADE_FOR_POINTS[recommendation]
     return FunctionResult(
         f"Notenauswertung (Punkte): {_list_text(values)}",
-        f"Anzahl {len(values)}; Durchschnitt {format_cents(float(average))}; "
+        f"Anzahl {len(values)}; Durchschnitt {format_cents(average)}; "
         f"Empfehlung {recommendation} Punkte (Note {grade})",
-        float(average),
+        average,
         items=(
             *_summary_items(values, average, f"{recommendation} Punkte", recommendation),
             ResultItem("Note", grade, None),

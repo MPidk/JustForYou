@@ -75,7 +75,7 @@ def fraction_text(value: float, minus: str = "-") -> str:
 
 def fraction_to_decimal(
     numerator: int, denominator: int, whole: int = 0, negative: bool = False
-) -> float:
+) -> Decimal:
     """
     Wandelt einen (gemischten) Bruch in eine Dezimalzahl mit sechs
     signifikanten Stellen um, z. B. ``fraction_to_decimal(1, 3)`` → 0,333333.
@@ -86,5 +86,5 @@ def fraction_to_decimal(
         raise ValidationError(
             "Zähler, Nenner und Ganze werden ohne Vorzeichen angegeben."
         )
-    value = whole + numerator / denominator
+    value = whole + Decimal(numerator) / Decimal(denominator)
     return round_significant(-value if negative else value)

@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from html import escape
 from pathlib import Path
 from typing import override
@@ -46,6 +47,7 @@ from grundrechner.mod_calcbase import (
     CalculationResult,
     CalculatorError,
     FunctionResult,
+    NumberLike,
     ResultItem,
     format_euro,
     format_number,
@@ -1328,7 +1330,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._close_input()
         self.status_bar.showMessage("Berechnung abgebrochen.", STATUS_MESSAGE_TIME)
 
-    def _input_finished(self, values: list[float]) -> None:
+    def _input_finished(self, values: list[Decimal]) -> None:
         """
         Alle Parameter sind eingegeben: rechnen und das Ergebnis zeigen.
 
@@ -1360,7 +1362,11 @@ class Mainwindow(QtWidgets.QMainWindow):
             shortcut.setEnabled(enabled)
 
     def _show_function_result(
-        self, key: str, function: BranchFunction, values: Sequence[float], result: FunctionResult
+        self,
+        key: str,
+        function: BranchFunction,
+        values: Sequence[Decimal],
+        result: FunctionResult,
     ) -> None:
         """
         Ergebnis speichern und zeigen.
@@ -1372,7 +1378,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self._save_calculation(
             result.task, result.result, MODULE_BRANCHES[key], self._stored_items(result)
         )
-        self.last_result = result.value
+        self.last_result = float(result.value)
         if len(result.items) > 1:
             self._show_result(result.task, self._main_text(result))
             if not self.input_panel.is_active():
@@ -1417,7 +1423,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         self.showing_fraction = False
 
     def _show_stock_history(
-        self, function: BranchFunction, values: Sequence[float], history: object
+        self, function: BranchFunction, values: Sequence[Decimal], history: object
     ) -> None:
         if not isinstance(history, list) or len(history) < 2:
             self.stock_chart.clear()
@@ -2069,7 +2075,7 @@ class Mainwindow(QtWidgets.QMainWindow):
             self.show_keypad()
             self._insert_value(item.value)
 
-    def _insert_value(self, value: float) -> None:
+    def _insert_value(self, value: NumberLike) -> None:
         """
         Wert ins Rechenfeld: ersetzt eine gerade getippte Zahl, sonst wird er angehängt.
 
@@ -2127,7 +2133,7 @@ class Mainwindow(QtWidgets.QMainWindow):
         title.setEnabled(False)
         menu.addSeparator()
         for position_in_list, item in enumerate(items):
-            shown = item.text or format_number(item.value or 0.0)
+            shown = item.text or format_number(item.value or 0)
             action = menu.addAction(f"{item.label}: {shown}")
             action.setData(position_in_list)
         try:
@@ -2138,11 +2144,11 @@ class Mainwindow(QtWidgets.QMainWindow):
         return items[picked] if isinstance(picked, int) else None
 
     @staticmethod
-    def _plain_result(text: str | None) -> float | None:
+    def _plain_result(text: str | None) -> Decimal | None:
         """Zahlenwert eines Ergebnistexts, der nur aus einer Zahl oder einem Bruch besteht."""
         cleaned = (text or "").strip()
         if PLAIN_RESULT.fullmatch(cleaned):
-            return float(cleaned.replace("−", "-").replace(",", "."))
+            return Decimal(cleaned.replace("−", "-").replace(",", "."))
         match = FRACTION_TEXT.fullmatch(cleaned)
         if match is None:
             return None

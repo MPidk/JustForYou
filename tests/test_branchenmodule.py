@@ -1,6 +1,7 @@
 import json
 import time
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -19,17 +20,22 @@ from grundrechner.mod_calcbase import (
     FunctionResult,
     ResultItem,
     ValidationError,
+    to_decimal,
 )
 
 MODULES = (mod_percent, mod_credit, mod_mathfunctions, mod_grades, mod_it, mod_finance)
 
 
+def decimals(values):
+    return [to_decimal(value) for value in values]
+
+
 def run(module, key, values, mode=None):
-    return module.branch_module().function(key, mode).run(values)
+    return module.branch_module().function(key, mode).run(decimals(values))
 
 
 def parameter(module, key, index, values=(), mode=None):
-    return module.branch_module().function(key, mode).parameter(index, list(values))
+    return module.branch_module().function(key, mode).parameter(index, decimals(values))
 
 
 @pytest.mark.parametrize(
@@ -102,14 +108,14 @@ def test_unknown_function_key():
         (mod_percent, "prozent_dazu", [200, 19], None, 238),
         (mod_credit, "einmalige_rueckzahlung", [1000, 12, 12], None, 1120),
         (mod_mathfunctions, "fakultaet", [5], None, 120),
-        (mod_grades, "notenauswertung", [1, 2, 2, 3], "Noten 1–6", 2.0),
+        (mod_grades, "notenauswertung", [1, 2, 2, 3], "Noten 1–6", Decimal("2.0")),
         (mod_it, "datenmengen", [1, mod_it.DATA_UNITS.index("MiB")], None, 1048576),
     ],
 )
 def test_registry_self_tests(module, key, values, mode, expected):
     result = run(module, key, values, mode)
     assert isinstance(result, FunctionResult)
-    assert result.value == expected
+    assert result.value == to_decimal(expected)
 
 
 def test_registry_self_test_finance_without_network(monkeypatch):
@@ -134,7 +140,7 @@ def test_registry_self_test_finance_without_network(monkeypatch):
 )
 def test_t20_to_t23_percent(key, values, expected, text):
     result = run(mod_percent, key, values)
-    assert result.value == expected
+    assert result.value == to_decimal(expected)
     assert result.result == text
 
 
@@ -189,6 +195,26 @@ def test_percent_parameter_locks():
     assert parameter(mod_percent, "brutto_aus_netto", 0).unit == "€"
 
 
+def test_percent_rounds_exactly_with_decimal():
+    result = run(mod_percent, "prozent_davon", [Decimal("526.55"), 19])
+    assert result.value == Decimal("100.045")
+    assert result.result == "100,045"
+
+
+def test_every_result_value_is_decimal():
+    for module, key, values, mode in ITEM_SAMPLES:
+        if module is mod_finance:
+            continue
+        result = run(module, key, values, mode)
+        assert isinstance(result.value, Decimal), key
+
+
+def test_credit_plan_runs_in_decimal():
+    rate, final = mod_credit._installment_plan(Decimal(12000), Decimal(10), 12)
+    assert (rate, final) == (Decimal("1054.99"), Decimal("1055.00"))
+    assert isinstance(rate, Decimal) and isinstance(final, Decimal)
+
+
 def test_percent_overflow_is_calculation_error():
     with pytest.raises(CalculationError, match="zu groß"):
         run(mod_percent, "prozent_dazu", [1e308, 1e10])
@@ -196,7 +222,7 @@ def test_percent_overflow_is_calculation_error():
 
 def test_t30_installment_credit():
     result = run(mod_credit, "ratenkredit_laufzeit", [12000, 10, 12])
-    assert result.value == 1054.99
+    assert result.value == Decimal("1054.99")
     assert result.task == "Ratenkredit: 12000 €, Zinsen 10 %, Laufzeit 12 Monate"
     assert result.result == (
         "Rate 1054,99 €; Schlussrate 1055,00 €; Zinsen gesamt 659,89 €"
@@ -211,7 +237,7 @@ def test_installment_without_interest():
 
 def test_installment_final_rate_balances_rounding():
     result = run(mod_credit, "ratenkredit_laufzeit", [1000, 0, 3])
-    assert result.value == 333.33
+    assert result.value == Decimal("333.33")
     assert result.result == "Rate 333,33 €; Schlussrate 333,34 €; Zinsen gesamt 0,00 €"
 
 
@@ -224,10 +250,10 @@ def test_installment_single_month():
 def test_installment_check_rejects_unusable_rates():
     function = mod_credit.branch_module().function("ratenkredit_laufzeit")
     with pytest.raises(ValidationError, match="Cent"):
-        function.check([1206, 0, 1200])
+        function.check(decimals([1206, 0, 1200]))
     with pytest.raises(ValidationError, match="zu groß"):
-        function.check([1000, 1000, 1200])
-    assert function.check([12000]) is None
+        function.check(decimals([1000, 1000, 1200]))
+    assert function.check(decimals([12000])) is None
 
 
 def test_t31_negative_interest_is_rejected():
@@ -284,7 +310,7 @@ def test_t30_rate_gives_back_term():
 def test_term_from_rate_inverts_installment(values):
     installment = run(mod_credit, "ratenkredit_laufzeit", values)
     term = run(mod_credit, "ratenkredit_rate", [values[0], values[1], installment.value])
-    assert term.value == values[2]
+    assert term.value == to_decimal(values[2])
     assert term.result.split("; ")[-1] == installment.result.split("; ")[-1]
     assert "Schlussrate" in term.result
 
@@ -302,19 +328,19 @@ def test_term_from_rate_without_final_difference():
 def test_term_rate_must_exceed_monthly_interest():
     function = mod_credit.branch_module().function("ratenkredit_rate")
     with pytest.raises(ValidationError, match="Zinsen des ersten Monats"):
-        function.run([12000, 10, 100])
-    assert function.check([12000, 10]) is None
+        function.run(decimals([12000, 10, 100]))
+    assert function.check(decimals([12000, 10])) is None
 
 
 def test_term_rate_may_not_exceed_the_amount():
     function = mod_credit.branch_module().function("ratenkredit_rate")
-    rate = function.parameter(2, [1000, 5])
+    rate = function.parameter(2, decimals([1000, 5]))
     assert rate.maximum == 1000
     assert "höchstens 1000 €" in rate.range_text()
     with pytest.raises(ValidationError, match="höchstens 1000"):
-        function.run([1000, 5, 1000.01])
+        function.run(decimals([1000, 5, 1000.01]))
     with pytest.raises(ValidationError, match="nicht höher als der Kreditbetrag"):
-        mod_credit._term_plan(1000, 5, 1200)
+        mod_credit._term_plan(Decimal(1000), Decimal(5), Decimal(1200))
     assert run(mod_credit, "ratenkredit_rate", [1000, 0, 1000]).value == 1
 
 
@@ -330,7 +356,7 @@ def test_removed_credit_apis():
 @pytest.mark.parametrize(("value", "expected"), [(5, 120), (0, 1)])
 def test_t40_t41_factorial(value, expected):
     result = run(mod_mathfunctions, "fakultaet", [value])
-    assert result.value == expected
+    assert result.value == to_decimal(expected)
     assert result.result == str(expected)
 
 
@@ -350,7 +376,7 @@ def test_l70_factorial_limit():
 
 def test_t43_square_root():
     result = run(mod_mathfunctions, "quadratwurzel", [2])
-    assert result.value == 1.41421
+    assert result.value == Decimal("1.41421")
     assert result.result == "1,41421"
     assert result.task == "Quadratwurzel: √2"
 
@@ -360,17 +386,19 @@ def test_t44_square_root_negative():
     with pytest.raises(ValidationError):
         run(mod_mathfunctions, "quadratwurzel", [-4])
     with pytest.raises(ValidationError):
-        mod_mathfunctions.square_root(-4)
+        mod_mathfunctions.square_root(Decimal(-4))
 
 
-@pytest.mark.parametrize(("value", "expected"), [(0, 0), (1e300, 1e150), (0.0001, 0.01)])
+@pytest.mark.parametrize(
+    ("value", "expected"), [(0, 0), (1e300, Decimal("1e150")), (0.0001, Decimal("0.01"))]
+)
 def test_square_root_limits(value, expected):
-    assert run(mod_mathfunctions, "quadratwurzel", [value]).value == expected
+    assert run(mod_mathfunctions, "quadratwurzel", [value]).value == to_decimal(expected)
 
 
 def test_t45_power():
     result = run(mod_mathfunctions, "potenz", [2, -2])
-    assert result.value == 0.25
+    assert result.value == Decimal("0.25")
     assert result.task == "Potenz: 2 hoch -2"
 
 
@@ -382,9 +410,9 @@ def test_power_negative_base_with_integer_exponent():
 def test_power_check(values):
     function = mod_mathfunctions.branch_module().function("potenz")
     with pytest.raises(ValidationError):
-        function.check(values)
+        function.check(decimals(values))
     with pytest.raises(ValidationError):
-        function.run(values)
+        function.run(decimals(values))
 
 
 def test_power_too_large():
@@ -439,14 +467,14 @@ def test_removed_math_apis():
 def test_t50_grades():
     result = run(mod_grades, "notenauswertung", [1, 2, 2, 3], "Noten 1–6")
     assert result.result == "Anzahl 4; Durchschnitt 2,00; Empfehlung 2"
-    assert result.value == 2.0
+    assert result.value == Decimal("2.0")
     assert result.task == "Notenauswertung (Noten): 1; 2; 2; 3"
 
 
 def test_t51_points():
     result = run(mod_grades, "notenauswertung", [10, 11, 12], "Punkte 0–15")
     assert result.result == "Anzahl 3; Durchschnitt 11,00; Empfehlung 11 Punkte (Note 2)"
-    assert result.value == 11.0
+    assert result.value == Decimal("11.0")
     assert result.task == "Notenauswertung (Punkte): 10; 11; 12"
 
 
@@ -464,7 +492,7 @@ def test_grades_repeat_last_parameter():
     assert not function.is_complete(0)
     assert function.is_complete(1)
     with pytest.raises(ValidationError, match="fehlen"):
-        function.run([])
+        function.run(decimals([]))
 
 
 @pytest.mark.parametrize(
@@ -491,7 +519,7 @@ def test_grades_round_half_up():
     result = run(mod_grades, "notenauswertung", [2, 3], "Noten 1–6")
     assert result.result == "Anzahl 2; Durchschnitt 2,50; Empfehlung 3"
     result = run(mod_grades, "notenauswertung", [1, 2, 2], "Noten 1–6")
-    assert result.value == 1.67
+    assert result.value == Decimal("1.67")
 
 
 @pytest.mark.parametrize(
@@ -530,7 +558,8 @@ def test_t60_number_systems():
     ],
 )
 def test_number_systems_read_source_system(system, typed, expected):
-    assert run(mod_it, "zahlensysteme", [number_system(system), typed]).value == expected
+    result = run(mod_it, "zahlensysteme", [number_system(system), typed])
+    assert result.value == to_decimal(expected)
 
 
 def test_number_systems_choices():
@@ -612,7 +641,7 @@ def test_file_size_parameters():
         True, True, True, False, False,
     ]
     with pytest.raises(ValidationError):
-        function.run([24, 1920, 1080, 0, 10])
+        function.run(decimals([24, 1920, 1080, 0, 10]))
 
 
 @pytest.mark.parametrize(
@@ -620,7 +649,7 @@ def test_file_size_parameters():
     [(0, "0"), (999, "999"), (1000, "1.000"), (1234567.5, "1.234.570"), (0.125, "0,125")],
 )
 def test_format_grouped(value, expected):
-    assert mod_it.format_grouped(value) == expected
+    assert mod_it.format_grouped(to_decimal(value)) == expected
 
 
 def test_removed_it_apis():
@@ -665,7 +694,7 @@ def currency(code):
 def test_currency_conversion(monkeypatch):
     calls = fake_network(monkeypatch, frankfurter={"rates": {"USD": 1.1165}})
     result = run(mod_finance, "waehrung", [currency("EUR"), currency("USD"), 100])
-    assert result.value == 111.65
+    assert result.value == Decimal("111.65")
     assert result.result == "111,65 USD (Kurs 1 EUR = 1,1165 USD)"
     assert result.task == "Währung: 100,00 EUR in USD"
     assert calls[0][1] == 5
@@ -713,7 +742,7 @@ def test_stock_quote_with_history(monkeypatch):
         },
     )
     result = run(mod_finance, "aktienkurs", [stock("SAP.DE")])
-    assert result.value == 210.75
+    assert result.value == Decimal("210.75")
     assert result.result == "Kurs 210,75 €; Tagesentwicklung -2,32 %"
     assert result.task == "Aktienkurs: SAP.DE"
     assert [price for _day, price in result.extra] == [179.5, 181.25]
@@ -841,7 +870,7 @@ def test_every_function_fills_items(monkeypatch, module, key, values, mode):
     for item in result.items:
         assert isinstance(item, ResultItem)
         assert item.label and item.text
-        assert item.value is None or isinstance(item.value, float)
+        assert item.value is None or isinstance(item.value, Decimal)
     assert result.value in [item.value for item in result.items]
 
 
@@ -871,9 +900,9 @@ def test_vat_items():
 
 def test_t30_installment_items():
     assert items(run(mod_credit, "ratenkredit_laufzeit", [12000, 10, 12])) == [
-        ("Rate", "1054,99 €", 1054.99),
+        ("Rate", "1054,99 €", Decimal("1054.99")),
         ("Schlussrate", "1055,00 €", 1055),
-        ("Zinsen gesamt", "659,89 €", 659.89),
+        ("Zinsen gesamt", "659,89 €", Decimal("659.89")),
     ]
 
 
@@ -887,7 +916,7 @@ def test_term_and_single_repayment_items():
     assert items(run(mod_credit, "ratenkredit_rate", [12000, 10, 1054.99])) == [
         ("Laufzeit", "12 Monate", 12),
         ("Schlussrate", "1055,00 €", 1055),
-        ("Zinsen gesamt", "659,89 €", 659.89),
+        ("Zinsen gesamt", "659,89 €", Decimal("659.89")),
     ]
     assert items(run(mod_credit, "ratenkredit_rate", [1200, 0, 1200]))[0] == (
         "Laufzeit",
@@ -903,9 +932,10 @@ def test_term_and_single_repayment_items():
 def test_math_items():
     assert items(run(mod_mathfunctions, "fakultaet", [5])) == [("Ergebnis", "120", 120)]
     assert items(run(mod_mathfunctions, "quadratwurzel", [2])) == [
-        ("Ergebnis", "1,41421", 1.41421)
+        ("Ergebnis", "1,41421", Decimal("1.41421"))
     ]
-    assert items(run(mod_mathfunctions, "potenz", [2, -2])) == [("Ergebnis", "0,25", 0.25)]
+    power = run(mod_mathfunctions, "potenz", [2, -2])
+    assert items(power) == [("Ergebnis", "0,25", Decimal("0.25"))]
 
 
 def test_t46_prime_items():
@@ -930,7 +960,7 @@ def test_long_prime_list_keeps_every_entry_for_paging():
 def test_t50_grade_items():
     assert items(run(mod_grades, "notenauswertung", [1, 2, 2, 3], "Noten 1–6")) == [
         ("Anzahl", "4", 4),
-        ("Durchschnitt", "2,00", 2.0),
+        ("Durchschnitt", "2,00", Decimal("2.0")),
         ("Empfehlung", "2", 2),
     ]
 
@@ -938,12 +968,12 @@ def test_t50_grade_items():
 def test_t51_point_items():
     assert items(run(mod_grades, "notenauswertung", [10, 11, 12], "Punkte 0–15")) == [
         ("Anzahl", "3", 3),
-        ("Durchschnitt", "11,00", 11.0),
+        ("Durchschnitt", "11,00", Decimal("11.0")),
         ("Empfehlung", "11 Punkte", 11),
         ("Note", "2", None),
     ]
     assert items(run(mod_grades, "notenauswertung", [1, 2], "Punkte 0–15"))[1:] == [
-        ("Durchschnitt", "1,50", 1.5),
+        ("Durchschnitt", "1,50", Decimal("1.5")),
         ("Empfehlung", "2 Punkte", 2),
         ("Note", "5", None),
     ]
@@ -976,12 +1006,12 @@ def test_t61_data_amount_items():
         ("Byte", "1.048.576 B", 1048576),
         ("Kibibyte", "1.024 KiB", 1024),
         ("Mebibyte", "1 MiB", 1),
-        ("Gibibyte", "0,000976563 GiB", 0.000976563),
-        ("Tebibyte", "0,000000953674 TiB", 9.53674e-07),
-        ("Kilobyte", "1.048,58 kB", 1048.58),
-        ("Megabyte", "1,04858 MB", 1.04858),
-        ("Gigabyte", "0,00104858 GB", 0.00104858),
-        ("Terabyte", "0,00000104858 TB", 1.04858e-06),
+        ("Gibibyte", "0,000976563 GiB", Decimal("0.000976563")),
+        ("Tebibyte", "0,000000953674 TiB", Decimal("9.53674E-7")),
+        ("Kilobyte", "1.048,58 kB", Decimal("1048.58")),
+        ("Megabyte", "1,04858 MB", Decimal("1.04858")),
+        ("Gigabyte", "0,00104858 GB", Decimal("0.00104858")),
+        ("Terabyte", "0,00000104858 TB", Decimal("1.04858e-06")),
         ("Bit", "8.388.608 b", 8388608),
     ]
 
@@ -993,19 +1023,19 @@ def test_data_amount_items_have_one_row_per_unit():
     assert rows["GB"] == 1000
     assert rows["B"] == 10**12
     assert rows["b"] == 8 * 10**12
-    assert rows["GiB"] == 931.323
+    assert rows["GiB"] == Decimal("931.323")
 
 
 def test_file_size_items():
     assert items(run(mod_it, "bilddateigroesse", [24, 1920, 1080])) == [
         ("Byte", "6.220.800 B", 6220800),
-        ("Binärpräfix", "5,93262 MiB", 5.93262),
-        ("Dezimalpräfix", "6,2208 MB", 6.2208),
+        ("Binärpräfix", "5,93262 MiB", Decimal("5.93262")),
+        ("Dezimalpräfix", "6,2208 MB", Decimal("6.2208")),
     ]
     assert items(run(mod_it, "videodateigroesse", [24, 1920, 1080, 25, 10])) == [
         ("Byte", "1.555.200.000 B", 1555200000),
-        ("Binärpräfix", "1,44839 GiB", 1.44839),
-        ("Dezimalpräfix", "1,5552 GB", 1.5552),
+        ("Binärpräfix", "1,44839 GiB", Decimal("1.44839")),
+        ("Dezimalpräfix", "1,5552 GB", Decimal("1.5552")),
     ]
 
 
@@ -1013,8 +1043,8 @@ def test_currency_items(monkeypatch):
     fake_network(monkeypatch, frankfurter={"rates": {"USD": 1.1165}})
     result = run(mod_finance, "waehrung", [currency("EUR"), currency("USD"), 100])
     assert items(result) == [
-        ("Zielbetrag", "111,65 USD", 111.65),
-        ("Wechselkurs", "1 EUR = 1,1165 USD", 1.1165),
+        ("Zielbetrag", "111,65 USD", Decimal("111.65")),
+        ("Wechselkurs", "1 EUR = 1,1165 USD", Decimal("1.1165")),
     ]
     same = run(mod_finance, "waehrung", [currency("EUR"), currency("EUR"), 100])
     assert items(same) == [("Zielbetrag", "100,00 EUR", 100), ("Wechselkurs", "1 EUR = 1 EUR", 1)]

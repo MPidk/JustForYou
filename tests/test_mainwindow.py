@@ -3,6 +3,7 @@ import re
 import threading
 import time
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +26,7 @@ from branchenmodule import mod_finance
 from eingabemodul.input_dialog import InputDialog
 from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import SideCalculatorDialog
-from grundrechner.mod_calcbase import CalculationError
+from grundrechner.mod_calcbase import CalculationError, to_decimal
 from mainwindow import mainwindow
 from mainwindow.appearance_dialog import Appearance, AppearanceDialog
 from mainwindow.mainwindow import (
@@ -137,7 +138,7 @@ def asked(monkeypatch):
         if reply is None:
             panel.cancelled.emit()
         else:
-            panel.finished.emit(list(reply))
+            panel.finished.emit([to_decimal(value) for value in reply])
 
     monkeypatch.setattr(InputPanel, "start", fake_start)
     return SimpleNamespace(calls=calls, replies=replies)
@@ -480,7 +481,9 @@ CHART_HISTORY = [(date(2026, 8, 20) + timedelta(days=i), 180.0 + i * 0.75) for i
 
 
 def start_stock(window, asked, monkeypatch, history_result):
-    monkeypatch.setattr(mod_finance, "stock_quote", lambda _symbol, _timeout=0: (210.75, 1.0))
+    monkeypatch.setattr(
+        mod_finance, "stock_quote", lambda _symbol, _timeout=0: (Decimal("210.75"), Decimal(1))
+    )
     monkeypatch.setattr(mod_finance, "stock_history", history_result)
     asked.replies["aktienkurs"] = [choice(window, MOD_FINANCE, "aktienkurs", 0, "SAP.DE")]
     function_button(window, MOD_FINANCE, "aktienkurs").click()
@@ -925,7 +928,10 @@ def test_module_result_saves_its_single_values(window, asked):
     asked.replies["prozent_dazu"] = [200, 19]
     function_button(window, MOD_PERCENT, "prozent_dazu").click()
     stored = window.connection.execute("SELECT items FROM CALCULATIONS;").fetchone()[0]
-    assert json.loads(stored) == [["Vermehrter Grundwert", "238", 238], ["Prozentwert", "38", 38]]
+    assert json.loads(stored) == [
+        ["Vermehrter Grundwert", "238", "238"],
+        ["Prozentwert", "38", "38"],
+    ]
     labels = [item.label for item in entry_index(window, 0, 0).data(ITEMS_ROLE)]
     assert labels == ["Vermehrter Grundwert", "Prozentwert"]
 
@@ -975,7 +981,7 @@ def test_long_primes_list_is_stored_only_once(window, asked):
     asked.replies["primzahlen"] = [0, 1000]
     function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
     stored = window.connection.execute("SELECT items FROM CALCULATIONS;").fetchone()[0]
-    assert json.loads(stored) == [["Anzahl", "168", 168]]
+    assert json.loads(stored) == [["Anzahl", "168", "168"]]
 
 
 def test_old_entry_without_items_offers_its_plain_number(window):
@@ -1008,7 +1014,7 @@ def test_old_entry_with_text_result_only_shows_hint(window):
      ("-1 1/2", -1.5), ("1/0", None), ("238 €", None), ("1.024", None), ("", None)],
 )
 def test_plain_result_reads_only_pure_numbers(result, expected):
-    assert Mainwindow._plain_result(result) == expected
+    assert Mainwindow._plain_result(result) == (None if expected is None else to_decimal(expected))
 
 
 def test_answer_is_saved_as_number(window):
@@ -1743,7 +1749,7 @@ def test_history_entry_with_several_values_asks_during_input(window, picks):
     panel = start(window, MOD_PERCENT, "prozent_dazu")
     picks.index = 1
     window._history_clicked(entry_index(window, 0, 0))
-    assert picks.offered == [[("Rate", 1054.99), ("Zinsen gesamt", 659.89)]]
+    assert picks.offered == [[("Rate", Decimal("1054.99")), ("Zinsen gesamt", Decimal("659.89"))]]
     assert panel.le_value.text() == "659,89"
     assert panel.values() == []
 

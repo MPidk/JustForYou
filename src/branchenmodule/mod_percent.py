@@ -1,6 +1,7 @@
 """Branchenmodul Prozentrechnung (/F200/–/F250/), Referenz für alle weiteren Module."""
 
 from collections.abc import Sequence
+from decimal import Decimal
 
 from grundrechner.mod_calcbase import (
     BranchFunction,
@@ -11,9 +12,12 @@ from grundrechner.mod_calcbase import (
     ResultItem,
     format_euro,
     format_number,
+    is_representable,
     round_cents,
     round_significant,
 )
+
+HUNDRED = Decimal(100)
 
 GRUNDWERT = ParameterDef("Grundwert", minimum=0)
 GRUNDWERT_POSITIV = ParameterDef("Grundwert", minimum=0, minimum_exclusive=True)
@@ -25,31 +29,33 @@ BRUTTOPREIS = ParameterDef("Bruttopreis", unit="€", minimum=0)
 MWST_SATZ = ParameterDef("MwSt-Satz", unit="%", minimum=0)
 
 
-def _finite(value: float) -> float:
-    if value != value or value in (float("inf"), float("-inf")):
+def _finite(value: Decimal) -> Decimal:
+    if not is_representable(value):
         raise CalculationError("Das Ergebnis ist zu groß und kann nicht dargestellt werden.")
     return value
 
 
-def _rounded(value: float) -> float:
+def _rounded(value: Decimal) -> Decimal:
     return round_significant(_finite(value))
 
 
-def _base_task(title: str, values: Sequence[float]) -> str:
+def _base_task(title: str, values: Sequence[Decimal]) -> str:
     return (
         f"{title}: Grundwert {format_number(values[0])}, "
         f"Prozentsatz {format_number(values[1])} %"
     )
 
 
-def _number(label: str, value: float, unit: str = "") -> ResultItem:
+def _number(label: str, value: Decimal, unit: str = "") -> ResultItem:
     return ResultItem(label, format_number(value) + (f" {unit}" if unit else ""), value)
 
 
-def _changed_base(title: str, label: str, values: Sequence[float], sign: int) -> FunctionResult:
+def _changed_base(
+    title: str, label: str, values: Sequence[Decimal], sign: int
+) -> FunctionResult:
     base, rate = values
-    part = _rounded(base * rate / 100)
-    result = _rounded(base + sign * base * rate / 100)
+    part = _rounded(base * rate / HUNDRED)
+    result = _rounded(base + sign * base * rate / HUNDRED)
     return FunctionResult(
         _base_task(title, values),
         format_number(result),
@@ -58,17 +64,17 @@ def _changed_base(title: str, label: str, values: Sequence[float], sign: int) ->
     )
 
 
-def _prozent_dazu(values: Sequence[float]) -> FunctionResult:
+def _prozent_dazu(values: Sequence[Decimal]) -> FunctionResult:
     return _changed_base("% dazu", "Vermehrter Grundwert", values, 1)
 
 
-def _prozent_weg(values: Sequence[float]) -> FunctionResult:
+def _prozent_weg(values: Sequence[Decimal]) -> FunctionResult:
     return _changed_base("% weg", "Verminderter Grundwert", values, -1)
 
 
-def _prozent_davon(values: Sequence[float]) -> FunctionResult:
+def _prozent_davon(values: Sequence[Decimal]) -> FunctionResult:
     base, rate = values
-    result = _rounded(base * rate / 100)
+    result = _rounded(base * rate / HUNDRED)
     return FunctionResult(
         _base_task("% davon", values),
         format_number(result),
@@ -77,9 +83,9 @@ def _prozent_davon(values: Sequence[float]) -> FunctionResult:
     )
 
 
-def _prozent_satz(values: Sequence[float]) -> FunctionResult:
+def _prozent_satz(values: Sequence[Decimal]) -> FunctionResult:
     base, part = values
-    result = _rounded(part / base * 100)
+    result = _rounded(part / base * HUNDRED)
     task = f"% Satz: Grundwert {format_number(base)}, Prozentwert {format_number(part)}"
     return FunctionResult(
         task, f"{format_number(result)} %", result, items=(_number("Prozentsatz", result, "%"),)
@@ -87,7 +93,12 @@ def _prozent_satz(values: Sequence[float]) -> FunctionResult:
 
 
 def _vat_result(
-    title: str, given: str, wanted: str, values: Sequence[float], price: float, tax: float
+    title: str,
+    given: str,
+    wanted: str,
+    values: Sequence[Decimal],
+    price: Decimal,
+    tax: Decimal,
 ) -> FunctionResult:
     return FunctionResult(
         f"{title}: {given} {format_number(values[0])} €, MwSt-Satz {format_number(values[1])} %",
@@ -100,16 +111,16 @@ def _vat_result(
     )
 
 
-def _brutto_aus_netto(values: Sequence[float]) -> FunctionResult:
+def _brutto_aus_netto(values: Sequence[Decimal]) -> FunctionResult:
     net, rate = values
-    tax = round_cents(_finite(net * rate / 100))
+    tax = round_cents(_finite(net * rate / HUNDRED))
     gross = round_cents(_finite(net + tax))
     return _vat_result("Brutto aus Netto", "Nettopreis", "Bruttopreis", values, gross, tax)
 
 
-def _netto_aus_brutto(values: Sequence[float]) -> FunctionResult:
+def _netto_aus_brutto(values: Sequence[Decimal]) -> FunctionResult:
     gross, rate = values
-    net = round_cents(_finite(gross / (1 + rate / 100)))
+    net = round_cents(_finite(gross / (1 + rate / HUNDRED)))
     tax = round_cents(gross - net)
     return _vat_result("Netto aus Brutto", "Bruttopreis", "Nettopreis", values, net, tax)
 

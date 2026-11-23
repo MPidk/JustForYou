@@ -1,30 +1,58 @@
 from __future__ import annotations
 
+import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 SIGNIFICANT_DIGITS = 6
+MAX_VALUE = Decimal(repr(sys.float_info.max))
+CENT = Decimal("0.01")
+
+type NumberLike = Decimal | float | int
 
 
-def round_significant(value: float, digits: int = SIGNIFICANT_DIGITS) -> float:
-    if value == 0:
-        return 0.0
-    number = Decimal(str(value))
+def to_decimal(value: NumberLike) -> Decimal:
+    """
+    Zahl als ``Decimal`` (/M110/).
+
+    Ein ``float`` wird über seine kürzeste Darstellung umgewandelt (``0.1`` wird
+    ``Decimal("0.1")``, nicht die binäre Näherung).
+    """
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, float):
+        return Decimal(repr(value))
+    return Decimal(value)
+
+
+def is_representable(value: Decimal) -> bool:
+    """True für endliche Zahlen im Bereich, den auch der Grundrechner darstellt."""
+    return value.is_finite() and abs(value) <= MAX_VALUE
+
+
+def round_significant(value: NumberLike, digits: int = SIGNIFICANT_DIGITS) -> Decimal:
+    """Auf ``digits`` signifikante Stellen runden, kaufmännisch (ROUND_HALF_UP)."""
+    number = to_decimal(value)
+    if number.is_zero():
+        return Decimal(0)
     exponent = number.adjusted() - digits + 1
-    return float(number.quantize(Decimal(1).scaleb(exponent), rounding=ROUND_HALF_UP))
+    return number.quantize(Decimal(1).scaleb(exponent), rounding=ROUND_HALF_UP)
 
 
-def round_cents(value: float) -> float:
-    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+def round_cents(value: NumberLike) -> Decimal:
+    """Auf Cent runden, kaufmännisch (ROUND_HALF_UP)."""
+    return to_decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def format_number(value: float) -> str:
-    if value == 0:
+def format_number(value: NumberLike) -> str:
+    """Zahl mit Dezimalkomma, ab 10^15 oder unter 10^-9 in E-Schreibweise."""
+    number = to_decimal(value)
+    if number.is_zero():
         return "0"
-    number = Decimal(str(abs(value))).normalize()
-    sign = "-" if value < 0 else ""
+    sign = "-" if number < 0 else ""
+    number = abs(number).normalize()
     exponent = number.adjusted()
     if exponent >= 15 or exponent <= -10:
         digits = "".join(str(digit) for digit in number.as_tuple().digits)
@@ -33,18 +61,19 @@ def format_number(value: float) -> str:
     return sign + format(number, "f").replace(".", ",")
 
 
-def format_plain(value: float) -> str:
+def format_plain(value: NumberLike) -> str:
     """Zahl ohne Exponentschreibweise mit Dezimalkomma, z. B. für Ans in Ausdrücken."""
-    text = format(Decimal(repr(float(value))).normalize(), "f")
+    text = format(to_decimal(value).normalize(), "f")
     return text.replace("-", "−").replace(".", ",")
 
 
-def format_cents(value: float) -> str:
-    rounded = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return format(rounded, "f").replace(".", ",")
+def format_cents(value: NumberLike) -> str:
+    """Betrag auf Cent gerundet mit Dezimalkomma, z. B. „12,50“."""
+    return format(round_cents(value), "f").replace(".", ",")
 
 
-def format_euro(value: float) -> str:
+def format_euro(value: NumberLike) -> str:
+    """Betrag in Euro, z. B. „12,50 €“."""
     return f"{format_cents(value)} €"
 
 
@@ -109,8 +138,8 @@ class ParameterDef:
 
     name: str
     unit: str = ""
-    minimum: float | None = None
-    maximum: float | None = None
+    minimum: Decimal | int | None = None
+    maximum: Decimal | int | None = None
     minimum_exclusive: bool = False
     integer: bool = False
     digits: str = DECIMAL_DIGITS
@@ -144,16 +173,17 @@ class ParameterDef:
             return f"{kind} bis {high}{unit}"
         return kind
 
-    def check(self, value: float) -> None:
+    def check(self, value: Decimal) -> None:
         """Prüft den Wert gegen den Definitionsbereich (/F130/)."""
-        if value != value or value in (float("inf"), float("-inf")):
+        if not is_representable(value):
             raise ValidationError(f"{self.name}: Bitte eine gültige Zahl eingeben.")
+        whole = value == value.to_integral_value()
         if self.choices:
-            if value != int(value) or not 0 <= value < len(self.choices):
+            if not whole or not 0 <= value < len(self.choices):
                 raise ValidationError(f"{self.name}: Bitte eine Auswahl treffen.")
             return
         problem = (
-            (self.integer and value != int(value))
+            (self.integer and not whole)
             or (self.minimum is not None and value < self.minimum)
             or (self.minimum is not None and self.minimum_exclusive and value == self.minimum)
             or (self.maximum is not None and value > self.maximum)
@@ -183,7 +213,7 @@ class ResultItem:
 
     label: str
     text: str
-    value: float | None = None
+    value: Decimal | None = None
     entries: tuple[str, ...] = ()
 
 
@@ -202,7 +232,7 @@ class FunctionResult:
 
     task: str
     result: str
-    value: float
+    value: Decimal
     extra: object = None
     items: tuple[ResultItem, ...] = ()
 
@@ -228,14 +258,14 @@ class BranchFunction:
     description: str
     help_text: str
     parameters: tuple[ParameterDef, ...]
-    compute: Callable[[Sequence[float]], FunctionResult]
+    compute: Callable[[Sequence[Decimal]], FunctionResult]
     repeat_last: bool = False
-    adjust: Callable[[int, Sequence[float], ParameterDef], ParameterDef] | None = None
-    check: Callable[[Sequence[float]], None] | None = None
+    adjust: Callable[[int, Sequence[Decimal], ParameterDef], ParameterDef] | None = None
+    check: Callable[[Sequence[Decimal]], None] | None = None
     background: bool = False
     list_input: bool = False
 
-    def parameter(self, index: int, values: Sequence[float]) -> ParameterDef:
+    def parameter(self, index: int, values: Sequence[Decimal]) -> ParameterDef:
         """Parameter Nummer ``index`` (ab 0) nach den bisherigen ``values``."""
         if index >= len(self.parameters) and not self.repeat_last:
             raise IndexError(index)
@@ -248,7 +278,7 @@ class BranchFunction:
         """True, wenn mit ``count`` Werten gerechnet werden kann."""
         return count >= len(self.parameters)
 
-    def run(self, values: Sequence[float]) -> FunctionResult:
+    def run(self, values: Sequence[Decimal]) -> FunctionResult:
         """Prüft alle Werte erneut und rechnet."""
         if not self.is_complete(len(values)):
             raise ValidationError("Es fehlen noch Eingaben.")

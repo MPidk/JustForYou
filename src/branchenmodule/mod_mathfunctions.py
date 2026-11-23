@@ -7,6 +7,7 @@ wandelt mit „a/b ⇄ ,“ schon jedes Ergebnis in einen Bruch um.
 
 import math
 from collections.abc import Sequence
+from decimal import Decimal
 
 from grundrechner.mod_calcbase import (
     BranchFunction,
@@ -17,11 +18,14 @@ from grundrechner.mod_calcbase import (
     ResultItem,
     ValidationError,
     format_number,
+    is_representable,
     round_significant,
 )
 
 MAX_FACTORIAL = 170
 MAX_PRIME_LIMIT = 1_000_000
+HERON_TOLERANCE = Decimal("1E-25")
+TOO_LARGE = "Das Ergebnis ist zu groß und kann nicht dargestellt werden."
 
 ZAHL_N = ParameterDef("n", minimum=0, maximum=MAX_FACTORIAL, integer=True)
 RADIKAND = ParameterDef("Radikand x", minimum=0)
@@ -39,33 +43,34 @@ def factorial(number: int) -> int:
     return result
 
 
-def square_root(value: float) -> float:
+def square_root(value: Decimal) -> Decimal:
     """Quadratwurzel nach dem Heron-Verfahren."""
     if value < 0:
         raise ValidationError("Die Quadratwurzel einer negativen Zahl ist nicht definiert.")
     if value == 0:
-        return 0.0
+        return Decimal(0)
 
-    approximation = value if value >= 1 else 1.0
+    approximation = value if value >= 1 else Decimal(1)
     for _ in range(2000):
         next_value = (approximation + value / approximation) / 2
-        if abs(next_value - approximation) <= 1e-15 * next_value:
+        if abs(next_value - approximation) <= HERON_TOLERANCE * next_value:
             return next_value
         approximation = next_value
     return approximation
 
 
-def power_value(base: float, exponent: float) -> float:
+def power_value(base: Decimal, exponent: Decimal) -> Decimal:
     """Potenz mit Prüfung des Definitionsbereichs."""
     _check_power((base, exponent))
+    if exponent == 0:
+        return Decimal(1)
+    whole = exponent == exponent.to_integral_value()
     try:
-        result = float(base) ** float(exponent)
-    except OverflowError as error:
-        raise CalculationError(
-            "Das Ergebnis ist zu groß und kann nicht dargestellt werden."
-        ) from error
-    if result != result or result in (float("inf"), float("-inf")):
-        raise CalculationError("Das Ergebnis ist zu groß und kann nicht dargestellt werden.")
+        result = base ** (int(exponent) if whole else exponent)
+    except ArithmeticError as error:
+        raise CalculationError(TOO_LARGE) from error
+    if not is_representable(result):
+        raise CalculationError(TOO_LARGE)
     return result
 
 
@@ -108,7 +113,7 @@ def primes_between(lower: int, upper: int) -> list[int]:
     return [number for number in range(max(lower, 2), upper + 1) if sieve[number]]
 
 
-def whole_limits(lower: float, upper: float) -> tuple[int, int]:
+def whole_limits(lower: Decimal, upper: Decimal) -> tuple[int, int]:
     """
     Grenzen mit Komma auf die ganzen Zahlen dazwischen bringen.
 
@@ -119,54 +124,54 @@ def whole_limits(lower: float, upper: float) -> tuple[int, int]:
     return math.ceil(lower), math.floor(upper)
 
 
-def _check_power(values: Sequence[float]) -> None:
+def _check_power(values: Sequence[Decimal]) -> None:
     if len(values) < 2:
         return
     base, exponent = values[0], values[1]
     if base == 0 and exponent < 0:
         raise ValidationError("0 kann nicht mit einem negativen Exponenten potenziert werden.")
-    if base < 0 and exponent != int(exponent):
+    if base < 0 and exponent != exponent.to_integral_value():
         raise ValidationError(
             "Eine negative Basis ist nur mit ganzzahligem Exponenten definiert."
         )
 
 
-def _check_primes(values: Sequence[float]) -> None:
+def _check_primes(values: Sequence[Decimal]) -> None:
     if len(values) >= 2 and values[0] > values[1]:
         raise ValidationError("Die Untergrenze darf nicht über der Obergrenze liegen.")
 
 
-def _single(task: str, result: float) -> FunctionResult:
+def _single(task: str, result: Decimal) -> FunctionResult:
     text = format_number(result)
     return FunctionResult(task, text, result, items=(ResultItem("Ergebnis", text, result),))
 
 
-def _fakultaet(values: Sequence[float]) -> FunctionResult:
+def _fakultaet(values: Sequence[Decimal]) -> FunctionResult:
     number = int(values[0])
-    return _single(f"Fakultät: {number}!", round_significant(float(factorial(number))))
+    return _single(f"Fakultät: {number}!", round_significant(factorial(number)))
 
 
-def _quadratwurzel(values: Sequence[float]) -> FunctionResult:
+def _quadratwurzel(values: Sequence[Decimal]) -> FunctionResult:
     result = round_significant(square_root(values[0]))
     return _single(f"Quadratwurzel: √{format_number(values[0])}", result)
 
 
-def _potenz(values: Sequence[float]) -> FunctionResult:
+def _potenz(values: Sequence[Decimal]) -> FunctionResult:
     base, exponent = values
     result = round_significant(power_value(base, exponent))
     return _single(f"Potenz: {format_number(base)} hoch {format_number(exponent)}", result)
 
 
-def _primzahlen(values: Sequence[float]) -> FunctionResult:
+def _primzahlen(values: Sequence[Decimal]) -> FunctionResult:
     found = primes_between(*whole_limits(values[0], values[1]))
     entries = tuple(map(str, found))
     text = ", ".join(entries) if found else "keine Primzahl"
     return FunctionResult(
         f"Primzahlen von {format_number(values[0])} bis {format_number(values[1])}",
         text,
-        float(len(found)),
+        Decimal(len(found)),
         items=(
-            ResultItem("Anzahl", str(len(found)), float(len(found))),
+            ResultItem("Anzahl", str(len(found)), Decimal(len(found))),
             ResultItem("Primzahlen", text, None, entries),
         ),
     )
