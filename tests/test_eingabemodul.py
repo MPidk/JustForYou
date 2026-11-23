@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 
 import pytest
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -179,6 +180,12 @@ def press(widget, *names):
 def enter(panel, text):
     panel.le_value.setText(text)
     panel.btn_ok.click()
+
+
+def test_parse_number_is_exact_decimal():
+    assert parse_number("0,1") == Decimal("0.1")
+    assert parse_number("526,55") == Decimal("526.55")
+    assert isinstance(parse_number("3"), Decimal)
 
 
 def test_parse_number_reads_german_decimal_comma():

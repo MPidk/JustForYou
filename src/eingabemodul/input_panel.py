@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable
+from decimal import Decimal
 from functools import partial
 from typing import override
 
@@ -23,9 +24,11 @@ from grundrechner.mod_calcbase import (
     DECIMAL_DIGITS,
     BranchFunction,
     CalculatorError,
+    NumberLike,
     ParameterDef,
     ValidationError,
     format_number,
+    to_decimal,
 )
 
 SideCallback = Callable[[str, str], None]
@@ -82,14 +85,14 @@ KEYPAD = (
 )
 
 
-def parse_number(text: str) -> float:
+def parse_number(text: str) -> Decimal:
     """Liest eine Zahl mit deutschem Dezimalkomma; Punkt gilt ebenfalls als Komma."""
     cleaned = text.strip().replace(".", ",").replace("−", "-").replace("e", "E")
     if not cleaned:
         raise ValidationError("Bitte einen Wert eingeben.")
     if NUMBER.fullmatch(cleaned) is None:
         raise ValidationError(f"„{text.strip()}“ ist keine gültige Zahl.")
-    return float(cleaned.replace(",", "."))
+    return Decimal(cleaned.replace(",", "."))
 
 
 def list_entries(text: str) -> list[tuple[int, str]]:
@@ -109,7 +112,7 @@ def parameter_title(parameter: ParameterDef) -> str:
     return parameter.name
 
 
-def format_value(parameter: ParameterDef, value: float) -> str:
+def format_value(parameter: ParameterDef, value: Decimal) -> str:
     """Eingegebener Wert so, wie ihn der Benutzer kennt: Auswahltext oder Zahl mit Einheit."""
     if parameter.choices and 0 <= int(value) < len(parameter.choices):
         return parameter.choices[int(value)]
@@ -142,7 +145,7 @@ class InputPanel(QtWidgets.QWidget):
         self.function: BranchFunction | None = None
         self.on_side_calculation: SideCallback | None = None
         self._active = False
-        self._values: list[float] = []
+        self._values: list[Decimal] = []
         self._entries: list[str] = []
         self._parameter: ParameterDef | None = None
         self._restyle_timer = QtCore.QTimer(self)
@@ -183,7 +186,7 @@ class InputPanel(QtWidgets.QWidget):
         """True, solange eine Eingabe läuft (zwischen ``start`` und finished/cancelled)."""
         return self._active
 
-    def values(self) -> list[float]:
+    def values(self) -> list[Decimal]:
         """Die bisher gültig eingegebenen Werte; nach dem Abschluss alle Werte."""
         return list(self._values)
 
@@ -196,7 +199,7 @@ class InputPanel(QtWidgets.QWidget):
         parameter = self.current_parameter()
         return parameter is not None and not parameter.choices
 
-    def offer_value(self, value: float) -> bool:
+    def offer_value(self, value: NumberLike) -> bool:
         """
         Setzt einen Wert von außen (z. B. aus der Ergebnisliste) deutsch formatiert ins Feld.
 
@@ -211,6 +214,7 @@ class InputPanel(QtWidgets.QWidget):
         if parameter.choices:
             self.show_choice_hint()
             return False
+        value = to_decimal(value)
         try:
             parameter.check(value)
         except CalculatorError as error:
@@ -468,7 +472,7 @@ class InputPanel(QtWidgets.QWidget):
         number = index - count + 2
         return f"{parameter.name} {number} · beliebig viele, abschließen mit „Fertig“"
 
-    def _entry_text(self, index: int, parameter: ParameterDef, value: float) -> str:
+    def _entry_text(self, index: int, parameter: ParameterDef, value: Decimal) -> str:
         function = self._require_function()
         name = parameter.name
         count = len(function.parameters)
@@ -600,7 +604,7 @@ class InputPanel(QtWidgets.QWidget):
         parameter = self.current_parameter()
         if parameter is None or not parameter.choices:
             return False
-        return self._commit(float(index))
+        return self._commit(Decimal(index))
 
     def choose_selected(self) -> bool:
         """„OK“ neben der Auswahlliste: den gewählten Eintrag übernehmen."""
@@ -635,7 +639,7 @@ class InputPanel(QtWidgets.QWidget):
         self._set_idle()
         self.finished.emit(values)
 
-    def _problem(self, parameter: ParameterDef, values: list[float], value: float) -> str:
+    def _problem(self, parameter: ParameterDef, values: list[Decimal], value: Decimal) -> str:
         """Fehlermeldung, wenn ``value`` nach ``values`` nicht erlaubt ist, sonst ''."""
         try:
             parameter.check(value)
@@ -652,7 +656,7 @@ class InputPanel(QtWidgets.QWidget):
                 return str(error)
         return ""
 
-    def _commit(self, value: float) -> bool:
+    def _commit(self, value: Decimal) -> bool:
         function = self._require_function()
         parameter = self.current_parameter()
         if parameter is None:
@@ -695,7 +699,7 @@ class InputPanel(QtWidgets.QWidget):
         self._show_parameter()
         return True
 
-    def _add_value(self, value: float) -> None:
+    def _add_value(self, value: Decimal) -> None:
         function = self._require_function()
         index = len(self._values)
         parameter = function.parameter(index, self._values)
@@ -751,7 +755,7 @@ class InputPanel(QtWidgets.QWidget):
             dialog.deleteLater()
         self.le_value.setFocus()
 
-    def _put_value(self, value: float) -> None:
+    def _put_value(self, value: NumberLike) -> None:
         """Wert ins Feld schreiben; bei einer Liste als weiteren Eintrag anhängen."""
         text = format_number(value)
         current = self.le_value.text().strip()

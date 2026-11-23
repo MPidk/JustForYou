@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
+from decimal import Decimal
 
 from grundrechner.mod_calcbase import (
     DECIMAL_DIGITS,
@@ -19,17 +20,18 @@ BINARY_UNITS = ("B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB")
 DECIMAL_UNITS = ("B", "kB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB")
 DATA_UNITS = ("b", "B", "kB", "KiB", "MB", "MiB", "GB", "GiB", "TB", "TiB")
 UNIT_FACTORS = {
-    "b": 1 / 8,
-    "B": 1,
-    "kB": 1000,
-    "KiB": 1024,
-    "MB": 1000**2,
-    "MiB": 1024**2,
-    "GB": 1000**3,
-    "GiB": 1024**3,
-    "TB": 1000**4,
-    "TiB": 1024**4,
+    "b": Decimal("0.125"),
+    "B": Decimal(1),
+    "kB": Decimal(1000),
+    "KiB": Decimal(1024),
+    "MB": Decimal(1000**2),
+    "MiB": Decimal(1024**2),
+    "GB": Decimal(1000**3),
+    "GiB": Decimal(1024**3),
+    "TB": Decimal(1000**4),
+    "TiB": Decimal(1024**4),
 }
+BITS_PER_BYTE = 8
 UNIT_NAMES = {
     "b": "Bit",
     "B": "Byte",
@@ -66,12 +68,13 @@ DATENMENGE = ParameterDef("Wert", minimum=0, maximum=MAX_NUMBER)
 EINHEIT = ParameterDef("Einheit", choices=DATA_UNITS)
 
 
-def format_grouped(value: float) -> str:
+def _whole(value: Decimal) -> bool:
+    return value == value.to_integral_value() and abs(value) <= MAX_NUMBER
+
+
+def format_grouped(value: Decimal) -> str:
     """Zahl mit Tausenderpunkten; ganze Zahlen exakt, sonst sechs signifikante Stellen."""
-    if value == int(value) and abs(value) <= MAX_NUMBER:
-        text = str(int(value))
-    else:
-        text = format_number(round_significant(value))
+    text = str(int(value)) if _whole(value) else format_number(round_significant(value))
     if "E" in text:
         return text
     sign = "-" if text.startswith("-") else ""
@@ -84,14 +87,14 @@ def format_grouped(value: float) -> str:
     return sign + ".".join(groups) + comma + fraction
 
 
-def shown_value(value: float) -> float:
+def shown_value(value: Decimal) -> Decimal:
     """Zahlenwert so, wie ``format_grouped`` ihn anzeigt (für ``ResultItem.value``)."""
-    if value == int(value) and abs(value) <= MAX_NUMBER:
-        return float(value)
+    if _whole(value):
+        return value
     return round_significant(value)
 
 
-def _scale(value: float, factor: int, units: tuple[str, ...]) -> tuple[float, str]:
+def _scale(value: Decimal, factor: int, units: tuple[str, ...]) -> tuple[Decimal, str]:
     index = 0
     while value >= factor and index < len(units) - 1:
         value /= factor
@@ -99,16 +102,16 @@ def _scale(value: float, factor: int, units: tuple[str, ...]) -> tuple[float, st
     return value, units[index]
 
 
-def _scaled(value: float, factor: int, units: tuple[str, ...]) -> str:
+def _scaled(value: Decimal, factor: int, units: tuple[str, ...]) -> str:
     scaled, unit = _scale(value, factor, units)
     return f"{format_grouped(scaled)} {unit}"
 
 
-def _amount(label: str, value: float, unit: str) -> ResultItem:
+def _amount(label: str, value: Decimal, unit: str) -> ResultItem:
     return ResultItem(label, f"{format_grouped(value)} {unit}", shown_value(value))
 
 
-def size_text(size: float) -> str:
+def size_text(size: Decimal) -> str:
     """Bytezahl mit Binär- und Dezimalpräfix, z. B. „1.048.576 B; 1 MiB; 1,04858 MB“."""
     parts: list[str] = []
     for part in (
@@ -121,7 +124,7 @@ def size_text(size: float) -> str:
     return "; ".join(parts)
 
 
-def size_items(size: float) -> tuple[ResultItem, ...]:
+def size_items(size: Decimal) -> tuple[ResultItem, ...]:
     """Bytezahl, Wert mit passendem Binärpräfix und Wert mit passendem Dezimalpräfix."""
     return (
         _amount("Byte", size, "B"),
@@ -130,7 +133,7 @@ def size_items(size: float) -> tuple[ResultItem, ...]:
     )
 
 
-def amount_items(size: float) -> tuple[ResultItem, ...]:
+def amount_items(size: Decimal) -> tuple[ResultItem, ...]:
     """Bytezahl in jeder Einheit, eine Zeile je Einheit (B, KiB … TiB, kB … TB, Bit)."""
     return tuple(_amount(UNIT_NAMES[unit], size / UNIT_FACTORS[unit], unit) for unit in AMOUNT_ROWS)
 
@@ -164,14 +167,14 @@ def _in_base(number: int, base: int) -> str:
     return digits + str(base).translate(SUBSCRIPTS)
 
 
-def _image_size(values: Sequence[float]) -> float:
-    size = 1.0
+def _image_size(values: Sequence[Decimal]) -> Decimal:
+    size = Decimal(1)
     for value in values:
         size *= value
-    return size / 8
+    return size / BITS_PER_BYTE
 
 
-def _bilddateigroesse(values: Sequence[float]) -> FunctionResult:
+def _bilddateigroesse(values: Sequence[Decimal]) -> FunctionResult:
     depth, width, height = (int(value) for value in values)
     size = _image_size(values)
     return FunctionResult(
@@ -182,7 +185,7 @@ def _bilddateigroesse(values: Sequence[float]) -> FunctionResult:
     )
 
 
-def _videodateigroesse(values: Sequence[float]) -> FunctionResult:
+def _videodateigroesse(values: Sequence[Decimal]) -> FunctionResult:
     depth, width, height = (int(value) for value in values[:3])
     fps, seconds = values[3], values[4]
     size = _image_size(values)
@@ -195,7 +198,9 @@ def _videodateigroesse(values: Sequence[float]) -> FunctionResult:
     )
 
 
-def _adjust_number(index: int, values: Sequence[float], parameter: ParameterDef) -> ParameterDef:
+def _adjust_number(
+    index: int, values: Sequence[Decimal], parameter: ParameterDef
+) -> ParameterDef:
     if index != 1 or not values:
         return parameter
     choice = int(values[0])
@@ -205,23 +210,23 @@ def _adjust_number(index: int, values: Sequence[float], parameter: ParameterDef)
     return replace(parameter, name=name, digits=DECIMAL_DIGITS[:base])
 
 
-def _zahlensysteme(values: Sequence[float]) -> FunctionResult:
+def _zahlensysteme(values: Sequence[Decimal]) -> FunctionResult:
     base = NUMBER_SYSTEMS[int(values[0])][1]
     typed = int(values[1])
     number = read_in_base(typed, base)
     items = tuple(
-        ResultItem(label.partition(" ")[0], _in_base(number, system_base), float(number))
+        ResultItem(label.partition(" ")[0], _in_base(number, system_base), Decimal(number))
         for label, system_base, _name in NUMBER_SYSTEMS
     )
     return FunctionResult(
         f"Zahlensysteme: {typed}{str(base).translate(SUBSCRIPTS)}",
         "; ".join(item.text for item in items),
-        float(number),
+        Decimal(number),
         items=items,
     )
 
 
-def _datenmengen(values: Sequence[float]) -> FunctionResult:
+def _datenmengen(values: Sequence[Decimal]) -> FunctionResult:
     amount, unit = values[0], DATA_UNITS[int(values[1])]
     size = amount * UNIT_FACTORS[unit]
     return FunctionResult(

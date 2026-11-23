@@ -10,6 +10,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, datetime
+from decimal import Decimal
 from time import monotonic
 from typing import Any
 from urllib.request import Request, urlopen
@@ -39,7 +40,8 @@ EXCHANGE_API_URL = "https://api.frankfurter.app/latest"
 STOCK_API_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 USER_AGENT = "Mozilla/5.0 (JustForYou-Rechner)"
 TIMEOUT = 5.0
-MAX_AMOUNT = 999_999_999_999.99
+MAX_AMOUNT = Decimal("999999999999.99")
+HUNDRED = Decimal(100)
 
 QUELLWAEHRUNG = ParameterDef("Quellwährung", choices=CURRENCIES)
 ZIELWAEHRUNG = ParameterDef("Zielwährung", choices=CURRENCIES)
@@ -52,25 +54,25 @@ def _fetch_json(request: Request | str, timeout: float, failure: str) -> Any:
         raise CalculationError(f"{failure} (Zeitüberschreitung nach {TIMEOUT:g} s).")
     try:
         with urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
+            return json.loads(response.read().decode("utf-8"), parse_float=Decimal)
     except OSError as error:
         raise CalculationError(f"{failure}.") from error
     except ValueError as error:
         raise CalculationError(f"{failure}: Die Antwort ist ungültig.") from error
 
 
-def exchange_rate(source: str, target: str, timeout: float = TIMEOUT) -> float:
+def exchange_rate(source: str, target: str, timeout: float = TIMEOUT) -> Decimal:
     """Aktueller Wechselkurs; bei gleicher Währung 1 ohne Netzzugriff."""
     if source == target:
-        return 1.0
+        return Decimal(1)
     data = _fetch_json(
         f"{EXCHANGE_API_URL}?from={source}&to={target}",
         timeout,
         "Der aktuelle Wechselkurs konnte nicht abgerufen werden",
     )
     try:
-        return float(data["rates"][target])
-    except (KeyError, TypeError, ValueError) as error:
+        return Decimal(str(data["rates"][target]))
+    except (KeyError, TypeError, ValueError, ArithmeticError) as error:
         raise CalculationError(
             "Für die gewünschte Währung wurde kein Wechselkurs geliefert."
         ) from error
@@ -88,19 +90,19 @@ def _stock_chart(symbol: str, period: str, timeout: float) -> Any:
         raise CalculationError("Für diese Aktie wurde kein Kurs geliefert.") from error
 
 
-def stock_quote(symbol: str, timeout: float = TIMEOUT) -> tuple[float, float]:
+def stock_quote(symbol: str, timeout: float = TIMEOUT) -> tuple[Decimal, Decimal]:
     """Kurs in € und Tagesentwicklung in % gegenüber dem Vortagesschluss."""
     chart = _stock_chart(symbol, "1d", timeout)
     try:
         meta = chart["meta"]
-        price = float(meta["regularMarketPrice"])
-        previous = float(meta["chartPreviousClose"])
+        price = Decimal(str(meta["regularMarketPrice"]))
+        previous = Decimal(str(meta["chartPreviousClose"]))
         currency = meta["currency"]
-    except (KeyError, TypeError, ValueError) as error:
+    except (KeyError, TypeError, ValueError, ArithmeticError) as error:
         raise CalculationError("Für diese Aktie wurde kein Kurs geliefert.") from error
     if currency != "EUR" or previous == 0:
         raise CalculationError("Für diese Aktie liegt kein Kurs in Euro vor.")
-    return round_cents(price), round_cents((price / previous - 1) * 100)
+    return round_cents(price), round_cents((price / previous - 1) * HUNDRED)
 
 
 def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, float]]:
@@ -123,7 +125,9 @@ def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, flo
     return history
 
 
-def _adjust_amount(index: int, values: Sequence[float], parameter: ParameterDef) -> ParameterDef:
+def _adjust_amount(
+    index: int, values: Sequence[Decimal], parameter: ParameterDef
+) -> ParameterDef:
     if index != 2 or not values:
         return parameter
     choice = int(values[0])
@@ -132,7 +136,7 @@ def _adjust_amount(index: int, values: Sequence[float], parameter: ParameterDef)
     return replace(parameter, unit=CURRENCIES[choice])
 
 
-def _waehrung(values: Sequence[float]) -> FunctionResult:
+def _waehrung(values: Sequence[Decimal]) -> FunctionResult:
     source, target = CURRENCIES[int(values[0])], CURRENCIES[int(values[1])]
     amount = values[2]
     rate = exchange_rate(source, target)
@@ -151,7 +155,7 @@ def _waehrung(values: Sequence[float]) -> FunctionResult:
     )
 
 
-def _aktienkurs(values: Sequence[float]) -> FunctionResult:
+def _aktienkurs(values: Sequence[Decimal]) -> FunctionResult:
     symbol = STOCKS[int(values[0])]
     deadline = monotonic() + TIMEOUT
     price, change = stock_quote(symbol, deadline - monotonic())

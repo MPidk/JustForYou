@@ -67,7 +67,7 @@ class BasicCalculator(CalculatorModule):
             )
 
         return CalculationResult(
-            value=round_significant(result),
+            value=float(round_significant(result)),
             expression=expression,
             description="Grundrechenart"
         )

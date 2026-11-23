@@ -11,14 +11,14 @@ sie ist optional, ältere Einträge haben dort NULL.
 """
 
 import json
-import math
 import os
 from collections.abc import Iterable
+from decimal import Decimal
 from pathlib import Path
 
 from sqlcipher3 import dbapi2 as sqlite
 
-from grundrechner.mod_calcbase import ResultItem
+from grundrechner.mod_calcbase import ResultItem, is_representable, to_decimal
 
 APP_NAME = "JustForYou"
 DATA_DIR_ENV = "JFY_DATA_DIR"
@@ -125,10 +125,11 @@ def migrate(connection: sqlite.Connection) -> None:
     connection.commit()
 
 
-def _json_value(value: float | None) -> float | None:
-    if value is None or not math.isfinite(value):
+def _json_value(value: Decimal | None) -> str | None:
+    """Zahlenwert exakt als Text (z. B. "1054.99"), damit nichts gerundet wird (/M110/)."""
+    if value is None or not is_representable(value):
         return None
-    return float(value)
+    return format(value.normalize(), "f")
 
 
 def items_to_json(items: Iterable[ResultItem]) -> str:
@@ -137,19 +138,26 @@ def items_to_json(items: Iterable[ResultItem]) -> str:
     return json.dumps(rows, ensure_ascii=False, allow_nan=False)
 
 
+def _stored_number(value: str | int | float | None) -> Decimal | None:
+    """Wert aus ITEMS: Text (neu) oder Zahl (ältere Einträge); unlesbar oder unendlich: None."""
+    if value is None:
+        return None
+    try:
+        number = Decimal(value) if isinstance(value, str) else to_decimal(value)
+    except ArithmeticError:
+        return None
+    return number if is_representable(number) else None
+
+
 def _item_from_row(row: object) -> ResultItem | None:
     if not isinstance(row, list) or len(row) != 3:
         return None
     label, text, value = row
     if not isinstance(label, str) or not isinstance(text, str):
         return None
-    if isinstance(value, bool) or not isinstance(value, int | float | None):
+    if isinstance(value, bool) or not isinstance(value, str | int | float | None):
         return None
-    try:
-        number = None if value is None else _json_value(float(value))
-    except OverflowError:
-        number = None
-    return ResultItem(label, text, number)
+    return ResultItem(label, text, _stored_number(value))
 
 
 def items_from_json(text: str | None) -> tuple[ResultItem, ...]:

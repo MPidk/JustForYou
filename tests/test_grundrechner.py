@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 
 from grundrechner import mod_basiccalc
@@ -10,6 +12,7 @@ from grundrechner.mod_calcbase import (
     format_number,
     round_cents,
     round_significant,
+    to_decimal,
 )
 from grundrechner.mod_fractions import (
     fraction_parts,
@@ -25,11 +28,11 @@ from grundrechner.mod_fractions import (
     [(0.3333333, 0.333333), (1234567.0, 1234570.0), (1.414215, 1.41422), (0, 0.0)],
 )
 def test_round_significant(value, expected):
-    assert round_significant(value) == expected
+    assert round_significant(value) == to_decimal(expected)
 
 
 def test_round_cents_is_commercial():
-    assert round_cents(1.005) == 1.01
+    assert round_cents(1.005) == Decimal("1.01")
 
 
 @pytest.mark.parametrize(
@@ -260,9 +263,9 @@ def test_fraction_text_custom_minus():
 
 
 def test_fraction_to_decimal():
-    assert fraction_to_decimal(1, 3) == 0.333333
-    assert fraction_to_decimal(1, 2, whole=1) == 1.5
-    assert fraction_to_decimal(3, 4, negative=True) == -0.75
+    assert fraction_to_decimal(1, 3) == Decimal("0.333333")
+    assert fraction_to_decimal(1, 2, whole=1) == Decimal("1.5")
+    assert fraction_to_decimal(3, 4, negative=True) == Decimal("-0.75")
     with pytest.raises(CalculationError, match="Division durch 0"):
         fraction_to_decimal(1, 0)
     with pytest.raises(ValidationError):

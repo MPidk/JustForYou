@@ -7,6 +7,7 @@ gleicht die Rundung aus.
 """
 
 from collections.abc import Sequence
+from decimal import Decimal
 
 from grundrechner.mod_calcbase import (
     BranchFunction,
@@ -21,9 +22,11 @@ from grundrechner.mod_calcbase import (
 )
 
 MAX_MONTHS = 1200
-MAX_AMOUNT = 999_999_999_999.99
+MAX_AMOUNT = Decimal("999999999999.99")
 MAX_INTEREST = 1000
-HALF_CENT = 0.005
+HALF_CENT = Decimal("0.005")
+MONTHS_PER_YEAR = 12
+HUNDRED = Decimal(100)
 
 KREDITBETRAG = ParameterDef(
     "Kreditbetrag", unit="€", minimum=0, minimum_exclusive=True, maximum=MAX_AMOUNT
@@ -33,19 +36,21 @@ LAUFZEIT = ParameterDef("Laufzeit", unit="Monate", minimum=1, maximum=MAX_MONTHS
 RATE = ParameterDef("Rate", unit="€", minimum=0, minimum_exclusive=True, maximum=MAX_AMOUNT)
 
 
-def _monthly_rate(interest: float) -> float:
-    return interest / 100 / 12
+def _monthly_rate(interest: Decimal) -> Decimal:
+    return interest / HUNDRED / MONTHS_PER_YEAR
 
 
 def _months_text(months: int) -> str:
     return "1 Monat" if months == 1 else f"{months} Monate"
 
 
-def _credit_task(title: str, amount: float, interest: float, last: str) -> str:
+def _credit_task(title: str, amount: Decimal, interest: Decimal, last: str) -> str:
     return f"{title}: {format_number(amount)} €, Zinsen {format_number(interest)} %, {last}"
 
 
-def _installment_plan(amount: float, interest: float, months: int) -> tuple[float, float]:
+def _installment_plan(
+    amount: Decimal, interest: Decimal, months: int
+) -> tuple[Decimal, Decimal]:
     """Rate (auf Cent) und Schlussrate bei vorgegebener Laufzeit."""
     if months < 1:
         raise ValidationError("Die Laufzeit muss mindestens 1 Monat betragen.")
@@ -76,7 +81,7 @@ def _installment_plan(amount: float, interest: float, months: int) -> tuple[floa
     return rate, final
 
 
-def _term_plan(amount: float, interest: float, rate: float) -> tuple[int, float]:
+def _term_plan(amount: Decimal, interest: Decimal, rate: Decimal) -> tuple[int, Decimal]:
     """
     Laufzeit in Monaten und Schlussrate bei vorgegebener Rate.
 
@@ -92,7 +97,7 @@ def _term_plan(amount: float, interest: float, rate: float) -> tuple[int, float]
         )
 
     balance = amount
-    rounding = 0.0
+    rounding = Decimal(0)
     for month in range(1, MAX_MONTHS + 1):
         due = round_cents(balance * (1 + monthly))
         if round_cents(due - rate) <= round_cents(rounding):
@@ -106,16 +111,16 @@ def _term_plan(amount: float, interest: float, rate: float) -> tuple[int, float]
     )
 
 
-def _total_interest(amount: float, rate: float, months: int, final: float) -> float:
-    return max(0.0, round_cents((months - 1) * rate + final - amount))
+def _total_interest(amount: Decimal, rate: Decimal, months: int, final: Decimal) -> Decimal:
+    return max(Decimal(0), round_cents((months - 1) * rate + final - amount))
 
 
-def _euro(label: str, value: float) -> ResultItem:
+def _euro(label: str, value: Decimal) -> ResultItem:
     return ResultItem(label, format_euro(value), value)
 
 
 def _plan_items(
-    first: ResultItem, amount: float, rate: float, months: int, final: float
+    first: ResultItem, amount: Decimal, rate: Decimal, months: int, final: Decimal
 ) -> tuple[ResultItem, ...]:
     """Einzelwerte eines Ratenkredits; die Schlussrate steht hier immer dabei."""
     return (
@@ -126,7 +131,12 @@ def _plan_items(
 
 
 def _plan_summary(
-    first: str, amount: float, rate: float, months: int, final: float, always_final: bool = False
+    first: str,
+    amount: Decimal,
+    rate: Decimal,
+    months: int,
+    final: Decimal,
+    always_final: bool = False,
 ) -> str:
     """
     Ergebnistext. Bei /F310/ wird die Schlussrate nur genannt, wenn sie von der
@@ -140,9 +150,9 @@ def _plan_summary(
     return "; ".join(parts)
 
 
-def _einmalige_rueckzahlung(values: Sequence[float]) -> FunctionResult:
+def _einmalige_rueckzahlung(values: Sequence[Decimal]) -> FunctionResult:
     amount, interest, months = values[0], values[1], int(values[2])
-    total_interest = round_cents(amount * interest / 100 * months / 12)
+    total_interest = round_cents(amount * interest / HUNDRED * months / MONTHS_PER_YEAR)
     repayment = round_cents(amount + total_interest)
     return FunctionResult(
         _credit_task(
@@ -154,7 +164,7 @@ def _einmalige_rueckzahlung(values: Sequence[float]) -> FunctionResult:
     )
 
 
-def _ratenkredit_laufzeit(values: Sequence[float]) -> FunctionResult:
+def _ratenkredit_laufzeit(values: Sequence[Decimal]) -> FunctionResult:
     amount, interest, months = values[0], values[1], int(values[2])
     rate, final = _installment_plan(amount, interest, months)
     return FunctionResult(
@@ -165,7 +175,7 @@ def _ratenkredit_laufzeit(values: Sequence[float]) -> FunctionResult:
     )
 
 
-def _ratenkredit_rate(values: Sequence[float]) -> FunctionResult:
+def _ratenkredit_rate(values: Sequence[Decimal]) -> FunctionResult:
     amount, interest, rate = values
     months, final = _term_plan(amount, interest, rate)
     return FunctionResult(
@@ -173,19 +183,23 @@ def _ratenkredit_rate(values: Sequence[float]) -> FunctionResult:
         _plan_summary(
             f"Laufzeit {_months_text(months)}", amount, rate, months, final, always_final=True
         ),
-        float(months),
+        Decimal(months),
         items=_plan_items(
-            ResultItem("Laufzeit", _months_text(months), float(months)), amount, rate, months, final
+            ResultItem("Laufzeit", _months_text(months), Decimal(months)),
+            amount,
+            rate,
+            months,
+            final,
         ),
     )
 
 
-def _check_installment(values: Sequence[float]) -> None:
+def _check_installment(values: Sequence[Decimal]) -> None:
     if len(values) >= 3:
         _installment_plan(values[0], values[1], int(values[2]))
 
 
-def _check_term(values: Sequence[float]) -> None:
+def _check_term(values: Sequence[Decimal]) -> None:
     if len(values) >= 3:
         _term_plan(values[0], values[1], values[2])
 

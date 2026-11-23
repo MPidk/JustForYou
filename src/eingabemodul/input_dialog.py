@@ -7,6 +7,7 @@ bleiben für Aufrufer, die modal nach Werten fragen wollen.
 """
 
 from collections.abc import Sequence
+from decimal import Decimal
 
 from PyQt6 import QtWidgets
 
@@ -71,7 +72,7 @@ class InputDialog(QtWidgets.QDialog):
         layout.addWidget(self.panel)
         self.panel.start(function, on_side_calculation)
 
-    def values(self) -> list[float]:
+    def values(self) -> list[Decimal]:
         """Die bisher gültig eingegebenen Werte, nach dem Abschluss alle."""
         return self.panel.values()
 
@@ -90,7 +91,7 @@ class InputDialog(QtWidgets.QDialog):
     def finish(self) -> bool:
         return self.panel.finish()
 
-    def _finished(self, _values: list[float]) -> None:
+    def _finished(self, _values: list[Decimal]) -> None:
         self.accept()
 
 
@@ -98,7 +99,7 @@ def ask_values(
     function: BranchFunction,
     parent: QtWidgets.QWidget | None = None,
     on_side_calculation: SideCallback | None = None,
-) -> list[float] | None:
+) -> list[Decimal] | None:
     """Fragt alle Parameter von ``function`` ab; None, wenn der Benutzer abbricht (/T80/)."""
     dialog = InputDialog(function, parent, on_side_calculation)
     try:
@@ -109,7 +110,7 @@ def ask_values(
         dialog.deleteLater()
 
 
-def _single_value(values: Sequence[float]) -> FunctionResult:
+def _single_value(values: Sequence[Decimal]) -> FunctionResult:
     return FunctionResult(task="", result=format_number(values[0]), value=values[0])
 
 
@@ -117,7 +118,7 @@ def zahl_abfragen(
     parameter: ParameterDef,
     parent: QtWidgets.QWidget | None = None,
     on_side_calculation: SideCallback | None = None,
-) -> float | None:
+) -> Decimal | None:
     """Fragt genau einen Parameter ab (Klassendiagramm: Eingabemodul.zahlAbfragen)."""
     function = BranchFunction(
         key="zahl_abfragen",

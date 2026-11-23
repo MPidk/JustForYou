@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+from decimal import Decimal
 
 import main
 import pytest
@@ -346,8 +347,8 @@ CREATE TABLE CALCULATIONS (
 """
 
 SAMPLE_ITEMS = (
-    ResultItem("Binär", "1010₂", 10.0),
-    ResultItem("Rate", "1054,99 €", 1054.99),
+    ResultItem("Binär", "1010₂", Decimal(10)),
+    ResultItem("Rate", "1054,99 €", Decimal("1054.99")),
     ResultItem("Note", "2-", None),
 )
 
@@ -453,8 +454,8 @@ def test_migration_error_is_not_reported_as_wrong_password(tmp_path, monkeypatch
 def test_items_json_round_trip():
     text = items_to_json(SAMPLE_ITEMS)
     assert json.loads(text) == [
-        ["Binär", "1010₂", 10.0],
-        ["Rate", "1054,99 €", 1054.99],
+        ["Binär", "1010₂", "10"],
+        ["Rate", "1054,99 €", "1054.99"],
         ["Note", "2-", None],
     ]
     assert "₂" in text
@@ -464,8 +465,16 @@ def test_items_json_round_trip():
 
 
 def test_items_to_json_stores_non_finite_values_as_null():
-    text = items_to_json([ResultItem("a", "x", float("nan")), ResultItem("b", "y", float("inf"))])
+    text = items_to_json(
+        [ResultItem("a", "x", Decimal("NaN")), ResultItem("b", "y", Decimal("Infinity"))]
+    )
     assert json.loads(text) == [["a", "x", None], ["b", "y", None]]
+
+
+def test_items_to_json_stores_exact_decimal_text():
+    text = items_to_json([ResultItem("Rate", "1054,99 €", Decimal("1054.99"))])
+    assert json.loads(text) == [["Rate", "1054,99 €", "1054.99"]]
+    assert items_from_json(text)[0].value == Decimal("1054.99")
 
 
 @pytest.mark.parametrize(
@@ -479,18 +488,21 @@ def test_items_from_json_tolerates_broken_values(text):
 def test_items_from_json_skips_invalid_entries():
     text = (
         '[["Rate", "1,00 €", 1], ["nur zwei", "x"], [1, "x", 1], ["a", 2, 1], '
-        '["Wahr", "x", true], ["Text", "x", "1"], ["Note", "2-", null], '
+        '["Wahr", "x", true], ["Text", "x", "1.5"], ["Kaputt", "x", "abc"], '
+        '["Liste", "x", [1]], ["Note", "2-", null], '
         '["NaN", "x", NaN], ["Unendlich", "x", 1e999], ["Riesig", "x", ' + "9" * 400 + "]]"
     )
     assert items_from_json(text) == (
-        ResultItem("Rate", "1,00 €", 1.0),
+        ResultItem("Rate", "1,00 €", Decimal(1)),
+        ResultItem("Text", "x", Decimal("1.5")),
+        ResultItem("Kaputt", "x", None),
         ResultItem("Note", "2-", None),
         ResultItem("NaN", "x", None),
         ResultItem("Unendlich", "x", None),
         ResultItem("Riesig", "x", None),
     )
     assert all(
-        item.value is None or isinstance(item.value, float) for item in items_from_json(text)
+        item.value is None or isinstance(item.value, Decimal) for item in items_from_json(text)
     )
 
 
