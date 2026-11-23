@@ -51,6 +51,7 @@ def confirm(parent: QtWidgets.QWidget | None, title: str, text: str, accept_text
 
 
 def make_label(name: str, text: str = "", role: str = "") -> QtWidgets.QLabel:
+    """Beschriftung mit Objektname und Stilrolle (z. B. „heading“, „hint“)."""
     label = QtWidgets.QLabel(text)
     label.setObjectName(name)
     label.setWordWrap(True)
@@ -250,6 +251,7 @@ class GridPlan:
 
     @property
     def height(self) -> int:
+        """Gesamthöhe aller Zeilen samt Abständen."""
         return sum(self.rows) + GRID_SPACING * max(0, len(self.rows) - 1)
 
 
@@ -306,6 +308,7 @@ class ButtonGrid(QtWidgets.QWidget):
         return button
 
     def buttons(self) -> list[QtWidgets.QPushButton]:
+        """Die Schaltflächen in Einfügereihenfolge."""
         return list(self._buttons)
 
     def clear(self) -> None:

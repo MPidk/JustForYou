@@ -53,8 +53,9 @@ def fraction_parts(value: NumberLike) -> tuple[bool, int, int]:
 
 def mixed_parts(value: NumberLike) -> tuple[bool, int, int, int]:
     """
-    Zerlegt eine Dezimalzahl in einen gemischten Bruch
-    ``(negativ, Ganze, Zähler, Nenner)``; 1,5 ergibt ``(False, 1, 1, 2)``.
+    Zerlegt eine Dezimalzahl in einen gemischten Bruch.
+
+    Ergebnis ist ``(negativ, Ganze, Zähler, Nenner)``; 1,5 ergibt ``(False, 1, 1, 2)``.
     """
     negative, numerator, denominator = fraction_parts(value)
     return negative, numerator // denominator, numerator % denominator, denominator
@@ -62,8 +63,10 @@ def mixed_parts(value: NumberLike) -> tuple[bool, int, int, int]:
 
 def fraction_text(value: NumberLike, minus: str = "-") -> str:
     """
-    Bruchdarstellung als Text: ``3/4``, bei Werten über 1 zusätzlich als
-    gemischter Bruch (``3/2 = 1 1/2``), ganze Zahlen ohne Nenner.
+    Bruchdarstellung als Text, z. B. ``3/4``.
+
+    Werte über 1 erscheinen zusätzlich als gemischter Bruch (``3/2 = 1 1/2``),
+    ganze Zahlen ohne Nenner.
     """
     negative, numerator, denominator = fraction_parts(value)
     sign = minus if negative else ""
@@ -80,8 +83,9 @@ def fraction_to_decimal(
     numerator: int, denominator: int, whole: int = 0, negative: bool = False
 ) -> Decimal:
     """
-    Wandelt einen (gemischten) Bruch in eine Dezimalzahl mit sechs
-    signifikanten Stellen um, z. B. ``fraction_to_decimal(1, 3)`` → 0,333333.
+    Wandelt einen (gemischten) Bruch in eine Dezimalzahl um.
+
+    Gerundet auf sechs signifikante Stellen, z. B. ``fraction_to_decimal(1, 3)`` → 0,333333.
     """
     if denominator == 0:
         raise CalculationError("Division durch 0 ist nicht möglich.")

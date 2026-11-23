@@ -1,3 +1,5 @@
+"""Farbpaletten für hell/dunkel und Grenzwerte für Passwort und Fehlversuche."""
+
 from PyQt6.QtGui import QPalette
 
 PALETTE_LIGHT = {

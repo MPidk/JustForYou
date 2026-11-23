@@ -1,3 +1,5 @@
+"""Retro-Stil: Schriften, Farben und Stylesheet aus ui/retro.qss für Hell und Dunkel."""
+
 import re
 from functools import cache
 from pathlib import Path
@@ -60,6 +62,7 @@ def font_percent(size: int) -> int:
 
 
 def scaled(value: int, percent: int) -> int:
+    """Pixelwert in Prozent skalieren; 0 und QWIDGETSIZE_MAX bleiben."""
     if value <= 0 or value >= QtWidgets.QWIDGETSIZE_MAX:
         return value
     return max(1, round(value * percent / 100))

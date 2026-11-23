@@ -43,6 +43,7 @@ class DimOverlay(QtWidgets.QWidget):
         self.hide()
 
     def cover(self) -> None:
+        """Über das ganze Elternfenster legen und nach vorn holen."""
         parent = self.parentWidget()
         if parent is not None:
             self.setGeometry(parent.rect())

@@ -1,0 +1,90 @@
+# Architektur und Entscheidungen
+
+Dieses Dokument hält fest, wie JustForYou aufgebaut ist und wo und warum wir bewusst
+vom Pflichtenheft (v0.2, Kap. 9) abweichen. Es ergänzt das Pflichtenheft v0.3.
+
+## Schichten
+
+```
+mainwindow/        Startfenster (Qt)            ─┐
+eingabemodul/      Eingabefeld, Nebenrechnung (Qt) │  Oberfläche
+db_encryption/     Schloss vor der Ergebnisliste (Qt)─┘
+modulregister/     welche Module geladen werden   ─┐
+database/          Ablage, Ergebnisliste (SQL)     │  ohne Qt
+branchenmodule/    die sechs Fachmodule            │
+grundrechner/      Modulvertrag, Grundrechner      ─┘
+```
+
+Regel: Die unteren vier Pakete importieren kein PyQt6. Rechnen, Prüfen und Speichern
+lassen sich so ohne Oberfläche testen; die Oberfläche zeigt nur an und reicht Eingaben weiter.
+
+## Entscheidungen
+
+### 1. Modulauswahl per Build-Konfiguration statt Entry-Points
+*Abweichung von Kap. 9 (Entry-Points `jfy.branchenmodule`).*
+
+Welche Module ein Kunde erhält, steht in `src/modulregister/build_config.py`
+(`CUSTOMER_MODULES`, höchstens drei, /A10/). `justforyou.spec` baut nur diese Module in
+die .exe ein. **Grund:** Die Auslieferung ist eine PyInstaller-.exe ohne Installation.
+Entry-Points brauchen Paket-Metadaten, die in einer solchen .exe nicht zuverlässig
+vorhanden sind; außerdem könnte ein Kunde über installierte Pakete Module nachladen.
+Mit der festen Auswahl kann die .exe nur die gekauften Module enthalten.
+
+### 2. `BranchFunction` als Datenklasse
+*Abweichung von Kap. 9.2 (Unterklassen von „Funktion“).*
+
+Eine Funktion eines Moduls ist eine `BranchFunction` (Datenklasse in
+`grundrechner/mod_calcbase.py`): Titel, Beschreibung, Hilfetext, Parameter, eine
+`compute`-Funktion und ein Rechenbeispiel. **Grund:** Funktionen unterscheiden sich nur
+in diesen Daten. Jedes Modul braucht so weniger Code, und das Eingabemodul kann jede
+Funktion gleich behandeln.
+
+### 3. Decimal im Modulvertrag (/M110/)
+Alle Werte im Vertrag sind `Decimal`: Eingaben, `ParameterDef.minimum/maximum`,
+`FunctionResult.value`, `ResultItem.value`. Auch der Grundrechner rechnet mit `Decimal`.
+`float` gibt es nur noch für Anzeige und Diagramm. **Grund:** Mit `float` rundete z. B.
+19 % von 526,55 auf 100,044 statt 100,045. Die Ergebnisliste speichert Einzelwerte
+deshalb als Text (`"1054.99"`).
+
+### 4. Ein neues Modul ist eine Datei
+Das Modulregister findet jede Datei `branchenmodule/mod_*.py` selbst; in der .exe gelten
+genau die eingebauten Module. Jedes Modul bringt Titel, Namen für die Ergebnisliste
+(`history_name`) und Reihenfolge (`order`) mit. Geprüft wird es generisch:
+- Der Schlüssel muss dem Dateinamen entsprechen.
+- Jedes `example` seiner Funktionen muss stimmen, und mindestens eines muss es geben.
+
+In der Ergebnisliste wird der Bereich über seinen Namen in `REF_BRANCHES` gefunden oder
+neu angelegt. Bestehende Datenbanken behalten ihre IDs. Liefert eine Funktion eine
+Zeitreihe (`FunctionResult.series`), zeigt die Modulseite automatisch ein
+Verlaufsdiagramm. Anleitung: README, Abschnitt „Neues Branchenmodul hinzufügen“.
+
+### 5. Ergebnisliste als Klasse
+`database/result_list.py` (`ResultList`) ist die Soll-Klasse „Ergebnisliste“. Sie
+speichert mit Zeitstempel (/M20/), liest die neuesten Einträge zuerst und merkt sich
+Einträge vor, solange die Liste gesperrt ist. Nur sie enthält SQL zur Ergebnisliste.
+Das Schloss davor (`db_encryption/history_lock.py`) setzt nach drei falschen
+Passwörtern eine Wartezeit (30 s, 1 min, danach je 5 min), die auch einen Neustart
+überdauert; gelöscht wird nichts.
+
+### 6. Hauptfenster in Teilen
+`mainwindow/mainwindow.py` setzt das Fenster aus drei Teilen zusammen, die sich einen
+typisierten Zustand teilen (`base.py`):
+
+| Teil | Datei | Aufgabe |
+|---|---|---|
+| `CalculatorMixin` | `calculator.py` | Grundrechner, Anzeige, Tastengröße |
+| `HistoryMixin` | `history_column.py` | Ergebnisliste in der rechten Spalte |
+| `ModuleAreaMixin` | `module_area.py` | Modulseiten, Eingabemodul, Ergebnistabelle |
+
+Die Tasten-Slots (`on_btn_calc_*_clicked`) stehen in `Mainwindow` selbst, weil
+`uic.loadUi` sie über `connectSlotsByName` verbindet. Ziel: keine Datei über etwa
+1000 Zeilen.
+
+### 7. Typprüfung
+`mypy` läuft mit `strict = true`. Für die Oberfläche gilt eine Lockerung: Die Stubs von
+PyQt6 ab 6.12 enthalten einen Syntaxfehler, der mypy ganz stoppt. Deshalb steht
+`follow_imports = "skip"` für PyQt6 in `pyproject.toml`. Qt-Klassen sind für mypy daher
+`Any`, und Unterklassen davon sowie Rückgaben von Qt-Werten können nicht streng geprüft
+werden. Die verschobenen Teile des Hauptfensters dürfen vorerst noch untypisierte
+Funktionen haben, neue Dateien werden voll typisiert. `ruff` prüft zusätzlich die
+Docstrings nach Google-Konvention (Tests ausgenommen).

@@ -77,18 +77,23 @@ class InputDialog(QtWidgets.QDialog):
         return self.panel.values()
 
     def current_parameter(self) -> ParameterDef | None:
+        """Der gerade abgefragte Parameter (siehe ``InputPanel``)."""
         return self.panel.current_parameter()
 
     def type_text(self, text: str) -> None:
+        """Text wie getippt ins Eingabefeld schreiben."""
         self.panel.type_text(text)
 
     def confirm(self) -> bool:
+        """„Weiter“: Wert prüfen und übernehmen."""
         return self.panel.confirm()
 
     def choose(self, index: int) -> bool:
+        """Auswahl Nummer ``index`` übernehmen."""
         return self.panel.choose(index)
 
     def finish(self) -> bool:
+        """„Fertig“ bei Funktionen mit beliebig vielen Werten."""
         return self.panel.finish()
 
     def _finished(self, _values: list[Decimal]) -> None:

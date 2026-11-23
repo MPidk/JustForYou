@@ -695,6 +695,7 @@ class InputPanel(QtWidgets.QWidget):
         self.btn_done.setEnabled(function.is_complete(len(self._values) + typed))
 
     def clear_input(self) -> None:
+        """Eingabefeld leeren (Taste „C“)."""
         self.le_value.clear()
         self._hide_error()
         self.le_value.setFocus()
@@ -853,6 +854,7 @@ class InputPanel(QtWidgets.QWidget):
         return "\n\n".join(parts)
 
     def show_help(self) -> None:
+        """Hilfetext zur Funktion in einem Hinweisfenster zeigen."""
         if self.function is not None:
             QtWidgets.QMessageBox.information(
                 self, f"Hilfe: {self.function.title}", self.help_text()

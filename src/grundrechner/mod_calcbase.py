@@ -1,3 +1,5 @@
+"""Modulvertrag (Kap. 9.2) und Zahlenhilfen: Decimal, Runden, deutsches Format."""
+
 from __future__ import annotations
 
 import sys
@@ -113,10 +115,12 @@ class ParameterDef:
 
     @property
     def allows_negative(self) -> bool:
+        """True, wenn negative Werte erlaubt sind (Taste ±)."""
         return not self.choices and (self.minimum is None or self.minimum < 0)
 
     @property
     def allows_decimal(self) -> bool:
+        """True, wenn Kommazahlen erlaubt sind (Taste ,)."""
         return not self.choices and not self.integer
 
     def range_text(self) -> str:
@@ -312,6 +316,7 @@ class BranchModule(ABC):
         raise NotImplementedError
 
     def function(self, key: str, mode: str | None = None) -> BranchFunction:
+        """Funktion mit Schlüssel ``key``; KeyError, wenn es sie nicht gibt."""
         for function in self.functions(mode):
             if function.key == key:
                 return function

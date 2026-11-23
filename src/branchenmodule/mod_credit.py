@@ -145,8 +145,10 @@ def _plan_summary(
     always_final: bool = False,
 ) -> str:
     """
-    Ergebnistext. Bei /F310/ wird die Schlussrate nur genannt, wenn sie von der
-    Rate abweicht; bei /F320/ ist sie immer Teil der Ausgabe.
+    Ergebnistext eines Ratenkredits.
+
+    Bei /F310/ wird die Schlussrate nur genannt, wenn sie von der Rate
+    abweicht; bei /F320/ ist sie immer Teil der Ausgabe.
     """
     total_interest = _total_interest(amount, rate, months, final)
     parts = [first]
@@ -284,8 +286,10 @@ class CreditModule(BranchModule):
     order = 20
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
+        """Funktionen des Moduls (Kap. 9.2)."""
         return FUNCTIONS
 
 
 def branch_module() -> BranchModule:
+    """Einstieg für das Modulregister: liefert ein ``CreditModule``."""
     return CreditModule()

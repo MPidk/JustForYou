@@ -1,4 +1,4 @@
-"""
+r"""
 Ablage der Ergebnisliste und der Einstellungen im Benutzerprofil (Kap. 8).
 
 Standardordner ist ``%APPDATA%\\JustForYou``. Mit der Umgebungsvariable
@@ -79,6 +79,7 @@ def settings_path() -> Path:
 
 
 def database_exists(path: Path | None = None) -> bool:
+    """True, wenn die Ergebnisliste (Datenbankdatei) schon angelegt ist."""
     return (path or database_path()).is_file()
 
 
@@ -98,6 +99,7 @@ def _password_pragma(name: str, password: str) -> str:
 
 
 def key_pragma(password: str) -> str:
+    """PRAGMA, das die Datenbank mit ``password`` öffnet."""
     return _password_pragma("key", password)
 
 
