@@ -23,6 +23,7 @@ from grundrechner.mod_calcbase import (
     FunctionResult,
     ParameterDef,
     ResultItem,
+    Series,
     format_cents,
     format_number,
     round_cents,
@@ -105,12 +106,12 @@ def stock_quote(symbol: str, timeout: float = TIMEOUT) -> tuple[Decimal, Decimal
     return round_cents(price), round_cents((price / previous - 1) * HUNDRED)
 
 
-def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, float]]:
+def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, Decimal]]:
     """Schlusskurse der letzten drei Monate für das Kursdiagramm."""
     chart = _stock_chart(symbol, "3mo", timeout)
     try:
         history = [
-            (datetime.fromtimestamp(stamp).date(), float(close))
+            (datetime.fromtimestamp(stamp).date(), Decimal(str(close)))
             for stamp, close in zip(
                 chart["timestamp"],
                 chart["indicators"]["quote"][0]["close"],
@@ -118,7 +119,15 @@ def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, flo
             )
             if close is not None
         ]
-    except (KeyError, IndexError, TypeError, ValueError, OSError, OverflowError) as error:
+    except (
+        KeyError,
+        IndexError,
+        TypeError,
+        ValueError,
+        OSError,
+        OverflowError,
+        ArithmeticError,
+    ) as error:
         raise CalculationError("Für diese Aktie liegt kein Kursverlauf vor.") from error
     if len(history) < 2:
         raise CalculationError("Für diese Aktie liegt kein Kursverlauf vor.")
@@ -162,18 +171,20 @@ def _aktienkurs(values: Sequence[Decimal]) -> FunctionResult:
     try:
         history = stock_history(symbol, deadline - monotonic())
     except CalculatorError:
-        history = []
+        series = None
+    else:
+        series = Series(f"{symbol} · Schlusskurs in €, letzte 3 Monate", tuple(history), "€")
     price_text = f"{format_cents(price)} €"
     change_text = f"{'+' if change > 0 else ''}{format_cents(change)} %"
     return FunctionResult(
         f"Aktienkurs: {symbol}",
         f"Kurs {price_text}; Tagesentwicklung {change_text}",
         price,
-        history,
         items=(
             ResultItem("Kurs", price_text, price),
             ResultItem("Tagesentwicklung", change_text, change),
         ),
+        series=series,
     )
 
 
@@ -190,6 +201,7 @@ FUNCTIONS = (
         ),
         parameters=(QUELLWAEHRUNG, ZIELWAEHRUNG, BETRAG),
         compute=_waehrung,
+        example=((CURRENCIES.index("EUR"), CURRENCIES.index("EUR"), 100), 100),
         adjust=_adjust_amount,
         background=True,
     ),
@@ -206,6 +218,7 @@ FUNCTIONS = (
         parameters=(AKTIE,),
         compute=_aktienkurs,
         background=True,
+        shows_series=True,
     ),
 )
 
@@ -215,6 +228,8 @@ class FinanceModule(BranchModule):
 
     key = "mod_finance"
     title = "Finanzrechner"
+    history_name = "Finanzrechner"
+    order = 60
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
         return FUNCTIONS

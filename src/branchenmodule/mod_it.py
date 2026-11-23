@@ -250,6 +250,7 @@ FUNCTIONS = (
         ),
         parameters=(FARBTIEFE, BREITE, HOEHE),
         compute=_bilddateigroesse,
+        example=((24, 1920, 1080), 6_220_800),
     ),
     BranchFunction(
         key="videodateigroesse",
@@ -263,6 +264,7 @@ FUNCTIONS = (
         ),
         parameters=(FARBTIEFE, BREITE, HOEHE, BILDRATE, DAUER),
         compute=_videodateigroesse,
+        example=((24, 1920, 1080, 25, 10), 1_555_200_000),
     ),
     BranchFunction(
         key="zahlensysteme",
@@ -277,6 +279,7 @@ FUNCTIONS = (
         ),
         parameters=(QUELLSYSTEM, ZAHL),
         compute=_zahlensysteme,
+        example=((0, 1010), 10),
         adjust=_adjust_number,
     ),
     BranchFunction(
@@ -292,6 +295,7 @@ FUNCTIONS = (
         ),
         parameters=(DATENMENGE, EINHEIT),
         compute=_datenmengen,
+        example=((1, DATA_UNITS.index("MiB")), 1024**2),
     ),
 )
 
@@ -301,6 +305,8 @@ class ITModule(BranchModule):
 
     key = "mod_it"
     title = "Informationstechnik"
+    history_name = "IT-Rechner"
+    order = 50
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
         return FUNCTIONS

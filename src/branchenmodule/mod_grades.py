@@ -85,6 +85,7 @@ GRADES_FUNCTION = BranchFunction(
     ),
     parameters=(NOTE,),
     compute=_grades,
+    example=((1, 2, 2, 3), 2),
     repeat_last=True,
     list_input=True,
 )
@@ -104,6 +105,7 @@ POINTS_FUNCTION = BranchFunction(
     ),
     parameters=(NOTENPUNKTE,),
     compute=_points,
+    example=((10, 11, 12), 11),
     repeat_last=True,
     list_input=True,
 )
@@ -114,6 +116,8 @@ class GradesModule(BranchModule):
 
     key = "mod_grades"
     title = "Schule"
+    history_name = "Notenrechner"
+    order = 40
     modes = (MODE_GRADES, MODE_POINTS)
 
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:

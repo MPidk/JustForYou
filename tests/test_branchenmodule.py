@@ -745,8 +745,12 @@ def test_stock_quote_with_history(monkeypatch):
     assert result.value == Decimal("210.75")
     assert result.result == "Kurs 210,75 €; Tagesentwicklung -2,32 %"
     assert result.task == "Aktienkurs: SAP.DE"
-    assert [price for _day, price in result.extra] == [179.5, 181.25]
-    assert all(isinstance(day, date) for day, _price in result.extra)
+    assert result.series is not None
+    assert result.series.title == "SAP.DE · Schlusskurs in €, letzte 3 Monate"
+    assert result.series.unit == "€"
+    points = result.series.points
+    assert [price for _day, price in points] == [Decimal("179.5"), Decimal("181.25")]
+    assert all(isinstance(day, date) for day, _price in points)
 
 
 def test_stock_quote_rising_without_history(monkeypatch):
@@ -759,7 +763,7 @@ def test_stock_quote_rising_without_history(monkeypatch):
     )
     result = run(mod_finance, "aktienkurs", [stock("SAP.DE")])
     assert result.result == "Kurs 110,00 €; Tagesentwicklung +10,00 %"
-    assert result.extra == []
+    assert result.series is None
 
 
 @pytest.mark.parametrize(

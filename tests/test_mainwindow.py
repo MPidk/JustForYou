@@ -26,35 +26,32 @@ from branchenmodule import mod_finance
 from eingabemodul.input_dialog import InputDialog
 from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import SideCalculatorDialog
-from grundrechner.mod_calcbase import CalculationError, to_decimal
+from grundrechner.mod_calcbase import CalculationError, Series, to_decimal
 from mainwindow import mainwindow
 from mainwindow.appearance_dialog import Appearance, AppearanceDialog
+from mainwindow.chart import SeriesChart
 from mainwindow.mainwindow import (
     BRANCH_ROLE,
     COUNT_ROLE,
     ITEMS_ROLE,
     KEY_MAX,
     KEY_MIN,
-    MODULE_BRANCHES,
     RESULT_ROLE,
     SEGMENT_FAMILY,
     TIME_ROLE,
     WEEKDAYS,
     Mainwindow,
-    StockChart,
     make_palette,
 )
 from mainwindow.theme import BACKGROUNDS, DARK, LIGHT
-from modulregister.registry import (
-    KNOWN_MODULES,
-    MOD_CREDIT,
-    MOD_FINANCE,
-    MOD_GRADES,
-    MOD_IT,
-    MOD_MATHFUNCTIONS,
-    MOD_PERCENT,
-    all_branch_modules,
-)
+from modulregister.registry import all_branch_modules, known_modules
+
+MOD_PERCENT = "mod_percent"
+MOD_CREDIT = "mod_credit"
+MOD_MATHFUNCTIONS = "mod_mathfunctions"
+MOD_GRADES = "mod_grades"
+MOD_IT = "mod_it"
+MOD_FINANCE = "mod_finance"
 
 KEYS = {
     "0": "btn_calc_0",
@@ -240,7 +237,7 @@ def test_removed_keys_and_menu_entries_are_gone(window):
 
 
 def test_default_shows_all_known_modules_in_order(window):
-    keys = [spec.key for spec in KNOWN_MODULES]
+    keys = [spec.key for spec in known_modules()]
     assert list(window.module_pages) == keys
     assert window.stk_modules.count() == len(keys)
     titles = [button.text() for button in window.module_switch.buttons]
@@ -257,7 +254,7 @@ def test_only_loaded_modules_get_pages_and_menus(make_window):
     ]
     menus = [action.text() for action in window.menu_file_new.actions()]
     assert menus == ["Schule", "Prozentrechnung"]
-    assert not hasattr(window, "stock_chart")
+    assert window.charts == {}
     for key in (MOD_CREDIT, MOD_FINANCE, MOD_MATHFUNCTIONS):
         assert key not in window.module_pages
         assert key not in window.module_menus
@@ -286,21 +283,22 @@ def test_registered_module_stays_visible(make_window):
     assert len(window.module_menus[MOD_CREDIT].actions()) == 3
 
 
-def test_unknown_module_keys_are_ignored(make_window):
+def test_every_given_module_gets_a_page(make_window):
     modules = all_branch_modules()
     window = make_window({"mod_unbekannt": modules[MOD_PERCENT], MOD_IT: modules[MOD_IT]})
-    assert list(window.module_pages) == [MOD_IT]
+    assert list(window.module_pages) == ["mod_unbekannt", MOD_IT]
 
 
 
-def test_module_ids_keep_existing_branches():
-    assert MODULE_BRANCHES == {
-        MOD_FINANCE: 2,
-        MOD_GRADES: 3,
-        MOD_PERCENT: 4,
-        MOD_CREDIT: 5,
-        MOD_IT: 6,
-        MOD_MATHFUNCTIONS: 7,
+def test_modules_bring_their_history_names():
+    names = {key: module.branch_name for key, module in all_branch_modules().items()}
+    assert names == {
+        MOD_PERCENT: "Prozentrechner",
+        MOD_CREDIT: "Kreditrechner",
+        MOD_MATHFUNCTIONS: "Mathe-Rechner",
+        MOD_GRADES: "Notenrechner",
+        MOD_IT: "IT-Rechner",
+        MOD_FINANCE: "Finanzrechner",
     }
 
 
@@ -478,6 +476,7 @@ def test_failure_after_closing_shows_no_message(window, asked, network, warnings
 
 
 CHART_HISTORY = [(date(2026, 8, 20) + timedelta(days=i), 180.0 + i * 0.75) for i in range(60)]
+CHART_SERIES = Series("SAP.DE · Schlusskurs in €, letzte 3 Monate", tuple(CHART_HISTORY), "€")
 
 
 def start_stock(window, asked, monkeypatch, history_result):
@@ -492,30 +491,32 @@ def start_stock(window, asked, monkeypatch, history_result):
 
 def test_stock_function_fills_chart(window, asked, monkeypatch):
     start_stock(window, asked, monkeypatch, lambda _symbol, _timeout=0: CHART_HISTORY)
-    assert window.stock_chart.symbol == "SAP.DE"
-    assert window.stock_chart.history == CHART_HISTORY
-    assert "Maximum" in window.stock_chart.accessibleDescription()
+    chart = window.charts[MOD_FINANCE]
+    assert chart.title == "SAP.DE · Schlusskurs in €, letzte 3 Monate"
+    assert chart.history == CHART_HISTORY
+    assert "Maximum 224,25 €" in chart.accessibleDescription()
     assert history(window) == [
         ("Aktienkurs: SAP.DE", "Kurs 210,75 €; Tagesentwicklung +1,00 %", 2)
     ]
 
 
 def test_stock_without_history_clears_chart(window, asked, monkeypatch):
-    window.stock_chart.set_history("SAP.DE", CHART_HISTORY)
+    window.charts[MOD_FINANCE].set_series(CHART_SERIES)
 
     def no_history(_symbol, _timeout=0):
         raise CalculationError("kein Verlauf")
 
     start_stock(window, asked, monkeypatch, no_history)
-    assert window.stock_chart.history == []
-    assert window.stock_chart.symbol == ""
+    assert window.charts[MOD_FINANCE].history == []
+    assert window.charts[MOD_FINANCE].title == ""
     assert len(history(window)) == 1
 
 
-def test_finance_page_shows_the_chart(window):
-    page = window.module_pages[MOD_FINANCE]
-    assert window.wdg_stock_chart.parent() is page
-    assert window.stock_chart.parent() is window.wdg_stock_chart
+def test_only_modules_with_series_get_a_chart(window):
+    assert list(window.charts) == [MOD_FINANCE]
+    chart = window.charts[MOD_FINANCE]
+    assert chart.parent() is window.module_pages[MOD_FINANCE]
+    assert "Aktienkurs" in chart.empty_text
 
 
 def test_disabled_keys_look_disabled(window):
@@ -1168,19 +1169,42 @@ def test_closing_closes_the_database_without_asking(window):
     assert window.connection is None
 
 
-def test_new_branches_are_known(window):
-    cursor = window.connection.cursor()
-    cursor.execute("SELECT id, branch FROM REF_BRANCHES ORDER BY id;")
-    rows = cursor.fetchall()
-    assert len(rows) == 7
-    assert rows[-1] == (7, "Mathe-Rechner")
+def test_existing_branch_ids_are_reused(window, asked):
+    asked.replies["prozent_dazu"] = [200, 19]
+    function_button(window, MOD_PERCENT, "prozent_dazu").click()
+    press(window, "1+1=")
+    assert [entry[2] for entry in history(window)] == [4, 1]
+    rows = window.connection.execute("SELECT COUNT(*) FROM REF_BRANCHES;").fetchone()
+    assert rows == (7,)
+
+
+def test_new_module_gets_its_branch_name_on_first_use(make_window, asked):
+    module = all_branch_modules()[MOD_PERCENT]
+    module.history_name = "Neues Modul"
+    window = make_window({"mod_neu": module})
+    asked.replies["prozent_dazu"] = [200, 19]
+    function_button(window, "mod_neu", "prozent_dazu").click()
+    function_button(window, "mod_neu", "prozent_dazu").click()
+    assert entry_index(window, 0, 0).data(BRANCH_ROLE) == "Neues Modul"
+    assert [entry[2] for entry in history(window)] == [8, 8]
+    rows = window.connection.execute("SELECT ID FROM REF_BRANCHES WHERE BRANCH = 'Neues Modul';")
+    assert rows.fetchall() == [(8,)]
+
+
+def test_entry_with_unknown_branch_stays_visible(window):
+    window.connection.execute(
+        "INSERT INTO CALCULATIONS (calculation, result, branch_id) VALUES ('7*6', '42', 99);"
+    )
+    window.refresh_list()
+    assert entry_index(window, 0, 0).data() == "7*6"
+    assert entry_index(window, 0, 0).data(BRANCH_ROLE) == "Unbekannt"
 
 
 def chart_with(app, history):
-    chart = StockChart()
+    chart = SeriesChart()
     chart.resize(460, 300)
     if history:
-        chart.set_history("SAP.DE", history)
+        chart.set_series(Series("SAP.DE", tuple(history), "€"))
     chart.show()
     app.processEvents()
     return chart

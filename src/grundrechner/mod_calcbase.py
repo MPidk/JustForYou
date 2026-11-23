@@ -4,6 +4,7 @@ import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 SIGNIFICANT_DIGITS = 6
@@ -224,17 +225,30 @@ class FunctionResult:
 
     ``task`` ist der Aufgabentext, ``result`` der formatierte Ergebnistext,
     ``value`` der wichtigste Zahlenwert (für Ans und Nebenrechnungen),
-    ``extra`` optionale Zusatzdaten für die Oberfläche (z. B. Kursverlauf),
     ``items`` alle Einzelwerte mit Beschriftung für die übersichtliche Anzeige
     und das Übernehmen aus der Ergebnisliste. Ist ``items`` leer, gilt das
-    Ergebnis als ein einziger Wert ``value``.
+    Ergebnis als ein einziger Wert ``value``. ``series`` ist eine optionale
+    Zeitreihe, die die Oberfläche als Verlaufsdiagramm zeigt (z. B. Kursverlauf).
     """
 
     task: str
     result: str
     value: Decimal
-    extra: object = None
     items: tuple[ResultItem, ...] = ()
+    series: Series | None = None
+
+
+@dataclass(frozen=True)
+class Series:
+    """
+    Zeitreihe für das Verlaufsdiagramm, z. B. Schlusskurse einer Aktie.
+
+    ``title`` steht über dem Diagramm, ``unit`` hinter den Werten (z. B. „€“).
+    """
+
+    title: str
+    points: tuple[tuple[date, Decimal], ...]
+    unit: str = ""
 
 
 @dataclass(frozen=True)
@@ -251,6 +265,11 @@ class BranchFunction:
     ``list_input`` darf der wiederholte letzte Parameter auch als Liste
     eingegeben werden (z. B. „1, 2, 2, 3“); das setzt ``repeat_last`` und
     einen ganzzahligen Parameter voraus, damit das Komma eindeutig trennt.
+
+    ``example`` ist ein Rechenbeispiel ``(eingaben, erwarteter Wert)``, mit dem
+    das Modulregister die Funktion beim Laden prüft (bei einer Auswahl ist die
+    Eingabe der Index des Eintrags). ``shows_series`` kennzeichnet Funktionen,
+    deren Ergebnis eine Zeitreihe für das Verlaufsdiagramm enthält.
     """
 
     key: str
@@ -264,6 +283,8 @@ class BranchFunction:
     check: Callable[[Sequence[Decimal]], None] | None = None
     background: bool = False
     list_input: bool = False
+    example: tuple[tuple[NumberLike, ...], NumberLike] | None = None
+    shows_series: bool = False
 
     def parameter(self, index: int, values: Sequence[Decimal]) -> ParameterDef:
         """Parameter Nummer ``index`` (ab 0) nach den bisherigen ``values``."""
@@ -294,12 +315,31 @@ class BranchModule(ABC):
     Schnittstelle, die jedes Branchenmodul implementiert (Kap. 9.2).
 
     Jede Moduldatei ``src/branchenmodule/mod_*.py`` stellt eine Funktion
-    ``branch_module() -> BranchModule`` bereit.
+    ``branch_module() -> BranchModule`` bereit; ``key`` ist der Dateiname ohne
+    ``.py``. Ein neues Modul braucht nur diese eine Datei: Das Modulregister
+    findet sie selbst und prüft sie mit den ``example``-Beispielen ihrer
+    Funktionen. ``history_name`` ist der Name in der Ergebnisliste (ohne
+    Angabe der Titel), ``order`` die Position in der Modulleiste, wenn keine
+    Kundenauswahl gilt (kleiner steht weiter vorn).
     """
 
     key: str = ""
     title: str = ""
+    history_name: str = ""
+    order: int = 100
     modes: tuple[str, ...] = ()
+
+    @property
+    def branch_name(self) -> str:
+        """Name des Moduls in der Ergebnisliste."""
+        return self.history_name or self.title
+
+    def all_functions(self) -> tuple[BranchFunction, ...]:
+        """Funktionen aller Modi (ohne Modi: alle Funktionen)."""
+        found: list[BranchFunction] = []
+        for mode in self.modes or (None,):
+            found.extend(self.functions(mode))
+        return tuple(found)
 
     @abstractmethod
     def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
