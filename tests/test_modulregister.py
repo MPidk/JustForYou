@@ -11,18 +11,23 @@ from grundrechner.mod_calcbase import BranchModule
 from modulregister import registry
 from modulregister.build_config import CUSTOMER_MODULES, MAX_BRANCH_MODULES
 from modulregister.registry import (
+    FAILURE_HINT,
+    FAILURE_INTRO,
     MODULES_ENV,
     STATUS_ACTIVE,
     STATUS_BROKEN,
     STATUS_MISSING,
+    STATUS_REASONS,
     ModuleSelectionError,
     ModuleSpec,
     all_branch_modules,
     check_module,
     development_mode,
+    failure_message,
     import_all,
     known_modules,
     load_branch_modules,
+    load_modules,
     module_keys,
     register_modules,
     registry_path,
@@ -330,6 +335,80 @@ def test_register_command_reports_invalid_selection(monkeypatch, capsys):
     monkeypatch.setattr(main, "register_modules", invalid)
     assert main.register() == 2
     assert "zu viele" in capsys.readouterr().out
+
+
+def test_load_modules_reports_what_was_left_out(fake_package):
+    loaded = load_modules(("mod_a", "mod_wrong", "mod_missing"), FAKE_SPECS)
+
+    assert list(loaded.modules) == ["mod_a"]
+    assert [(spec.key, status) for spec, status in loaded.failed] == [
+        ("mod_wrong", STATUS_BROKEN),
+        ("mod_missing", STATUS_MISSING),
+    ]
+
+
+def test_load_modules_without_problems_reports_nothing(fake_package):
+    loaded = load_modules(("mod_b", "mod_a"), FAKE_SPECS)
+
+    assert list(loaded.modules) == ["mod_b", "mod_a"]
+    assert loaded.failed == ()
+
+
+@pytest.mark.parametrize("key", BROKEN_KEYS)
+def test_load_branch_modules_matches_load_modules(fake_package, key):
+    selection = ("mod_c", key, "mod_a")
+
+    loaded = load_modules(selection, FAKE_SPECS)
+
+    assert list(load_branch_modules(selection, FAKE_SPECS)) == list(loaded.modules)
+    assert [spec.key for spec, _status in loaded.failed] == [key]
+
+
+def test_failure_message_names_module_and_reason():
+    failed = (
+        (ModuleSpec("mod_credit", "Kreditberechnung"), STATUS_BROKEN),
+        (ModuleSpec("mod_it", "mod_it"), STATUS_MISSING),
+    )
+
+    message = failure_message(failed)
+
+    assert message.splitlines() == [
+        FAILURE_INTRO,
+        f"• Kreditberechnung (mod_credit): {STATUS_REASONS[STATUS_BROKEN]}",
+        f"• mod_it: {STATUS_REASONS[STATUS_MISSING]}",
+        "",
+        FAILURE_HINT,
+    ]
+
+
+def test_failure_message_is_empty_when_everything_loads():
+    assert failure_message(()) == ""
+
+
+@pytest.fixture
+def warnings(monkeypatch):
+    shown = []
+    monkeypatch.setattr(
+        main.QtWidgets.QMessageBox,
+        "warning",
+        lambda parent, title, text: shown.append((parent, title, text)),
+    )
+    return shown
+
+
+def test_start_warns_about_modules_that_did_not_load(fake_package, warnings):
+    loaded = load_modules(("mod_a", "mod_crash"), FAKE_SPECS)
+
+    assert main.report_failed_modules(None, loaded.failed) is True
+    assert warnings == [(None, "JustForYou", failure_message(loaded.failed))]
+    assert "MOD_CRASH (mod_crash)" in warnings[0][2]
+
+
+def test_start_stays_quiet_when_all_modules_load(fake_package, warnings):
+    loaded = load_modules(("mod_a", "mod_b"), FAKE_SPECS)
+
+    assert main.report_failed_modules(None, loaded.failed) is False
+    assert warnings == []
 
 
 def test_import_all_finds_all_six_module_files():

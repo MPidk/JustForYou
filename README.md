@@ -69,6 +69,8 @@ Mögliche Module: `mod_percent`, `mod_credit`, `mod_mathfunctions`, `mod_grades`
 Module oder unbekannte Namen führen zu einer Fehlermeldung. Beim Start wird
 jedes gewählte Modul mit einer Beispielrechnung geprüft und nur geladen, wenn
 es vorhanden ist und richtig rechnet. Fremde Module werden nicht nachgeladen.
+Fehlt ein gewähltes Modul oder ist es fehlerhaft, nennt ein Hinweisfenster beim
+Start Modul und Grund; das Programm läuft mit den übrigen Modulen weiter.
 
 | Start | Geladene Module | Grenze |
 |---|---|---|
