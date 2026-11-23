@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from PyQt6 import QtCore, QtWidgets
 from PyQt6.QtGui import (
+    QColor,
     QFont,
     QFontMetrics,
     QFontMetricsF,
@@ -14,6 +15,7 @@ from PyQt6.QtGui import (
     QPalette,
     QShortcut,
     QTextCharFormat,
+    QTextCursor,
     QTextDocument,
     QTextImageFormat,
 )
@@ -80,7 +82,7 @@ DISPLAY_KEY_RESERVE = 1.25
 class CalculatorMixin(MainwindowBase):
     """Grundrechner: Eingabe, Anzeige mit Siebensegment-Schrift, Brüche, Tastengröße."""
 
-    def _setup_display(self):
+    def _setup_display(self) -> None:
         option = self.te_calc_display.document().defaultTextOption()
         option.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
         self.te_calc_display.document().setDefaultTextOption(option)
@@ -92,7 +94,7 @@ class CalculatorMixin(MainwindowBase):
         for button in self.keypad_keys:
             button.setSizePolicy(expanding, expanding)
 
-    def _calculator_space(self):
+    def _calculator_space(self) -> tuple[float, float, int]:
         """
         Breite und Höhe, die das Rechnergehäuse für Tasten und Display hat.
 
@@ -128,7 +130,7 @@ class CalculatorMixin(MainwindowBase):
         """Breite bzw. Höhe von ``count`` Tasten samt gerundeten Abständen, wie im Layout."""
         return count * key + (count - 1) * round(key * KEY_GAP_SHARE)
 
-    def _key_size(self, width, height):
+    def _key_size(self, width: float, height: float) -> int:
         """
         Tastengröße wie clamp(): so groß, wie Fensterhöhe und Rechneranteil erlauben.
 
@@ -150,7 +152,7 @@ class CalculatorMixin(MainwindowBase):
             key -= 2
         return max(KEY_MIN, key)
 
-    def _fit_calculator(self):
+    def _fit_calculator(self) -> None:
         """
         Tasten so groß wie möglich (``_key_size``), Display bekommt die restliche Höhe.
 
@@ -202,7 +204,7 @@ class CalculatorMixin(MainwindowBase):
             self.frm_calc_body.setStyleSheet(theme.keypad_stylesheet(key))
         self._render_display()
 
-    def _setup_keyboard(self):
+    def _setup_keyboard(self) -> None:
         """Tasten klicken sofort, damit schnell getippte gleiche Ziffern nicht verloren gehen."""
         self.key_shortcuts = []
         buttons = self.frm_calc_body.findChildren(QtWidgets.QPushButton)
@@ -236,7 +238,7 @@ class CalculatorMixin(MainwindowBase):
         return f"{before}{'−' if negative else ''}{top}/{bottom}"
 
     @staticmethod
-    def _toggled_sign(text):
+    def _toggled_sign(text: str) -> str:
         if text[-1:] == ")":
             return text
         match = TRAILING_NUMBER.search(text)
@@ -246,17 +248,17 @@ class CalculatorMixin(MainwindowBase):
             return before[:-1] + text[start:]
         return before + "−" + text[start:]
 
-    def _set_input(self, text):
+    def _set_input(self, text: str) -> None:
         self.input_text = text
         self._render_display()
 
-    def _display_lines(self):
+    def _display_lines(self) -> list[str]:
         lines = self.input_text.split("\n")
         if len(lines) > 1:
             lines[-1] = lines[-1].removeprefix(RESULT_PREFIX)
         return lines
 
-    def _render_display(self):
+    def _render_display(self) -> None:
         """Rechnung klein und gedämpft oben, Ergebnis bzw. Eingabe groß darunter."""
         display = self.te_calc_display
         lines = self._display_lines()
@@ -273,7 +275,9 @@ class CalculatorMixin(MainwindowBase):
             small = max(EXPRESSION_MIN_FONT, min(small, round(big * EXPRESSION_SHARE)))
         self._align_display_bottom()
 
-    def _fill_display(self, lines, big, small, color, muted):
+    def _fill_display(
+        self, lines: list[str], big: int, small: int, color: QColor, muted: QColor
+    ) -> None:
         display = self.te_calc_display
         frame = display.document().rootFrame()
         frame_format = frame.frameFormat()
@@ -290,7 +294,7 @@ class CalculatorMixin(MainwindowBase):
                 self._insert_line(cursor, line, small, muted)
         display.setTextCursor(cursor)
 
-    def _display_sizes(self, lines):
+    def _display_sizes(self, lines: list[str]) -> tuple[int, int]:
         display = self.te_calc_display
         margin = display.document().documentMargin()
         width = display.viewport().width() - 2 * margin - DISPLAY_SLACK
@@ -310,7 +314,7 @@ class CalculatorMixin(MainwindowBase):
         return max(EXPRESSION_MIN_FONT, big), small
 
     @staticmethod
-    def _display_font(text, size):
+    def _display_font(text: str, size: int) -> QFont:
         family = SEGMENT_FAMILY
         if text[0] not in SEGMENT_CHARS:
             family = QtWidgets.QApplication.font().family()
@@ -318,17 +322,17 @@ class CalculatorMixin(MainwindowBase):
         font.setPixelSize(max(1, size))
         return font
 
-    def _fraction_font(self, size):
+    def _fraction_font(self, size: int) -> QFont:
         return self._display_font("0", round(size * FRACTION_PART_SHARE))
 
-    def _line_height(self, line, size):
+    def _line_height(self, line: str, size: int) -> int:
         height = QFontMetrics(self._display_font("0", size)).height()
         if FRACTION_IN_INPUT.search(line):
             part = QFontMetrics(self._fraction_font(size)).height()
             height = max(height, 2 * part + 4)
         return height
 
-    def _line_width(self, line, size):
+    def _line_width(self, line: str, size: int) -> float:
         width = 0.0
         parts = FRACTION_IN_INPUT.split(line)
         for index in range(0, len(parts), 3):
@@ -339,7 +343,7 @@ class CalculatorMixin(MainwindowBase):
                 width += stacked_fraction_width(metrics, parts[index + 1], parts[index + 2]) + 1
         return width
 
-    def _insert_line(self, cursor, line, size, color):
+    def _insert_line(self, cursor: QTextCursor, line: str, size: int, color: QColor) -> None:
         parts = FRACTION_IN_INPUT.split(line)
         for index in range(0, len(parts), 3):
             for run in SEGMENT_TEXT.findall(parts[index]):
@@ -353,7 +357,7 @@ class CalculatorMixin(MainwindowBase):
                     self._fraction_image(parts[index + 1], parts[index + 2], font, color)
                 )
 
-    def _align_display_bottom(self):
+    def _align_display_bottom(self) -> None:
         """Inhalt unten ausrichten; passt er nicht ganz hinein, bleibt das Ergebnis sichtbar."""
         display = self.te_calc_display
         document = display.document()
@@ -365,7 +369,9 @@ class CalculatorMixin(MainwindowBase):
         scroll = display.verticalScrollBar()
         scroll.setValue(scroll.maximum())
 
-    def _fraction_image(self, numerator, denominator, font, color):
+    def _fraction_image(
+        self, numerator: str, denominator: str, font: QFont, color: QColor
+    ) -> QTextImageFormat:
         metrics = QFontMetrics(font)
         width = stacked_fraction_width(metrics, numerator, denominator) + 1
         height = 2 * metrics.height() + 4
@@ -397,7 +403,7 @@ class CalculatorMixin(MainwindowBase):
         """Grundrechner: nur Grundrechenarten, Klammern und Brüche (/F170/–/F195/)."""
         return BasicCalculator().calculate(expression)
 
-    def _toggle_result_fraction(self):
+    def _toggle_result_fraction(self) -> None:
         if self.last_result is None:
             QtWidgets.QMessageBox.warning(
                 self, "Hinweis", "Es gibt noch kein Ergebnis zum Umwandeln."
@@ -430,7 +436,7 @@ class CalculatorMixin(MainwindowBase):
         if not self._is_last_entry(decimal_text, fraction_text):
             self._save_calculation(decimal_text, fraction_text, BASIC_BRANCH)
 
-    def _insert(self, text: str, is_operator: bool = False):
+    def _insert(self, text: str, is_operator: bool = False) -> None:
         """
         Hängt Text an die Eingabe an.
 
@@ -466,7 +472,7 @@ class CalculatorMixin(MainwindowBase):
         start = len(self.input_text) if match is None else match.start()
         self._set_input(self.input_text[:start] + text)
 
-    def _is_calculation(self, calculation):
+    def _is_calculation(self, calculation: str) -> bool:
         try:
             self._calculate_expression(calculation.replace("(-)", "-"))
         except CalculatorError:

@@ -68,7 +68,7 @@ class HistoryMixin(MainwindowBase):
         """True, solange die Ergebnisliste nicht mit dem Passwort geöffnet ist."""
         return self.results.locked
 
-    def unlock_history(self, connection) -> None:
+    def unlock_history(self, connection: sqlite.Connection) -> None:
         """
         Ergebnisliste entsperrt: Verbindung übernehmen.
 
@@ -82,7 +82,7 @@ class HistoryMixin(MainwindowBase):
     def _is_last_entry(self, calculation: str, result: str) -> bool:
         return self.results.last() == (calculation, result)
 
-    def _clear_history(self):
+    def _clear_history(self) -> None:
         if self.connection is None:
             return
         if not confirm(
@@ -97,7 +97,7 @@ class HistoryMixin(MainwindowBase):
 
     def _save_calculation(
         self, expression: str, value: str, branch: str, items: Sequence[ResultItem] = ()
-    ):
+    ) -> None:
         """
         Eintrag in der Ergebnisliste (``ResultList``).
 
@@ -133,7 +133,7 @@ class HistoryMixin(MainwindowBase):
                 self.tv_calc_history.expand(header.index())
         self._update_calculation_count()
 
-    def _update_calculation_count(self):
+    def _update_calculation_count(self) -> None:
         if self.results.locked:
             waiting = self.results.count()
             text = "Ergebnisliste gesperrt"
@@ -180,7 +180,7 @@ class HistoryMixin(MainwindowBase):
         return item
 
     @staticmethod
-    def _day_label(day):
+    def _day_label(day: str) -> str:
         value = date.fromisoformat(day)
         difference = (date.today() - value).days
         if difference == 0:
@@ -191,13 +191,13 @@ class HistoryMixin(MainwindowBase):
             name = WEEKDAYS[value.weekday()]
         return f"{name}, {value.strftime('%d.%m.%Y')}"
 
-    def _history_clicked(self, index):
+    def _history_clicked(self, index: QtCore.QModelIndex) -> None:
         if index.parent().isValid():
             self._load_history_entry(index)
         else:
             self._toggle_day(index)
 
-    def _load_history_entry(self, index):
+    def _load_history_entry(self, index: QtCore.QModelIndex) -> None:
         """
         Eintrag der Ergebnisliste übernehmen.
 
@@ -222,7 +222,7 @@ class HistoryMixin(MainwindowBase):
             self.show_keypad()
             self._insert_value(item.value)
 
-    def _offer_history_value(self, index) -> None:
+    def _offer_history_value(self, index: QtCore.QModelIndex) -> None:
         panel = self.input_panel
         if not panel.accepts_numbers():
             panel.show_choice_hint()
@@ -231,7 +231,7 @@ class HistoryMixin(MainwindowBase):
         if item is not None and item.value is not None:
             panel.offer_value(item.value)
 
-    def _history_value(self, index) -> ResultItem | None:
+    def _history_value(self, index: QtCore.QModelIndex) -> ResultItem | None:
         """
         Der Wert, den ein Eintrag zum Übernehmen anbietet, oder None.
 
@@ -287,14 +287,14 @@ class HistoryMixin(MainwindowBase):
         value = int(whole or 0) + fraction_to_decimal(int(numerator), int(denominator))
         return -value if sign else value
 
-    def _toggle_day(self, index):
+    def _toggle_day(self, index: QtCore.QModelIndex) -> None:
         expanded = not self.tv_calc_history.isExpanded(index)
         self.day_states[index.data(DAY_ROLE)] = expanded
         self.tv_calc_history.setExpanded(index, expanded)
 
-    def _setup_history(self):
+    def _setup_history(self) -> None:
         self.history_model = QStandardItemModel(self)
-        self.day_states = {}
+        self.day_states: dict[str, bool] = {}
         self.tv_calc_history.setModel(self.history_model)
         self.tv_calc_history.setItemDelegate(HistoryDelegate(self.tv_calc_history))
         self.tv_calc_history.setHeaderHidden(True)

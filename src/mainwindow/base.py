@@ -8,6 +8,7 @@ wird er in ``Mainwindow.__init__``. Die Widgets aus ``ui/mainwindow.ui``
 (``btn_calc_*``, ``te_calc_display`` …) legt ``uic.loadUi`` an.
 """
 
+from collections.abc import Sequence
 from decimal import Decimal
 
 from PyQt6 import QtCore, QtGui, QtWidgets
@@ -15,14 +16,19 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from database.result_list import ResultList
 from db_encryption.history_lock import HistoryLock
 from eingabemodul.input_panel import InputPanel
-from grundrechner.mod_calcbase import BranchFunction, BranchModule
+from grundrechner.mod_calcbase import BranchFunction, BranchModule, NumberLike, ResultItem
 from mainwindow.background import BackgroundTask
 from mainwindow.chart import SeriesChart
 from mainwindow.module_page import ModulePage
 
 
 class MainwindowBase(QtWidgets.QMainWindow):
-    """Gemeinsamer Zustand von Grundrechner, Ergebnisliste und Modulbereich."""
+    """
+    Gemeinsamer Zustand und Vertrag von Grundrechner, Ergebnisliste und Modulbereich.
+
+    Die Methoden unten ruft ein Teil beim anderen auf; hier stehen sie mit Typ, damit
+    der Vertrag zwischen den Teilen sichtbar ist und mypy ihn prüft.
+    """
 
     results: ResultList
     modules: dict[str, BranchModule]
@@ -45,3 +51,37 @@ class MainwindowBase(QtWidgets.QMainWindow):
     fit_timer: QtCore.QTimer
     pending_function: tuple[str, BranchFunction] | None
     closed: bool
+
+    def _set_input(self, text: str) -> None:
+        """Text ins Rechenfeld setzen und anzeigen. Umgesetzt in ``CalculatorMixin``."""
+        raise NotImplementedError
+
+    def _insert_value(self, value: NumberLike) -> None:
+        """Wert ins Rechenfeld übernehmen. Umgesetzt in ``CalculatorMixin``."""
+        raise NotImplementedError
+
+    def _is_calculation(self, calculation: str) -> bool:
+        """True bei gültigem Ausdruck ``calculation``. Umgesetzt in ``CalculatorMixin``."""
+        raise NotImplementedError
+
+    def _save_calculation(
+        self, expression: str, value: str, branch: str, items: Sequence[ResultItem] = ()
+    ) -> None:
+        """Eintrag in der Ergebnisliste speichern. Umgesetzt in ``HistoryMixin``."""
+        raise NotImplementedError
+
+    def _is_last_entry(self, calculation: str, result: str) -> bool:
+        """True, wenn der neueste Eintrag diese Rechnung ist. Umgesetzt in ``HistoryMixin``."""
+        raise NotImplementedError
+
+    def _clear_history(self) -> None:
+        """Ergebnisliste nach Rückfrage löschen. Umgesetzt in ``HistoryMixin``."""
+        raise NotImplementedError
+
+    def show_keypad(self) -> None:
+        """Im Rechnergehäuse wieder die Tastatur zeigen. Umgesetzt in ``ModuleAreaMixin``."""
+        raise NotImplementedError
+
+    def set_calculator_collapsed(self, collapsed: bool, save: bool = True) -> bool:
+        """Grundrechner ein- oder ausklappen. Umgesetzt in ``Mainwindow``."""
+        raise NotImplementedError

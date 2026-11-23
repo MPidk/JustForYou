@@ -76,6 +76,11 @@ typisierten Zustand teilen (`base.py`):
 | `HistoryMixin` | `history_column.py` | Ergebnisliste in der rechten Spalte |
 | `ModuleAreaMixin` | `module_area.py` | Modulseiten, Eingabemodul, Ergebnistabelle |
 
+Ruft ein Teil eine Methode eines anderen auf (z. B. die Ergebnisliste `_set_input` des
+Grundrechners), steht sie mit Typ in `MainwindowBase` (`raise NotImplementedError`); so ist der
+Vertrag zwischen den Teilen sichtbar, mypy prüft ihn, und `tests/test_mixin_vertrag.py` prüft, dass
+jede deklarierte Methode umgesetzt ist. Das Eingabefeld macht es mit `PanelBase` genauso.
+Mittelfristig können die Teile eigene Widgets mit Signalen werden (Komposition).
 Die Tasten-Slots (`on_btn_calc_*_clicked`) stehen in `Mainwindow` selbst, weil
 `uic.loadUi` sie über `connectSlotsByName` verbindet. Ziel: keine Datei über etwa
 1000 Zeilen.
@@ -90,13 +95,13 @@ Hauptfenster in Teile gegliedert (`input_panel.py` Ablauf, `input_layout.py` Auf
 `input_keys.py` Tastatur, `input_values.py` Zahlen ohne Qt).
 
 ### 8. Typprüfung
-`mypy` läuft mit `strict = true`. Für die Oberfläche gilt eine Lockerung: Die Stubs von
-PyQt6 ab 6.12 enthalten einen Syntaxfehler, der mypy ganz stoppt. Deshalb steht
-`follow_imports = "skip"` für PyQt6 in `pyproject.toml`. Qt-Klassen sind für mypy daher
-`Any`, und Unterklassen davon sowie Rückgaben von Qt-Werten können nicht streng geprüft
-werden. Die verschobenen Teile des Hauptfensters dürfen vorerst noch untypisierte
-Funktionen haben, neue Dateien werden voll typisiert. `ruff` prüft zusätzlich die
-Docstrings nach Google-Konvention (Tests ausgenommen).
+`mypy` läuft mit `strict = true` für alle Dateien. Für die Oberfläche gilt eine Lockerung: Die
+Stubs von PyQt6 ab 6.12 enthalten einen Syntaxfehler, der mypy ganz stoppt; deshalb steht
+`follow_imports = "skip"` für PyQt6 in `pyproject.toml`. Qt-Klassen sind für mypy daher `Any`,
+und für `mainwindow`, `eingabemodul` und `db_encryption` sind nur die Prüfungen abgeschaltet, die
+daraus zwangsläufig folgen (Unterklassen von `Any`, Rückgaben von Qt-Werten, `@pyqtSlot`). Alle
+Funktionen sind typisiert. `ruff` prüft zusätzlich die Docstrings nach Google-Konvention (Tests
+ausgenommen).
 
 ### 9. Eigene Rechenverfahren (/M140/)
 Branchenmodule und Grundrechner nutzen keine Rechenbibliothek (`math`, `statistics` …).

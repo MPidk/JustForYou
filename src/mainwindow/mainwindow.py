@@ -8,10 +8,11 @@ from contextlib import contextmanager
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import TracebackType
 from typing import override
 
 from config import PALETTE_DARK, PALETTE_LIGHT
-from PyQt6 import QtCore, QtWidgets, uic
+from PyQt6 import QtCore, QtGui, QtWidgets, uic
 from PyQt6.QtCore import QSettings, pyqtSlot
 from PyQt6.QtGui import (
     QAction,
@@ -20,6 +21,7 @@ from PyQt6.QtGui import (
     QFontDatabase,
     QPalette,
 )
+from sqlcipher3 import dbapi2 as sqlite
 
 from database.result_list import ResultList
 from database.storage import settings_path
@@ -56,7 +58,7 @@ from mainwindow.shared import (
 from modulregister.registry import all_branch_modules
 
 
-def make_palette(colors):
+def make_palette(colors: dict[QPalette.ColorRole, str]) -> QPalette:
     """QPalette aus einer Zuordnung Farbrolle → Farbe (siehe ``config``)."""
     p = QPalette()
     for role, c in colors.items():
@@ -104,7 +106,9 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
     """
 
 
-    def __init__(self, connection, modules: dict[str, BranchModule] | None = None):
+    def __init__(
+        self, connection: sqlite.Connection | None, modules: dict[str, BranchModule] | None = None
+    ) -> None:
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
         self.keypad_keys = [
@@ -306,7 +310,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
             button.clicked.connect(self.show_keypad)
 
     @override
-    def eventFilter(self, obj, event):
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.Resize and obj in (
             self.centralWidget(),
             self.te_calc_display,
@@ -341,61 +345,61 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         return super().eventFilter(obj, event)
 
     @pyqtSlot()
-    def on_btn_calc_0_clicked(self): self._insert("0")
+    def on_btn_calc_0_clicked(self) -> None: self._insert("0")
 
     @pyqtSlot()
-    def on_btn_calc_1_clicked(self): self._insert("1")
+    def on_btn_calc_1_clicked(self) -> None: self._insert("1")
 
     @pyqtSlot()
-    def on_btn_calc_2_clicked(self): self._insert("2")
+    def on_btn_calc_2_clicked(self) -> None: self._insert("2")
 
     @pyqtSlot()
-    def on_btn_calc_3_clicked(self): self._insert("3")
+    def on_btn_calc_3_clicked(self) -> None: self._insert("3")
 
     @pyqtSlot()
-    def on_btn_calc_4_clicked(self): self._insert("4")
+    def on_btn_calc_4_clicked(self) -> None: self._insert("4")
 
     @pyqtSlot()
-    def on_btn_calc_5_clicked(self): self._insert("5")
+    def on_btn_calc_5_clicked(self) -> None: self._insert("5")
 
     @pyqtSlot()
-    def on_btn_calc_6_clicked(self): self._insert("6")
+    def on_btn_calc_6_clicked(self) -> None: self._insert("6")
 
     @pyqtSlot()
-    def on_btn_calc_7_clicked(self): self._insert("7")
+    def on_btn_calc_7_clicked(self) -> None: self._insert("7")
 
     @pyqtSlot()
-    def on_btn_calc_8_clicked(self): self._insert("8")
+    def on_btn_calc_8_clicked(self) -> None: self._insert("8")
 
     @pyqtSlot()
-    def on_btn_calc_9_clicked(self): self._insert("9")
+    def on_btn_calc_9_clicked(self) -> None: self._insert("9")
 
     @pyqtSlot()
-    def on_btn_calc_comma_clicked(self): self._insert(",")
+    def on_btn_calc_comma_clicked(self) -> None: self._insert(",")
 
     @pyqtSlot()
-    def on_btn_calc_add_clicked(self): self._insert("+", True)
+    def on_btn_calc_add_clicked(self) -> None: self._insert("+", True)
 
     @pyqtSlot()
-    def on_btn_calc_subtract_clicked(self): self._insert("−", True)
+    def on_btn_calc_subtract_clicked(self) -> None: self._insert("−", True)
 
     @pyqtSlot()
-    def on_btn_calc_multiply_clicked(self): self._insert("×", True)
+    def on_btn_calc_multiply_clicked(self) -> None: self._insert("×", True)
 
     @pyqtSlot()
-    def on_btn_calc_divide_clicked(self): self._insert("÷", True)
+    def on_btn_calc_divide_clicked(self) -> None: self._insert("÷", True)
 
     @pyqtSlot()
-    def on_btn_calc_paren_open_clicked(self): self._insert("(")
+    def on_btn_calc_paren_open_clicked(self) -> None: self._insert("(")
 
     @pyqtSlot()
-    def on_btn_calc_paren_close_clicked(self): self._insert(")")
+    def on_btn_calc_paren_close_clicked(self) -> None: self._insert(")")
 
     @pyqtSlot()
-    def on_btn_calc_ans_clicked(self): self._insert("Ans")
+    def on_btn_calc_ans_clicked(self) -> None: self._insert("Ans")
 
     @pyqtSlot()
-    def on_btn_calc_negate_clicked(self):
+    def on_btn_calc_negate_clicked(self) -> None:
         self.showing_fraction = False
         if self.just_calculated:
             self.just_calculated = False
@@ -404,7 +408,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self._set_input(self._toggled_sign(self.input_text))
 
     @pyqtSlot()
-    def on_btn_calc_fraction_clicked(self):
+    def on_btn_calc_fraction_clicked(self) -> None:
         """Bruchstrich nach einem ganzzahligen Zähler: 3, a/b, 4 ergibt 3/4 (/F170/)."""
         if self.just_calculated or FRACTION_NUMERATOR.search(self.input_text) is None:
             QtWidgets.QMessageBox.warning(
@@ -415,7 +419,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self._set_input(self.input_text + "/")
 
     @pyqtSlot()
-    def on_btn_calc_frac_toggle_clicked(self):
+    def on_btn_calc_frac_toggle_clicked(self) -> None:
         if self.just_calculated or self.showing_fraction:
             self._toggle_result_fraction()
             return
@@ -429,19 +433,19 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self._set_input(converted)
 
     @pyqtSlot()
-    def on_btn_calc_clear_clicked(self):
+    def on_btn_calc_clear_clicked(self) -> None:
         self.just_calculated = False
         self.showing_fraction = False
         self._set_input("")
 
     @pyqtSlot()
-    def on_btn_calc_backspace_clicked(self):
+    def on_btn_calc_backspace_clicked(self) -> None:
         self.just_calculated = False
         self.showing_fraction = False
         self._set_input(self.input_text[:-1])
 
     @pyqtSlot()
-    def on_btn_calc_equals_clicked(self):
+    def on_btn_calc_equals_clicked(self) -> None:
         if self.just_calculated:
             return
 
@@ -480,7 +484,9 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
         self._save_calculation(expression, result_text, BASIC_BRANCH)
 
-    def _report_unexpected_error(self, kind, error, trace):
+    def _report_unexpected_error(
+        self, kind: type[BaseException], error: BaseException, trace: TracebackType | None
+    ) -> None:
         traceback.print_exception(kind, error, trace)
         self.status_bar.showMessage(f"Unerwarteter Fehler: {kind.__name__}: {error}")
 
@@ -496,7 +502,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self.act_appearance.triggered.connect(self.open_appearance)
         self.menu_view.addAction(self.act_appearance)
 
-    def _stored_theme(self):
+    def _stored_theme(self) -> str:
         return theme.LIGHT if self.settings.value(SETTING_THEME) == theme.LIGHT else theme.DARK
 
     def _stored_appearance(self) -> Appearance:
@@ -551,7 +557,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self.settings.setValue(SETTING_FONT_SIZE, self.appearance.size)
         self.settings.setValue(SETTING_BACKGROUND, self.appearance.background)
 
-    def apply_theme(self, name):
+    def apply_theme(self, name: str) -> None:
         """Hell/Dunkel als Voreinstellung: setzt auch die Hintergrundfarbe des Themes."""
         self.theme_name = theme.LIGHT if name == theme.LIGHT else theme.DARK
         self.appearance = replace(self.appearance, background=theme.BACKGROUNDS[self.theme_name])
@@ -559,7 +565,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self._save_appearance()
         self._refresh_style()
 
-    def _refresh_style(self):
+    def _refresh_style(self) -> None:
         is_light = self.theme_name == theme.LIGHT
         app = QtWidgets.QApplication.instance()
         palette = make_palette(PALETTE_LIGHT if is_light else PALETTE_DARK)
@@ -580,14 +586,14 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self._fit_calculator()
 
     @override
-    def keyPressEvent(self, event):
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         """Tasten ohne Ziel landen während einer Parametereingabe im Eingabemodul."""
         if self.input_panel.is_active() and self.input_panel.handle_key(event):
             return
         super().keyPressEvent(event)
 
     @override
-    def closeEvent(self, event):
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self.closed = True
         self._save_splitter()
         self._close_db()

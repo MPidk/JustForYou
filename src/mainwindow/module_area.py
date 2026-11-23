@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from decimal import Decimal
+from typing import Any
 
 from PyQt6 import QtCore, QtWidgets, sip
 from PyQt6.QtGui import (
@@ -431,7 +432,12 @@ class ModuleAreaMixin(MainwindowBase):
         """Nebenrechnung aus dem Eingabemodul; ``task`` beginnt bereits mit „NR: “."""
         self._save_calculation(task, result, BASIC_BRANCH)
 
-    def _run_in_background(self, work, on_finished, button):
+    def _run_in_background(
+        self,
+        work: Callable[[], Any],
+        on_finished: Callable[[Any], None],
+        button: QtWidgets.QAbstractButton | None,
+    ) -> None:
         if button is not None:
             button.setEnabled(False)
         self.status_bar.showMessage("Daten werden geladen …")
@@ -441,13 +447,13 @@ class ModuleAreaMixin(MainwindowBase):
         self.background_tasks.add(task)
         QtCore.QThreadPool.globalInstance().start(task)
 
-    def _close_background_task(self, task):
+    def _close_background_task(self, task: BackgroundTask) -> None:
         self.background_tasks.discard(task)
         if task.button is not None and not sip.isdeleted(task.button):
             task.button.setEnabled(True)
         self.status_bar.clearMessage()
 
-    def _background_finished(self, task, result):
+    def _background_finished(self, task: BackgroundTask, result: object) -> None:
         """
         Ergebnis einer Hintergrundaufgabe zeigen, solange das Fenster offen ist.
 
@@ -458,7 +464,7 @@ class ModuleAreaMixin(MainwindowBase):
         if not self.closed:
             task.on_finished(result)
 
-    def _background_failed(self, task, message):
+    def _background_failed(self, task: BackgroundTask, message: str) -> None:
         self._close_background_task(task)
         if not self.closed:
             QtWidgets.QMessageBox.warning(self, "Fehler", message)
