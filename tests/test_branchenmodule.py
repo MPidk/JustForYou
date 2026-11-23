@@ -20,6 +20,7 @@ from grundrechner.mod_calcbase import (
     FunctionResult,
     ResultItem,
     ValidationError,
+    round_significant,
     to_decimal,
 )
 
@@ -1066,3 +1067,46 @@ def test_stock_items(monkeypatch):
         ("Kurs", "110,00 €", 110),
         ("Tagesentwicklung", "+10,00 %", 10),
     ]
+
+
+@pytest.mark.parametrize(
+    ("base", "exponent"),
+    [
+        ("2", "0.5"),
+        ("10", "0.3"),
+        ("0.5", "2.5"),
+        ("2", "-0.5"),
+        ("27", "0.333333"),
+        ("7", "1.5"),
+        ("1E+300", "0.5"),
+        ("0.001", "0.25"),
+        ("123.456", "-2.75"),
+        ("1.0001", "1000.5"),
+    ],
+)
+def test_fractional_power_uses_own_series_and_matches_reference(base, exponent):
+    base, exponent = Decimal(base), Decimal(exponent)
+    expected = round_significant(base**exponent)
+    assert round_significant(mod_mathfunctions.power_value(base, exponent)) == expected
+
+
+@pytest.mark.parametrize(("base", "exponent"), [(2, 10), (3, -3), (Decimal("1.5"), 7), (-2, 5)])
+def test_integer_power_by_squaring(base, exponent):
+    assert mod_mathfunctions.integer_power(Decimal(base), exponent) == Decimal(base) ** exponent
+
+
+def test_own_log_and_exp_are_inverse():
+    for value in ("0.000123", "1", "2", "1234.5"):
+        number = Decimal(value)
+        back = mod_mathfunctions.exponential(mod_mathfunctions.natural_log(number))
+        assert round_significant(back) == round_significant(number)
+
+
+def test_huge_fractional_power_is_too_large():
+    with pytest.raises(CalculationError, match="zu groß"):
+        run(mod_mathfunctions, "potenz", [10, Decimal("400.5")])
+
+
+def test_whole_limits_without_math_library():
+    assert mod_mathfunctions.whole_limits(Decimal("2.5"), Decimal("10.7")) == (3, 10)
+    assert mod_mathfunctions.whole_limits(Decimal(3), Decimal(10)) == (3, 10)
