@@ -24,7 +24,14 @@ from database.storage import (
     open_database,
     settings_path,
 )
-from db_encryption.history_lock import HistoryLock, password_problem
+from db_encryption.history_lock import (
+    SETTING_TRIES,
+    HistoryLock,
+    format_wait,
+    password_problem,
+    wait_seconds,
+    wait_text,
+)
 from grundrechner.mod_calcbase import ResultItem
 
 PASSWORD = "geheim"
@@ -292,20 +299,104 @@ def test_lock_opens_database_with_enter(make_lock, tmp_path):
     assert rows == [("1+1",)]
 
 
-def test_lock_deletes_database_after_too_many_tries(make_lock, tmp_path):
+@pytest.mark.parametrize(
+    ("tries", "seconds"), [(0, 0), (1, 0), (2, 0), (3, 30), (4, 60), (5, 300), (9, 300)]
+)
+def test_wait_seconds_grow_from_the_third_wrong_password(tries, seconds):
+    assert MAX_DECRYPT_TRYS == 3
+    assert wait_seconds(tries) == seconds
+
+
+@pytest.mark.parametrize(
+    ("seconds", "countdown", "words"),
+    [(30, "0:30", "30 Sekunden"), (60, "1:00", "1 Minute"), (300, "5:00", "5 Minuten")],
+)
+def test_wait_formats(seconds, countdown, words):
+    assert format_wait(seconds) == countdown
+    assert wait_text(seconds) == words
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    current = [1_000_000.0]
+    monkeypatch.setattr("db_encryption.history_lock.now", lambda: current[0])
+    return current
+
+
+def wrong_password(lock):
+    lock.le_password.setText("falsch")
+    return lock.submit()
+
+
+def test_lock_waits_after_too_many_tries_and_keeps_the_database(make_lock, tmp_path, clock):
     path = tmp_path / "ergebnisliste.db"
     make_database(path)
     lock = make_lock(path)
-    for attempt in range(1, MAX_DECRYPT_TRYS + 1):
-        lock.le_password.setText("falsch")
-        lock.submit()
-        assert path.exists() == (attempt < MAX_DECRYPT_TRYS)
-        if attempt == MAX_DECRYPT_TRYS - 1:
-            assert "ACHTUNG" in lock.lbl_lock_error.text()
-    assert lock.opened == []
-    assert "gelöscht" in lock.lbl_lock_error.text()
-    assert lock.setup_mode()
-    assert lock.btn_unlock.text() == "Passwort festlegen"
+    assert not wrong_password(lock)
+    assert lock.lbl_lock_error.text() == "Passwort falsch."
+    assert not wrong_password(lock)
+    assert "Wartezeit von 30 Sekunden" in lock.lbl_lock_error.text()
+    assert lock.le_password.isEnabled()
+
+    for seconds in (30, 60, 300, 300):
+        assert not wrong_password(lock)
+        assert path.exists()
+        assert not lock.le_password.isEnabled()
+        assert not lock.btn_unlock.isEnabled()
+        assert lock.timer.isActive()
+        assert format_wait(seconds) in lock.lbl_lock_error.text()
+
+        lock.le_password.setText(PASSWORD)
+        assert not lock.submit()
+        assert lock.opened == []
+
+        clock[0] += seconds - 1
+        lock.tick()
+        assert "0:01" in lock.lbl_lock_error.text()
+        clock[0] += 1
+        lock.tick()
+        assert lock.le_password.isEnabled()
+        assert lock.btn_unlock.isEnabled()
+        assert not lock.timer.isActive()
+        assert lock.lbl_lock_error.isHidden()
+
+    lock.le_password.setText(PASSWORD)
+    assert lock.submit()
+    assert len(lock.opened) == 1
+    assert lock.tries == 0
+    assert lock.settings.value(SETTING_TRIES) is None
+
+
+def test_lock_wait_survives_a_restart(make_lock, tmp_path, clock):
+    path = tmp_path / "ergebnisliste.db"
+    make_database(path)
+    first = make_lock(path)
+    for _ in range(MAX_DECRYPT_TRYS):
+        wrong_password(first)
+
+    clock[0] += 10
+    restarted = make_lock(path)
+    assert restarted.tries == MAX_DECRYPT_TRYS
+    assert restarted.remaining() == 20
+    assert not restarted.le_password.isEnabled()
+    assert "0:20" in restarted.lbl_lock_error.text()
+
+    clock[0] += 20
+    restarted.tick()
+    restarted.le_password.setText(PASSWORD)
+    assert restarted.submit()
+    assert make_lock(path).tries == 0
+
+
+def test_lock_ignores_unreadable_stored_state(make_lock, tmp_path):
+    path = tmp_path / "ergebnisliste.db"
+    make_database(path)
+    settings = QtCore.QSettings(str(tmp_path / SETTINGS_FILE), QtCore.QSettings.Format.IniFormat)
+    settings.setValue(SETTING_TRIES, "kaputt")
+    settings.sync()
+    lock = make_lock(path)
+    assert lock.tries == 0
+    assert lock.le_password.isEnabled()
 
 
 def test_main_installs_german_qt_texts(qt_app):

@@ -5,16 +5,28 @@ Das Programm startet ohne Passwortabfrage. Die Ergebnisliste zeigt so lange
 ein Schloss mit Passwortfeld darunter, bis sie entsperrt ist. Beim ersten Start
 (noch keine Datenbank) wird an derselben Stelle das Passwort festgelegt. Ändern
 lässt sich das Passwort danach nicht mehr.
+
+Nach ``MAX_DECRYPT_TRYS`` falschen Passwörtern folgt vor jedem weiteren Versuch
+eine Wartezeit (``DECRYPT_WAIT_SECONDS``: 30 s, 1 min, danach je 5 min). Gelöscht
+wird nichts. Fehlversuche und Sperrzeit stehen in der Einstellungsdatei neben der
+Ergebnisliste und gelten deshalb auch nach einem Neustart weiter.
 """
 
+import math
+import time
 from pathlib import Path
 from typing import override
 
-from config import MAX_DECRYPT_TRYS, MIN_PASSWORD_LENGTH, NOTIFY_MAX_DECRYPT_TRY
+from config import (
+    DECRYPT_WAIT_SECONDS,
+    MAX_DECRYPT_TRYS,
+    MIN_PASSWORD_LENGTH,
+    NOTIFY_MAX_DECRYPT_TRY,
+)
 from PyQt6 import QtCore, QtGui, QtWidgets
 from sqlcipher3 import dbapi2 as sqlite
 
-from database.storage import create_database, database_path, open_database
+from database.storage import SETTINGS_FILE, create_database, database_path, open_database
 from eingabemodul.widgets import FIELD_MIN_HEIGHT, make_button, make_label, set_state
 
 LOCKED_TITLE = "Ergebnisliste gesperrt"
@@ -28,9 +40,48 @@ SETUP_HINT = (
     "(mindestens {length} Zeichen). Es lässt sich später nicht ändern, und ohne das "
     "Passwort lässt sich die Ergebnisliste nicht mehr öffnen."
 )
+WAIT_MESSAGE = "Das Passwort wurde zu oft falsch eingegeben. Nächster Versuch in {time}."
 LOCK_WIDTH = 64
 LOCK_HEIGHT = 80
 FIELD_MAX_WIDTH = 320
+SETTING_TRIES = "schloss/fehlversuche"
+SETTING_LOCKED_UNTIL = "schloss/gesperrt_bis"
+TICK_MS = 1000
+
+
+def now() -> float:
+    """Aktuelle Zeit in Sekunden (eigene Funktion, damit Tests die Uhr ersetzen können)."""
+    return time.time()
+
+
+def wait_seconds(tries: int) -> int:
+    """Wartezeit nach ``tries`` falschen Passwörtern: vor ``MAX_DECRYPT_TRYS`` keine."""
+    if tries < MAX_DECRYPT_TRYS:
+        return 0
+    step = min(tries - MAX_DECRYPT_TRYS, len(DECRYPT_WAIT_SECONDS) - 1)
+    return DECRYPT_WAIT_SECONDS[step]
+
+
+def format_wait(seconds: int) -> str:
+    """Restzeit für den Countdown als „m:ss“."""
+    minutes, rest = divmod(max(seconds, 0), 60)
+    return f"{minutes}:{rest:02d}"
+
+
+def wait_text(seconds: int) -> str:
+    """Wartezeit in Worten, z. B. „30 Sekunden“, „1 Minute“, „5 Minuten“."""
+    if seconds < 60 or seconds % 60:
+        return f"{seconds} Sekunden"
+    minutes = seconds // 60
+    return "1 Minute" if minutes == 1 else f"{minutes} Minuten"
+
+
+def _stored_number(settings: QtCore.QSettings, key: str) -> float:
+    """Zahl aus den Einstellungen; fehlt sie oder ist sie unlesbar, 0."""
+    try:
+        return float(settings.value(key, 0))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def password_problem(password: str, confirmation: str) -> str | None:
@@ -87,9 +138,10 @@ class HistoryLock(QtWidgets.QFrame):
 
     Mit dem richtigen Passwort meldet ``unlocked`` die geöffnete Verbindung.
     Gibt es noch keine Datenbank, legt das Feld sie mit einem neuen Passwort
-    an (zweimal eingeben). Fehler erscheinen direkt unter dem Feld. Nach
-    ``MAX_DECRYPT_TRYS`` falschen Passwörtern wird die Ergebnisliste wie bisher
-    gelöscht; ab ``NOTIFY_MAX_DECRYPT_TRY`` steht vorher eine Warnung da.
+    an (zweimal eingeben). Fehler erscheinen direkt unter dem Feld. Ab
+    ``MAX_DECRYPT_TRYS`` falschen Passwörtern sind Feld und Knopf für die
+    Wartezeit gesperrt, darunter läuft die Restzeit; ab ``NOTIFY_MAX_DECRYPT_TRY``
+    kündigt die Fehlermeldung die Wartezeit vorher an.
     """
 
     unlocked = QtCore.pyqtSignal(object)
@@ -98,9 +150,17 @@ class HistoryLock(QtWidgets.QFrame):
         super().__init__(parent)
         self.setObjectName("frm_history_lock")
         self.db_path = path or database_path()
-        self.tries = 0
+        self.settings = QtCore.QSettings(
+            str(self.db_path.with_name(SETTINGS_FILE)), QtCore.QSettings.Format.IniFormat
+        )
+        self.tries = int(_stored_number(self.settings, SETTING_TRIES))
+        self.locked_until = _stored_number(self.settings, SETTING_LOCKED_UNTIL)
+        self.timer = QtCore.QTimer(self)
+        self.timer.setInterval(TICK_MS)
+        self.timer.timeout.connect(self.tick)
         self._build()
         self.refresh_mode()
+        self.tick()
 
     def _build(self) -> None:
         outer = QtWidgets.QVBoxLayout(self)
@@ -205,7 +265,39 @@ class HistoryLock(QtWidgets.QFrame):
         self._open(connection)
         return True
 
+    def remaining(self) -> int:
+        """Restliche Wartezeit in ganzen Sekunden (0 = Eingabe frei)."""
+        if self.setup_mode():
+            return 0
+        return max(math.ceil(self.locked_until - now()), 0)
+
+    def tick(self) -> None:
+        """Während der Wartezeit Feld und Knopf sperren und die Restzeit zeigen."""
+        remaining = self.remaining()
+        self.le_password.setEnabled(remaining == 0)
+        self.btn_unlock.setEnabled(remaining == 0)
+        if remaining > 0:
+            self._show_error(WAIT_MESSAGE.format(time=format_wait(remaining)))
+            if not self.timer.isActive():
+                self.timer.start()
+            return
+        if self.timer.isActive():
+            self.timer.stop()
+            self._hide_error()
+            self.le_password.setFocus()
+
+    def _save_state(self) -> None:
+        if self.tries == 0:
+            self.settings.remove("schloss")
+        else:
+            self.settings.setValue(SETTING_TRIES, self.tries)
+            self.settings.setValue(SETTING_LOCKED_UNTIL, self.locked_until)
+        self.settings.sync()
+
     def _unlock(self) -> bool:
+        if self.remaining() > 0:
+            self.tick()
+            return False
         password = self.le_password.text()
         if not password:
             self._show_error("Bitte das Passwort eingeben.", self.le_password)
@@ -221,26 +313,25 @@ class HistoryLock(QtWidgets.QFrame):
             self._open(connection)
             return True
         self.tries += 1
-        if self.tries >= MAX_DECRYPT_TRYS:
-            self.db_path.unlink(missing_ok=True)
-            self.tries = 0
-            self.refresh_mode()
-            self._show_error(
-                "Das Passwort wurde zu oft falsch eingegeben. Die Ergebnisliste wurde "
-                "gelöscht. Bitte ein neues Passwort festlegen."
-            )
+        wait = wait_seconds(self.tries)
+        self.locked_until = now() + wait if wait else 0.0
+        self._save_state()
+        self.le_password.clear()
+        if wait:
+            set_state(self.le_password, "error")
+            self.tick()
             return False
         message = "Passwort falsch."
         if self.tries >= NOTIFY_MAX_DECRYPT_TRY:
-            message += (
-                " ACHTUNG: Bei der nächsten falschen Eingabe wird die Ergebnisliste gelöscht."
-            )
-        self.le_password.clear()
+            following = wait_text(wait_seconds(self.tries + 1))
+            message += f" Bei der nächsten falschen Eingabe folgt eine Wartezeit von {following}."
         self._show_error(message, self.le_password)
         return False
 
     def _open(self, connection: sqlite.Connection) -> None:
         self.tries = 0
+        self.locked_until = 0.0
+        self._save_state()
         self.le_password.clear()
         self.le_password_confirm.clear()
         self.cb_show.setChecked(False)
