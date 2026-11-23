@@ -131,6 +131,36 @@ def make_key(
     return button
 
 
+def size_keypad(
+    grid: QtWidgets.QGridLayout, key: int, gap: int, minimum: int = KEY_MIN_HEIGHT
+) -> None:
+    """
+    Tasten eines Tastenfelds quadratisch bis ``key`` Pixel, wie im Grundrechner.
+
+    Damit sehen Grundrechner, Eingabefeld und Nebenrechnung gleich aus. Wie im
+    Grundrechner ist ``key`` die Höchstgröße und ``minimum`` die Mindestgröße,
+    damit das Feld die Spalte nicht breiter hält, als der Grundrechner sie
+    braucht. Eine Taste über mehrere Spalten (z. B. „0“) wird um diese Spalten
+    samt Abstand breiter; ``gap`` ist der Abstand zwischen den Tasten.
+    """
+    grid.setHorizontalSpacing(gap)
+    grid.setVerticalSpacing(gap)
+    grid.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
+    for index in range(grid.count()):
+        item = grid.itemAt(index)
+        widget = item.widget() if item is not None else None
+        if not isinstance(widget, KeyButton):
+            continue
+        _row, _column, rows, columns = grid.getItemPosition(index)
+        widget.setMinimumSize(span(columns, minimum, gap), span(rows, minimum, gap))
+        widget.setMaximumSize(span(columns, key, gap), span(rows, key, gap))
+
+
+def span(count: int, key: int, gap: int) -> int:
+    """Ausdehnung von ``count`` Tasten der Größe ``key`` samt Abständen ``gap``."""
+    return count * key + (count - 1) * gap
+
+
 def make_button(name: str, text: str, role: str = "", tooltip: str = "") -> QtWidgets.QPushButton:
     """Schaltfläche unterhalb der Tastatur, ausreichend groß für Touch und Sehschwäche."""
     button = QtWidgets.QPushButton(text)

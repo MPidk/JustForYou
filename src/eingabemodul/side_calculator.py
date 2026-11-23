@@ -13,6 +13,7 @@ from eingabemodul.widgets import (
     make_key,
     make_label,
     set_state,
+    size_keypad,
 )
 from grundrechner.mod_basiccalc import BasicCalculator
 from grundrechner.mod_calcbase import CalculatorError, format_number, format_plain
@@ -174,6 +175,11 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         if name == "btn_key_backspace":
             return self.le_expression.backspace
         return lambda: self.type_text(text)
+
+    def set_key_size(self, key: int, gap: int) -> None:
+        """Tasten so groß wie im Grundrechner (``key`` Pixel, ``gap`` Abstand)."""
+        size_keypad(self.frm_keypad.layout(), key, gap)
+        self.adjustSize()
 
     def expression(self) -> str:
         """Der eingegebene Ausdruck ohne Leerzeichen am Rand."""

@@ -158,6 +158,8 @@ class CalculatorMixin(MainwindowBase):
         nicht; schmaler ziehen lässt es sich bis zur kleinsten Tastengröße. Beides
         mindestens so breit, wie das Eingabemodul ohne Abschneiden braucht (wichtig
         bei großer Schrift); ebenso bleibt die Modulspalte so breit wie ihr Inhalt.
+        Die Tastengröße lässt Platz für Rand und Scrollleiste des Eingabemoduls, damit
+        dessen Tasten genauso groß werden wie die des Grundrechners.
         Während einer Parametereingabe ist das Display ausgeblendet
         (``_select_calc_page``), das Eingabemodul hat dann die ganze Höhe.
         Eingeklappt gibt es nichts einzupassen.
@@ -169,9 +171,10 @@ class CalculatorMixin(MainwindowBase):
         width, height, chrome_width = self._calculator_space()
         widest = self._key_size(float(QtWidgets.QWIDGETSIZE_MAX), height)
         panel = self.input_panel.minimum_width()
+        overhead = self.input_panel.keypad_overhead()
         body = self.frm_calc_body
-        maximum = max(self._keypad_extent(columns, widest), panel) + chrome_width
-        minimum = max(self._keypad_extent(columns, KEY_MIN), panel) + chrome_width
+        maximum = max(self._keypad_extent(columns, widest) + overhead, panel) + chrome_width
+        minimum = max(self._keypad_extent(columns, KEY_MIN) + overhead, panel) + chrome_width
         modules = max(MODULES_MIN_WIDTH, self.lay_modules.minimumSize().width())
         if (
             body.maximumWidth() != maximum
@@ -183,7 +186,7 @@ class CalculatorMixin(MainwindowBase):
             self.wdg_modules.setMinimumWidth(modules)
             self.spl_main.refresh()
             width, height, chrome_width = self._calculator_space()
-        key = self._key_size(width, height)
+        key = self._key_size(width - overhead, height)
         gap = round(key * KEY_GAP_SHARE)
         display = self.te_calc_display
         free = int(height) - self._keypad_extent(rows, key)
@@ -195,6 +198,7 @@ class CalculatorMixin(MainwindowBase):
             for button in self.keypad_keys:
                 button.setMinimumSize(KEY_MIN, KEY_MIN)
                 button.setMaximumSize(key, key)
+            self.input_panel.set_key_size(key, gap)
             self.frm_calc_body.setStyleSheet(theme.keypad_stylesheet(key))
         self._render_display()
 

@@ -14,6 +14,7 @@ from eingabemodul.widgets import (
     make_button,
     make_key,
     needed_size,
+    size_keypad,
     wrap_label,
 )
 from grundrechner.mod_calcbase import (
@@ -942,3 +943,26 @@ def test_keys_grow_with_their_font(qt_app):
         assert hint.height() >= key_button.fontMetrics().height()
     finally:
         host.deleteLater()
+
+
+def test_side_calculator_takes_the_calculator_key_size(make_side):
+    dialog = make_side()
+    dialog.set_key_size(80, 15)
+    keys = [b for b in dialog.frm_keypad.findChildren(QtWidgets.QPushButton) if b.property("key")]
+    assert keys
+    assert {(key.maximumWidth(), key.maximumHeight()) for key in keys} == {(80, 80)}
+
+
+def test_size_keypad_widens_keys_over_several_columns(qt_app):
+    holder = QtWidgets.QWidget()
+    grid = QtWidgets.QGridLayout(holder)
+    single = make_key("btn_a", "1", "digit")
+    wide = make_key("btn_b", "0", "digit")
+    grid.addWidget(single, 0, 0)
+    grid.addWidget(wide, 1, 0, 1, 2)
+    size_keypad(grid, 60, 10, minimum=40)
+    assert (single.maximumWidth(), single.maximumHeight()) == (60, 60)
+    assert (wide.maximumWidth(), wide.maximumHeight()) == (130, 60)
+    assert (wide.minimumWidth(), wide.minimumHeight()) == (90, 40)
+    assert grid.horizontalSpacing() == grid.verticalSpacing() == 10
+    holder.deleteLater()

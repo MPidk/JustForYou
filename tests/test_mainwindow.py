@@ -1857,6 +1857,37 @@ def test_calculator_column_is_never_wider_than_its_keys(window):
     assert window.btn_calc_7.width() == window.key_size
 
 
+def test_input_keys_are_as_large_as_calculator_keys(window):
+    resize(window, 1900, 1050)
+    function = window.modules[MOD_CREDIT].function("ratenkredit_laufzeit")
+    window.start_function(MOD_CREDIT, function)
+    for _ in range(5):
+        QApplication.processEvents()
+    key = window.key_size
+    assert key is not None and key > KEY_MIN
+    panel = window.input_panel
+    assert panel.key_size is not None and panel.key_size[0] == key
+    for button in (*panel.digit_keys.values(), panel.btn_ok, panel.btn_key_clear):
+        if button is panel.digit_keys["0"]:
+            continue
+        assert (button.width(), button.height()) == (key, key), button.objectName()
+    assert panel.digit_keys["0"].height() == key
+    window.input_panel.cancel()
+
+
+def test_weiter_fits_its_round_key_with_large_font(window):
+    current = window.appearance
+    window.apply_appearance(Appearance(current.family, 32, current.background))
+    function = window.modules[MOD_CREDIT].function("ratenkredit_laufzeit")
+    window.start_function(MOD_CREDIT, function)
+    for _ in range(5):
+        QApplication.processEvents()
+    ok = window.input_panel.btn_ok
+    assert ok.width() == ok.height() == window.key_size
+    assert ok.fontMetrics().horizontalAdvance(ok.text()) < ok.width()
+    window.input_panel.cancel()
+
+
 def test_narrow_calculator_column_gets_smaller_keys(window):
     resize(window, 1900, 1050)
     large = window.key_size
