@@ -1,0 +1,293 @@
+"""
+Modulregister: welche Branchenmodule beim Programmstart geladen werden.
+
+In der .exe steht die Auswahl fest in der Build-Konfiguration (``build_config``,
+höchstens drei Module). Beim Start aus dem Quellcode gelten alle bekannten
+Module ohne Grenze (Entwicklungsbetrieb), außer ``JFY_MODULES`` stellt eine
+Kundenauswahl nach. Geladen wird ein Modul nur, wenn es gewählt, vorhanden und
+im Selbsttest korrekt ist.
+Der Selbsttest nutzt ausschließlich die Schnittstelle ``branch_module()``.
+``modules.db`` ist nur das Protokoll von ``--register-modules`` und schaltet
+keine Module frei.
+"""
+
+import importlib
+import importlib.util
+import os
+import sqlite3
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from types import ModuleType
+
+from grundrechner.mod_calcbase import BranchFunction, BranchModule, ParameterDef
+from modulregister.build_config import CUSTOMER_MODULES, MAX_BRANCH_MODULES
+
+PACKAGE = "branchenmodule"
+FACTORY = "branch_module"
+REGISTRY_FILE = "modules.db"
+MODULES_ENV = "JFY_MODULES"
+
+MOD_PERCENT = "mod_percent"
+MOD_CREDIT = "mod_credit"
+MOD_MATHFUNCTIONS = "mod_mathfunctions"
+MOD_GRADES = "mod_grades"
+MOD_IT = "mod_it"
+MOD_FINANCE = "mod_finance"
+
+GRADES_MODE = "Noten 1–6"
+
+STATUS_ACTIVE = "aktiv"
+STATUS_MISSING = "fehlt"
+STATUS_BROKEN = "fehlerhaft"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS MODULES (
+    MODULE TEXT NOT NULL PRIMARY KEY,
+    TITLE TEXT NOT NULL,
+    STATUS TEXT NOT NULL,
+    CHECKED_ON TEXT NOT NULL
+);
+"""
+
+
+class ModuleSelectionError(ValueError):
+    """Die Modulauswahl ist ungültig: unbekannter Schlüssel, doppelt oder zu viele Module."""
+
+
+def _choice(parameter: ParameterDef, label: str) -> int:
+    for index, choice in enumerate(parameter.choices):
+        if choice == label or choice.startswith(f"{label} "):
+            return index
+    raise ValueError(f"Auswahl {label!r} fehlt")
+
+
+def _gives(function: BranchFunction, values: Sequence[int], expected: int) -> bool:
+    """True, wenn ``function`` mit ``values`` genau ``expected`` liefert."""
+    return function.run([Decimal(value) for value in values]).value == expected
+
+
+def _check_percent(module: BranchModule) -> bool:
+    return _gives(module.function("prozent_dazu"), [200, 19], 238)
+
+
+def _check_credit(module: BranchModule) -> bool:
+    return _gives(module.function("einmalige_rueckzahlung"), [1000, 12, 12], 1120)
+
+
+def _check_mathfunctions(module: BranchModule) -> bool:
+    return _gives(module.function("fakultaet"), [5], 120)
+
+
+def _check_grades(module: BranchModule) -> bool:
+    return _gives(module.function("notenauswertung", GRADES_MODE), [1, 2, 2, 3], 2)
+
+
+def _check_it(module: BranchModule) -> bool:
+    function = module.function("datenmengen")
+    unit = _choice(function.parameters[1], "MiB")
+    return _gives(function, [1, unit], 1024**2)
+
+
+def _check_finance(module: BranchModule) -> bool:
+    function = module.function("waehrung")
+    source = _choice(function.parameters[0], "EUR")
+    target = _choice(function.parameters[1], "EUR")
+    return _gives(function, [source, target, 100], 100)
+
+
+@dataclass(frozen=True)
+class ModuleSpec:
+    """Ein Branchenmodul, das die Anwendung kennt, mit seinem Selbsttest."""
+
+    key: str
+    title: str
+    check: Callable[[BranchModule], bool]
+
+
+KNOWN_MODULES: tuple[ModuleSpec, ...] = (
+    ModuleSpec(MOD_PERCENT, "Prozentrechnung", _check_percent),
+    ModuleSpec(MOD_CREDIT, "Kreditberechnung", _check_credit),
+    ModuleSpec(MOD_MATHFUNCTIONS, "Mathematische Funktionen", _check_mathfunctions),
+    ModuleSpec(MOD_GRADES, "Schule", _check_grades),
+    ModuleSpec(MOD_IT, "Informationstechnik", _check_it),
+    ModuleSpec(MOD_FINANCE, "Finanzrechner", _check_finance),
+)
+
+
+def is_frozen() -> bool:
+    """True in der mit PyInstaller gebauten .exe."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def registry_path() -> Path:
+    """Ablage neben der .exe, im Quellcode-Betrieb im Projektordner."""
+    if is_frozen():
+        return Path(sys.executable).resolve().parent / REGISTRY_FILE
+    return Path(__file__).resolve().parents[2] / REGISTRY_FILE
+
+
+def development_mode() -> bool:
+    """
+    True beim Start aus dem Quellcode ohne ``JFY_MODULES``.
+
+    Dann gelten alle bekannten Module ohne Grenze, damit beim Entwickeln jedes
+    Modul sichtbar ist, ohne die Build-Konfiguration zu ändern.
+    """
+    return not is_frozen() and os.environ.get(MODULES_ENV) is None
+
+
+def selected_keys(specs: Sequence[ModuleSpec] = KNOWN_MODULES) -> tuple[str, ...]:
+    """
+    Gewählte Module.
+
+    In der .exe gilt nur ``CUSTOMER_MODULES`` aus der Build-Konfiguration.
+    Im Quellcode-Betrieb simuliert die Umgebungsvariable ``JFY_MODULES``
+    (kommagetrennt) eine Kundenauswahl; ohne sie gelten alle Module aus
+    ``specs`` in fester Reihenfolge (Entwicklungsbetrieb).
+    """
+    if is_frozen():
+        return tuple(CUSTOMER_MODULES)
+    raw = os.environ.get(MODULES_ENV)
+    if raw is None:
+        return tuple(spec.key for spec in specs)
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+def selection_limit() -> int | None:
+    """Höchstzahl der Branchenmodule; None (keine Grenze) im Entwicklungsbetrieb."""
+    return None if development_mode() else MAX_BRANCH_MODULES
+
+
+def validate_selection(
+    keys: Sequence[str],
+    specs: Sequence[ModuleSpec] = KNOWN_MODULES,
+    limit: int | None = MAX_BRANCH_MODULES,
+) -> tuple[ModuleSpec, ...]:
+    """
+    Prüft die Auswahl und liefert die Module in derselben Reihenfolge.
+
+    ``limit`` ist die Höchstzahl der Module, None bedeutet keine Grenze.
+    """
+    known = {spec.key: spec for spec in specs}
+    unknown = [key for key in keys if key not in known]
+    if unknown:
+        raise ModuleSelectionError(
+            f"Unbekannte Branchenmodule: {', '.join(unknown)}. "
+            f"Erlaubt sind: {', '.join(known)}."
+        )
+    duplicates = sorted({key for key in keys if list(keys).count(key) > 1})
+    if duplicates:
+        raise ModuleSelectionError(f"Doppelt gewählte Branchenmodule: {', '.join(duplicates)}.")
+    if limit is not None and len(keys) > limit:
+        raise ModuleSelectionError(
+            f"Je Kunde sind höchstens {limit} Branchenmodule erlaubt, "
+            f"gewählt sind {len(keys)}: {', '.join(keys)}."
+        )
+    return tuple(known[key] for key in keys)
+
+
+def _chosen(
+    selection: Sequence[str] | None, specs: Sequence[ModuleSpec]
+) -> tuple[ModuleSpec, ...]:
+    """Ausdrückliche Auswahl mit Grenze, sonst ``selected_keys()`` mit ``selection_limit()``."""
+    if selection is None:
+        return validate_selection(selected_keys(specs), specs, selection_limit())
+    return validate_selection(selection, specs)
+
+
+def _import(key: str) -> ModuleType | None:
+    name = f"{PACKAGE}.{key}"
+    try:
+        found = importlib.util.find_spec(name)
+    except ModuleNotFoundError:
+        return None
+    if found is None:
+        return None
+    return importlib.import_module(name)
+
+
+def _instantiate(spec: ModuleSpec) -> tuple[str, BranchModule | None]:
+    try:
+        module = _import(spec.key)
+    except Exception:
+        return STATUS_BROKEN, None
+    if module is None:
+        return STATUS_MISSING, None
+    try:
+        instance = getattr(module, FACTORY)()
+        works = isinstance(instance, BranchModule) and bool(spec.check(instance))
+    except Exception:
+        return STATUS_BROKEN, None
+    if not works:
+        return STATUS_BROKEN, None
+    return STATUS_ACTIVE, instance
+
+
+def check_module(spec: ModuleSpec) -> str:
+    """Prüft, ob die Moduldatei vorhanden ist und ihren Selbsttest besteht."""
+    return _instantiate(spec)[0]
+
+
+def load_branch_modules(
+    selection: Sequence[str] | None = None, specs: Sequence[ModuleSpec] = KNOWN_MODULES
+) -> dict[str, BranchModule]:
+    """
+    Branchenmodule für das Hauptfenster.
+
+    Ohne ``selection`` gilt ``selected_keys()``, im Entwicklungsbetrieb also
+    alle Module. Geladen werden nur gewählte Module, die vorhanden sind und den
+    Selbsttest bestehen, in der Reihenfolge der Auswahl. ``modules.db`` wird
+    dabei weder gelesen noch geschrieben.
+    """
+    chosen = _chosen(selection, specs)
+    modules: dict[str, BranchModule] = {}
+    for spec in chosen:
+        _status, instance = _instantiate(spec)
+        if instance is not None:
+            modules[spec.key] = instance
+    return modules
+
+
+def save_statuses(path: Path, specs: Sequence[ModuleSpec], statuses: dict[str, str]) -> None:
+    checked_on = datetime.now().isoformat(timespec="seconds")
+    rows = [(spec.key, spec.title, statuses[spec.key], checked_on) for spec in specs]
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(SCHEMA)
+        with connection:
+            connection.execute("DELETE FROM MODULES;")
+            connection.executemany("INSERT INTO MODULES VALUES (?, ?, ?, ?);", rows)
+    finally:
+        connection.close()
+
+
+def register_modules(
+    path: Path | None = None,
+    *,
+    selection: Sequence[str] | None = None,
+    specs: Sequence[ModuleSpec] = KNOWN_MODULES,
+) -> dict[str, str]:
+    """Bei der Installation: gewählte Module prüfen und das Ergebnis protokollieren."""
+    chosen = _chosen(selection, specs)
+    statuses = {spec.key: check_module(spec) for spec in chosen}
+    save_statuses(path or registry_path(), chosen, statuses)
+    return statuses
+
+
+def import_all(specs: Sequence[ModuleSpec] = KNOWN_MODULES) -> dict[str, ModuleType]:
+    """Alle vorhandenen Moduldateien ohne Auswahl und Selbsttest, z. B. für Tests."""
+    modules = {}
+    for spec in specs:
+        module = _import(spec.key)
+        if module is not None:
+            modules[spec.key] = module
+    return modules
+
+
+def all_branch_modules(specs: Sequence[ModuleSpec] = KNOWN_MODULES) -> dict[str, BranchModule]:
+    """Alle vorhandenen Module über ``branch_module()``, ohne Auswahl und Limit (Tests)."""
+    return {key: getattr(module, FACTORY)() for key, module in import_all(specs).items()}

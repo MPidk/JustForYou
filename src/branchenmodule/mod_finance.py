@@ -1,13 +1,30 @@
+"""
+Branchenmodul Finanzrechner: Währungsumrechnung und Aktienkurs (/F700/, /F710/).
+
+Beide Funktionen greifen auf kostenfreie Web-APIs zu und laufen deshalb im
+Hintergrund (``background=True``). Nach 5 s ohne Antwort gibt es eine
+Fehlermeldung (/L100/).
+"""
+
 import json
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime
+from decimal import Decimal
+from time import monotonic
+from typing import Any
 from urllib.request import Request, urlopen
 
 from grundrechner.mod_calcbase import (
+    BranchFunction,
+    BranchModule,
     CalculationError,
-    CalculationResult,
-    CalculatorModule,
-    ValidationError,
+    CalculatorError,
+    FunctionResult,
+    ParameterDef,
+    ResultItem,
     format_cents,
+    format_number,
     round_cents,
 )
 
@@ -19,243 +36,189 @@ STOCKS = (
     "SAP.DE", "SIE.DE", "ALV.DE", "DTE.DE", "AIR.DE", "MUV2.DE", "MBG.DE", "BMW.DE", "VOW3.DE",
     "BAS.DE", "BAYN.DE", "RWE.DE", "DBK.DE", "ADS.DE", "IFX.DE",
 )
+EXCHANGE_API_URL = "https://api.frankfurter.app/latest"
+STOCK_API_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
+USER_AGENT = "Mozilla/5.0 (JustForYou-Rechner)"
+TIMEOUT = 5.0
+MAX_AMOUNT = Decimal("999999999999.99")
+HUNDRED = Decimal(100)
+
+QUELLWAEHRUNG = ParameterDef("Quellwährung", choices=CURRENCIES)
+ZIELWAEHRUNG = ParameterDef("Zielwährung", choices=CURRENCIES)
+BETRAG = ParameterDef("Betrag", minimum=0, maximum=MAX_AMOUNT)
+AKTIE = ParameterDef("Aktie", choices=STOCKS)
 
 
-class FinanceCalculator(CalculatorModule):
+def _fetch_json(request: Request | str, timeout: float, failure: str) -> Any:
+    if timeout <= 0:
+        raise CalculationError(f"{failure} (Zeitüberschreitung nach {TIMEOUT:g} s).")
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"), parse_float=Decimal)
+    except OSError as error:
+        raise CalculationError(f"{failure}.") from error
+    except ValueError as error:
+        raise CalculationError(f"{failure}: Die Antwort ist ungültig.") from error
 
-    name = "Finanzrechner"
 
-    API_URL = (
-        "https://api.frankfurter.app/latest"
+def exchange_rate(source: str, target: str, timeout: float = TIMEOUT) -> Decimal:
+    """Aktueller Wechselkurs; bei gleicher Währung 1 ohne Netzzugriff."""
+    if source == target:
+        return Decimal(1)
+    data = _fetch_json(
+        f"{EXCHANGE_API_URL}?from={source}&to={target}",
+        timeout,
+        "Der aktuelle Wechselkurs konnte nicht abgerufen werden",
+    )
+    try:
+        return Decimal(str(data["rates"][target]))
+    except (KeyError, TypeError, ValueError, ArithmeticError) as error:
+        raise CalculationError(
+            "Für die gewünschte Währung wurde kein Wechselkurs geliefert."
+        ) from error
+
+
+def _stock_chart(symbol: str, period: str, timeout: float) -> Any:
+    request = Request(
+        f"{STOCK_API_URL}{symbol}?range={period}&interval=1d",
+        headers={"User-Agent": USER_AGENT},
+    )
+    data = _fetch_json(request, timeout, "Der aktuelle Aktienkurs konnte nicht abgerufen werden")
+    try:
+        return data["chart"]["result"][0]
+    except (KeyError, IndexError, TypeError) as error:
+        raise CalculationError("Für diese Aktie wurde kein Kurs geliefert.") from error
+
+
+def stock_quote(symbol: str, timeout: float = TIMEOUT) -> tuple[Decimal, Decimal]:
+    """Kurs in € und Tagesentwicklung in % gegenüber dem Vortagesschluss."""
+    chart = _stock_chart(symbol, "1d", timeout)
+    try:
+        meta = chart["meta"]
+        price = Decimal(str(meta["regularMarketPrice"]))
+        previous = Decimal(str(meta["chartPreviousClose"]))
+        currency = meta["currency"]
+    except (KeyError, TypeError, ValueError, ArithmeticError) as error:
+        raise CalculationError("Für diese Aktie wurde kein Kurs geliefert.") from error
+    if currency != "EUR" or previous == 0:
+        raise CalculationError("Für diese Aktie liegt kein Kurs in Euro vor.")
+    return round_cents(price), round_cents((price / previous - 1) * HUNDRED)
+
+
+def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, float]]:
+    """Schlusskurse der letzten drei Monate für das Kursdiagramm."""
+    chart = _stock_chart(symbol, "3mo", timeout)
+    try:
+        history = [
+            (datetime.fromtimestamp(stamp).date(), float(close))
+            for stamp, close in zip(
+                chart["timestamp"],
+                chart["indicators"]["quote"][0]["close"],
+                strict=False,
+            )
+            if close is not None
+        ]
+    except (KeyError, IndexError, TypeError, ValueError, OSError, OverflowError) as error:
+        raise CalculationError("Für diese Aktie liegt kein Kursverlauf vor.") from error
+    if len(history) < 2:
+        raise CalculationError("Für diese Aktie liegt kein Kursverlauf vor.")
+    return history
+
+
+def _adjust_amount(
+    index: int, values: Sequence[Decimal], parameter: ParameterDef
+) -> ParameterDef:
+    if index != 2 or not values:
+        return parameter
+    choice = int(values[0])
+    if not 0 <= choice < len(CURRENCIES):
+        return parameter
+    return replace(parameter, unit=CURRENCIES[choice])
+
+
+def _waehrung(values: Sequence[Decimal]) -> FunctionResult:
+    source, target = CURRENCIES[int(values[0])], CURRENCIES[int(values[1])]
+    amount = values[2]
+    rate = exchange_rate(source, target)
+    converted = round_cents(amount * rate)
+    target_text = f"{format_cents(converted)} {target}"
+    rate_text = f"1 {source} = {format_number(rate)} {target}"
+    result = target_text if source == target else f"{target_text} (Kurs {rate_text})"
+    return FunctionResult(
+        f"Währung: {format_cents(amount)} {source} in {target}",
+        result,
+        converted,
+        items=(
+            ResultItem("Zielbetrag", target_text, converted),
+            ResultItem("Wechselkurs", rate_text, rate),
+        ),
     )
 
-    STOCK_API_URL = (
-        "https://query1.finance.yahoo.com/v8/finance/chart/"
+
+def _aktienkurs(values: Sequence[Decimal]) -> FunctionResult:
+    symbol = STOCKS[int(values[0])]
+    deadline = monotonic() + TIMEOUT
+    price, change = stock_quote(symbol, deadline - monotonic())
+    try:
+        history = stock_history(symbol, deadline - monotonic())
+    except CalculatorError:
+        history = []
+    price_text = f"{format_cents(price)} €"
+    change_text = f"{'+' if change > 0 else ''}{format_cents(change)} %"
+    return FunctionResult(
+        f"Aktienkurs: {symbol}",
+        f"Kurs {price_text}; Tagesentwicklung {change_text}",
+        price,
+        history,
+        items=(
+            ResultItem("Kurs", price_text, price),
+            ResultItem("Tagesentwicklung", change_text, change),
+        ),
     )
 
-    USER_AGENT = "Mozilla/5.0 (JustForYou-Rechner)"
 
-    def _fetch_stock_chart(self, symbol: str, period: str) -> dict:
-        request = Request(
-            f"{self.STOCK_API_URL}{symbol}?range={period}&interval=1d",
-            headers={"User-Agent": self.USER_AGENT},
-        )
+FUNCTIONS = (
+    BranchFunction(
+        key="waehrung",
+        title="Währungsumrechnung",
+        description="Betrag mit aktuellem Wechselkurs umrechnen",
+        help_text=(
+            "Der aktuelle Referenzkurs der Europäischen Zentralbank wird über eine "
+            "kostenfreie Schnittstelle abgerufen (Internet nötig, höchstens 5 s). "
+            "Zielbetrag gleich Betrag mal Wechselkurs, auf zwei Nachkommastellen gerundet. "
+            "Bei gleicher Quell- und Zielwährung ist der Kurs 1, dann wird nichts abgerufen."
+        ),
+        parameters=(QUELLWAEHRUNG, ZIELWAEHRUNG, BETRAG),
+        compute=_waehrung,
+        adjust=_adjust_amount,
+        background=True,
+    ),
+    BranchFunction(
+        key="aktienkurs",
+        title="Aktienkurs",
+        description="Aktueller Kurs in € mit Tagesentwicklung",
+        help_text=(
+            "Der aktuelle Kurs und der Schlusskurs des Vortags werden über eine kostenfreie "
+            "Schnittstelle abgerufen (Internet nötig, höchstens 5 s). Die Tagesentwicklung "
+            "in Prozent ist (aktueller Kurs geteilt durch Vortagesschluss minus 1) mal 100. "
+            "Zusätzlich wird der Kursverlauf der letzten drei Monate als Diagramm gezeigt."
+        ),
+        parameters=(AKTIE,),
+        compute=_aktienkurs,
+        background=True,
+    ),
+)
 
-        try:
 
-            with urlopen(request, timeout=5) as response:
+class FinanceModule(BranchModule):
+    """Finanzrechner mit Online-Kursen."""
 
-                data = json.loads(
-                    response.read().decode("utf-8")
-                )
+    key = "mod_finance"
+    title = "Finanzrechner"
 
-        except OSError as error:
+    def functions(self, mode: str | None = None) -> tuple[BranchFunction, ...]:
+        return FUNCTIONS
 
-            raise CalculationError(
-                "Der aktuelle Aktienkurs konnte "
-                "nicht abgerufen werden."
-            ) from error
 
-        except ValueError as error:
-
-            raise CalculationError(
-                "Die Antwort der Aktienkurs-API "
-                "ist ungültig."
-            ) from error
-
-        try:
-
-            return data["chart"]["result"][0]
-
-        except (KeyError, IndexError, TypeError) as error:
-
-            raise CalculationError(
-                "Für diese Aktie wurde kein Kurs geliefert."
-            ) from error
-
-    def get_stock_history(self, symbol: str) -> list[tuple[date, float]]:
-        chart = self._fetch_stock_chart(symbol, "3mo")
-
-        try:
-
-            history = [
-                (datetime.fromtimestamp(stamp).date(), float(close))
-                for stamp, close in zip(
-                    chart["timestamp"],
-                    chart["indicators"]["quote"][0]["close"],
-                    strict=False,
-                )
-                if close is not None
-            ]
-
-        except (KeyError, IndexError, TypeError, ValueError) as error:
-
-            raise CalculationError(
-                "Für diese Aktie liegt kein Kursverlauf vor."
-            ) from error
-
-        if len(history) < 2:
-            raise CalculationError(
-                "Für diese Aktie liegt kein Kursverlauf vor."
-            )
-
-        return history
-
-    def get_stock_quote(self, symbol: str) -> CalculationResult:
-        chart = self._fetch_stock_chart(symbol, "1d")
-
-        try:
-
-            meta = chart["meta"]
-            price = float(meta["regularMarketPrice"])
-            previous = float(meta["chartPreviousClose"])
-            currency = meta["currency"]
-
-        except (KeyError, IndexError, TypeError, ValueError) as error:
-
-            raise CalculationError(
-                "Für diese Aktie wurde kein Kurs geliefert."
-            ) from error
-
-        if currency != "EUR" or previous == 0:
-            raise CalculationError(
-                "Für diese Aktie liegt kein Kurs in Euro vor."
-            )
-
-        change = round_cents((price / previous - 1) * 100)
-
-        return CalculationResult(
-            value=round_cents(price),
-            expression=f"Aktienkurs {symbol}",
-            unit="€",
-            description="Aktienkurs",
-            detail=f"{'+' if change > 0 else ''}{format_cents(change)} %"
-        )
-
-    def calculate(
-        self,
-        quellwaehrung: str,
-        quellbetrag: float,
-        zielwaehrung: str,
-        zielbetrag: float | None = None
-    ) -> CalculationResult:
-
-        quellwaehrung = (
-            quellwaehrung.strip().upper()
-        )
-
-        zielwaehrung = (
-            zielwaehrung.strip().upper()
-        )
-
-        if not quellwaehrung:
-            raise ValidationError(
-                "Quellwährung fehlt."
-            )
-
-        if not zielwaehrung:
-            raise ValidationError(
-                "Zielwährung fehlt."
-            )
-
-        if quellbetrag < 0:
-            raise ValidationError(
-                "Der Quellbetrag darf nicht negativ sein."
-            )
-
-        if quellwaehrung == zielwaehrung:
-
-            calculated = quellbetrag
-
-        else:
-
-            rate = self.get_exchange_rate(
-                quellwaehrung,
-                zielwaehrung
-            )
-
-            calculated = (
-                quellbetrag * rate
-            )
-
-        return CalculationResult(
-            value=round(calculated, 6),
-            expression=(
-                f"{quellbetrag:.6f} "
-                f"{quellwaehrung} -> "
-                f"{zielwaehrung}"
-            ),
-            unit=zielwaehrung,
-            description="Währungsumrechnung"
-        )
-
-    def convert(
-        self,
-        source_currency: str,
-        amount: float,
-        target_currency: str
-    ) -> float:
-
-        return self.calculate(
-            source_currency,
-            amount,
-            target_currency
-        ).value
-
-    def get_exchange_rate(
-        self,
-        source_currency: str,
-        target_currency: str
-    ) -> float:
-
-        source_currency = (
-            source_currency.upper()
-        )
-
-        target_currency = (
-            target_currency.upper()
-        )
-
-        if source_currency == target_currency:
-            return 1.0
-
-        url = (
-            f"{self.API_URL}"
-            f"?from={source_currency}"
-            f"&to={target_currency}"
-        )
-
-        try:
-
-            with urlopen(url, timeout=5) as response:
-
-                data = json.loads(
-                    response.read().decode("utf-8")
-                )
-
-        except OSError as error:
-
-            raise CalculationError(
-                "Der aktuelle Wechselkurs konnte "
-                "nicht abgerufen werden."
-            ) from error
-
-        except (ValueError, KeyError) as error:
-
-            raise CalculationError(
-                "Die Antwort der Wechselkurs-API "
-                "ist ungültig."
-            ) from error
-
-        try:
-
-            return float(
-                data["rates"][target_currency]
-            )
-
-        except (KeyError, TypeError, ValueError) as error:
-
-            raise CalculationError(
-                "Für die gewünschte Währung wurde "
-                "kein Wechselkurs geliefert."
-            ) from error
+def branch_module() -> BranchModule:
+    return FinanceModule()
