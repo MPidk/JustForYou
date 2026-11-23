@@ -23,11 +23,11 @@ from config import (
     MIN_PASSWORD_LENGTH,
     NOTIFY_MAX_DECRYPT_TRY,
 )
-from PyQt6 import QtCore, QtGui, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets, uic
 from sqlcipher3 import dbapi2 as sqlite
 
 from database.storage import SETTINGS_FILE, create_database, database_path, open_database
-from eingabemodul.widgets import FIELD_MIN_HEIGHT, make_button, make_label, set_state
+from eingabemodul.widgets import set_state
 
 LOCKED_TITLE = "Ergebnisliste gesperrt"
 SETUP_TITLE = "Ergebnisliste einrichten"
@@ -43,7 +43,7 @@ SETUP_HINT = (
 WAIT_MESSAGE = "Das Passwort wurde zu oft falsch eingegeben. Nächster Versuch in {time}."
 LOCK_WIDTH = 64
 LOCK_HEIGHT = 80
-FIELD_MAX_WIDTH = 320
+UI_FILE = Path(__file__).resolve().parent / "ui" / "history_lock.ui"
 SETTING_TRIES = "schloss/fehlversuche"
 SETTING_LOCKED_UNTIL = "schloss/gesperrt_bis"
 TICK_MS = 1000
@@ -163,60 +163,13 @@ class HistoryLock(QtWidgets.QFrame):
         self.tick()
 
     def _build(self) -> None:
-        outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(24, 24, 24, 24)
-        outer.addStretch(1)
-        column = QtWidgets.QVBoxLayout()
-        column.setSpacing(12)
-        self.icon = LockIcon()
-        column.addWidget(self.icon, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        self.lbl_lock_title = make_label("lbl_lock_title", role="heading")
-        self.lbl_lock_title.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-        column.addWidget(self.lbl_lock_title)
-        self.lbl_lock_hint = make_label("lbl_lock_hint", role="hint")
-        self.lbl_lock_hint.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-        column.addWidget(self.lbl_lock_hint)
-
-        self.le_password = self._password_field("le_password", "Passwort")
-        column.addWidget(self.le_password)
-        self.le_password_confirm = self._password_field(
-            "le_password_confirm", "Passwort wiederholen"
-        )
-        column.addWidget(self.le_password_confirm)
-        self.cb_show = QtWidgets.QCheckBox("Passwort anzeigen")
-        self.cb_show.setObjectName("cb_show")
+        """Aufbau aus ``ui/history_lock.ui``; hier nur noch die Verbindungen."""
+        uic.loadUi(str(UI_FILE), self)
+        self.icon = self.wdg_lock_icon
+        for field in (self.le_password, self.le_password_confirm):
+            field.returnPressed.connect(self.submit)
         self.cb_show.toggled.connect(self._toggle_password_visibility)
-        column.addWidget(self.cb_show)
-        self.btn_unlock = make_button("btn_unlock", "Entsperren", "primary")
-        self.btn_unlock.setAutoDefault(False)
         self.btn_unlock.clicked.connect(self.submit)
-        column.addWidget(self.btn_unlock)
-        self.lbl_lock_error = make_label("lbl_lock_error")
-        self.lbl_lock_error.setProperty("state", "error")
-        self.lbl_lock_error.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-        self.lbl_lock_error.hide()
-        column.addWidget(self.lbl_lock_error)
-
-        row = QtWidgets.QHBoxLayout()
-        row.addStretch(1)
-        holder = QtWidgets.QWidget()
-        holder.setObjectName("wdg_lock_column")
-        holder.setLayout(column)
-        holder.setMaximumWidth(FIELD_MAX_WIDTH)
-        row.addWidget(holder, 4)
-        row.addStretch(1)
-        outer.addLayout(row)
-        outer.addStretch(2)
-
-    def _password_field(self, name: str, placeholder: str) -> QtWidgets.QLineEdit:
-        field = QtWidgets.QLineEdit()
-        field.setObjectName(name)
-        field.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
-        field.setPlaceholderText(placeholder)
-        field.setAccessibleName(placeholder)
-        field.setMinimumHeight(FIELD_MIN_HEIGHT)
-        field.returnPressed.connect(self.submit)
-        return field
 
     def setup_mode(self) -> bool:
         """True, solange es noch keine Ergebnisliste gibt und ein Passwort festzulegen ist."""
