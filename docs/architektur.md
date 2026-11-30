@@ -115,3 +115,17 @@ ganzzahligem Exponenten (Quadrieren und Multiplizieren) und mit gebrochenem Expo
 Reihen für Logarithmus (atanh-Reihe) und Exponentialfunktion (Taylor-Reihe), Primzahlen (Sieb des
 Eratosthenes). `tests/test_architektur.py` prüft automatisch, dass in diesen Paketen keine
 Rechenbibliothek importiert wird und die unteren Schichten kein PyQt6 kennen.
+
+### 10. Auswahl per Suche (Aktien)
+Ein Parameter kann statt fester `choices` eine Suchfunktion haben (`ParameterDef.search`). Der
+Finanzrechner sucht so Aktien bei Yahoo Finance; Kurse gibt es in Euro (über den EZB-Kurs) oder
+in der Handelswährung. Der Wert bleibt ein `Decimal` (Entscheidung 3): `encode_code` verschlüsselt
+das Kürzel (z. B. `AAPL`) verlustfrei als ganze Zahl, `decode_code` macht es wieder zum Text.
+**Grund:** So bleiben Prüfen, „Zurück“, Nebenrechnung und Ergebnisliste unverändert, und der
+Vertrag braucht keinen zweiten Werttyp.
+
+Im Eingabefeld ist jede lange Auswahl eine Liste, in die man direkt tippt (`input_select.py`):
+Bei festen Listen (30 Währungen) zeigt sie sofort die passenden Einträge, bei einer Suche fragt
+sie nach einer kurzen Tipp-Pause im Thread-Pool an. Antworten auf veraltete Suchtexte werden
+verworfen, Treffer zwischengespeichert, und die Liste hat höchstens 50 Einträge, damit das
+Aufklappen schnell bleibt und die Oberfläche nie auf das Netz wartet.
