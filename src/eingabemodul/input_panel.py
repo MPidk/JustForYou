@@ -10,6 +10,7 @@ from PyQt6 import QtCore, QtWidgets
 from eingabemodul.input_base import PanelBase
 from eingabemodul.input_keys import InputKeysMixin
 from eingabemodul.input_layout import InputLayoutMixin
+from eingabemodul.input_select import InputSelectMixin
 from eingabemodul.input_values import (
     LIST_SEPARATORS,
     format_value,
@@ -47,7 +48,7 @@ PANEL_STYLE = (
 )
 
 
-class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
+class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
     """
     Eingabemodul nach Kap. 7.2 als einbettbares Feld ohne eigenes Fenster.
 
@@ -57,6 +58,10 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
     Auswahlen den Index), ``cancelled`` meldet den Abbruch. Danach ist das Feld
     inaktiv, bis ``start`` erneut aufgerufen wird. Nur die Nebenrechnung öffnet
     ein eigenes Fenster (/F150/). Der Inhalt scrollt, wenn die Höhe nicht reicht.
+
+    Lange Auswahlen und Suchparameter (z. B. Aktien) erscheinen als Suchfeld mit
+    Auswahlliste (``InputSelectMixin``); bei einer Suche ist der Wert das
+    verschlüsselte Kürzel des Treffers.
 
     Die bisherigen Eingaben stehen oben. „Zurück“ oder ein Klick auf einen
     Eintrag springt zu dieser Eingabe zurück (``go_back``); sie und alle
@@ -93,6 +98,7 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
         self._restyle_timer.setInterval(0)
         self._restyle_timer.timeout.connect(self._restyled)
         self._build()
+        self._init_select()
         self.setObjectName("pnl_input")
         self.setStyleSheet(PANEL_STYLE)
         self._set_idle()
@@ -138,7 +144,7 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
     def accepts_numbers(self) -> bool:
         """True, wenn gerade eine Zahl gefragt ist (keine Auswahl)."""
         parameter = self.current_parameter()
-        return parameter is not None and not parameter.choices
+        return parameter is not None and not parameter.is_choice
 
     def offer_value(self, value: NumberLike) -> bool:
         """
@@ -152,7 +158,7 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
         parameter = self.current_parameter()
         if parameter is None:
             return False
-        if parameter.choices:
+        if parameter.is_choice:
             self.show_choice_hint()
             return False
         value = to_decimal(value)
@@ -168,14 +174,14 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
         parameter = self.current_parameter()
         if parameter is None:
             return "Es läuft keine Eingabe."
-        if parameter.choices:
+        if parameter.is_choice:
             return f"„{parameter.name}“ ist eine Auswahl."
         return self._problem(parameter, self._values, to_decimal(value))
 
     def show_choice_hint(self) -> None:
         """Hinweis, dass bei einer Auswahl kein Zahlenwert übernommen werden kann."""
         parameter = self.current_parameter()
-        if parameter is None or not parameter.choices:
+        if parameter is None or not parameter.is_choice:
             return
         self._show_hint(
             f"„{parameter.name}“ ist eine Auswahl, hier lässt sich keine Zahl übernehmen. "
@@ -207,7 +213,7 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
             and function.list_input
             and function.repeat_last
             and parameter is not None
-            and not parameter.choices
+            and not parameter.is_choice
             and len(self._values) >= len(function.parameters) - 1
         )
 
@@ -227,7 +233,8 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
         count = len(function.parameters)
         if function.repeat_last and index >= count - 1:
             name = f"{name} {index - count + 2}"
-        return f"{name}: {format_value(parameter, value)}"
+        shown = self.selection_text(value) if parameter.search is not None else None
+        return f"{name}: {shown or format_value(parameter, value)}"
 
     def _show_parameter(self) -> None:
         function = self._require_function()
@@ -238,7 +245,9 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
         former = self._former_value(index, parameter)
         self.lbl_progress.setText(self._progress_text(index, parameter))
         self.lbl_parameter.setText(parameter_title(parameter))
-        if parameter.choices and former is not None:
+        if parameter.search is not None:
+            self.lbl_range.setText("Name oder Kürzel eingeben und einen Treffer wählen.")
+        elif parameter.choices and former is not None:
             self.lbl_range.setText(
                 f"Bitte eine der Möglichkeiten wählen. Bisher: {parameter.choices[former]}."
             )
@@ -255,8 +264,8 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
         self.le_value.setPlaceholderText(LIST_PLACEHOLDER if listing else "")
         self._hide_error()
 
-        choosing = bool(parameter.choices)
-        dropdown = len(parameter.choices) > CHOICE_BUTTON_LIMIT
+        choosing = parameter.is_choice
+        dropdown = parameter.search is not None or len(parameter.choices) > CHOICE_BUTTON_LIMIT
         self.le_value.setVisible(not choosing)
         self.lbl_unit.setVisible(not choosing and bool(parameter.unit))
         self.frm_keypad.setVisible(not choosing)
@@ -266,13 +275,12 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
         self.btn_side.setVisible(not choosing)
         self._lock_keys(parameter, listing)
         self._build_choices(() if dropdown else parameter.choices)
-        self._fill_select(parameter.choices if dropdown else ())
+        raw = self._former[index] if index < len(self._former) else None
+        self._prepare_select(parameter if dropdown else None, raw if dropdown else None)
         self._update_done()
         self.scr_input.verticalScrollBar().setValue(0)
         buttons = self.grd_choices.buttons()
         if dropdown:
-            if former is not None:
-                self.cmb_choice.setCurrentIndex(former)
             self.cmb_choice.setFocus()
         elif buttons:
             buttons[former or 0].setFocus()
@@ -355,12 +363,6 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
             button.clicked.connect(partial(self.choose, index))
             self.grd_choices.add_button(button)
 
-    def _fill_select(self, choices: tuple[str, ...]) -> None:
-        self.cmb_choice.clear()
-        self.cmb_choice.addItems(choices)
-        self.cmb_choice.setMinimumContentsLength(max((len(text) for text in choices), default=1))
-        self.cmb_choice.setCurrentIndex(0 if choices else -1)
-
     def _refresh_values(self) -> None:
         self.lst_values.clear()
         self.lst_values.addItems(self._entries)
@@ -391,7 +393,7 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
     def confirm(self) -> bool:
         """Weiter: Wert oder Liste lesen, prüfen, zum nächsten Parameter (/F130/, /F140/)."""
         parameter = self.current_parameter()
-        if parameter is None or parameter.choices:
+        if parameter is None or parameter.is_choice:
             return False
         text = self.le_value.text()
         if self._list_mode():
@@ -415,9 +417,15 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
 
     def choose_selected(self) -> bool:
         """„Weiter“ neben der Auswahlliste: den gewählten Eintrag übernehmen."""
-        if self.frm_select.isHidden() or self.cmb_choice.currentIndex() < 0:
+        parameter = self.current_parameter()
+        if parameter is None or self.frm_select.isHidden():
             return False
-        return self.choose(self.cmb_choice.currentIndex())
+        value = self.selected_value()
+        if value is None:
+            what = "einen Treffer der Suche" if parameter.search is not None else "einen Eintrag"
+            self._show_hint(f"Bitte zuerst {what} wählen.")
+            return False
+        return self._commit(value)
 
     def finish(self) -> bool:
         """„Fertig“ bei Funktionen mit beliebig vielen Werten (z. B. Noten)."""
@@ -522,6 +530,13 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
             parts.append(function.help_text.strip())
         if parameter is None:
             return "\n\n".join(parts)
+        if parameter.search is not None:
+            parts.append(
+                f"Aktuelle Eingabe: {parameter_title(parameter)}\n"
+                "Name oder Kürzel ins Suchfeld tippen; die Treffer erscheinen in der Liste "
+                "darunter. Mit den Pfeiltasten oder der Liste wählen, „Weiter“ übernimmt."
+            )
+            return "\n\n".join(parts)
         if parameter.choices:
             allowed = ", ".join(parameter.choices)
             parts.append(f"Aktuelle Eingabe: {parameter_title(parameter)}\nAuswahl: {allowed}")
@@ -551,7 +566,7 @@ class InputPanel(InputKeysMixin, InputLayoutMixin, PanelBase):
     def open_side_calculation(self) -> None:
         """Nebenrechnung im eigenen Fenster; Ergebnis übernehmen oder verwerfen (/F150/)."""
         parameter = self.current_parameter()
-        if parameter is None or parameter.choices:
+        if parameter is None or parameter.is_choice:
             return
         dialog = SideCalculatorDialog(
             self,
