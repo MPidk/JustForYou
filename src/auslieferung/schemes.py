@@ -30,6 +30,9 @@ HOVER_TOP_SHARE = 0.45
 HOVER_BOTTOM_SHARE = 0.92
 BORDER_SHARE = 0.8
 DARKEN_STEP = 0.02
+CUSTOM_PREFIX = "eigen_"
+MAX_TITLE = 30
+MIN_CUSTOM_CONTRAST = 3.0
 
 
 def normalize_color(color: str) -> str:
@@ -185,6 +188,68 @@ def schemes_for(keys: Sequence[str] | None) -> tuple[ColorScheme, ...]:
     if not 1 <= len(keys) <= MAX_SCHEMES:
         raise ValueError(f"Es sind 1 bis {MAX_SCHEMES} Farbschemata erlaubt, nicht {len(keys)}.")
     return tuple(known[key] for key in keys)
+
+
+def custom_scheme(
+    key: str,
+    title: str,
+    dark_background: str,
+    dark_accent: str,
+    light_background: str,
+    light_accent: str,
+) -> ColorScheme:
+    """
+    Benutzerdefiniertes Farbschema aus vier freien RGB-Farben (Konfigurator).
+
+    Der Schlüssel beginnt mit ``CUSTOM_PREFIX``, damit er nie mit einer Vorlage
+    zusammenfällt. Der Akzent muss sich vom dunklen Hintergrund abheben
+    (Kontrast mindestens ``MIN_CUSTOM_CONTRAST``); Schrift, Verlauf und die
+    lesbare Akzentschrift auf Hell leitet das Programm wie bei den Vorlagen ab.
+    """
+    name = title.strip()
+    if not key.startswith(CUSTOM_PREFIX) or not key[len(CUSTOM_PREFIX):].isalnum():
+        raise ValueError(f"Ungültiger Schlüssel für ein eigenes Farbschema: {key!r}.")
+    if not name or len(name) > MAX_TITLE:
+        raise ValueError(f"Der Name des Farbschemas muss 1 bis {MAX_TITLE} Zeichen haben.")
+    scheme = ColorScheme(
+        key,
+        name,
+        normalize_color(dark_background),
+        normalize_color(dark_accent),
+        normalize_color(light_background),
+        normalize_color(light_accent),
+    )
+    contrast = contrast_ratio(scheme.dark_accent, scheme.dark_background)
+    if contrast < MIN_CUSTOM_CONTRAST:
+        raise ValueError(
+            f"Der Akzent hebt sich im Dunkel-Modus zu wenig vom Hintergrund ab "
+            f"(Kontrast {contrast:.1f}, mindestens {MIN_CUSTOM_CONTRAST:.0f})."
+        )
+    return scheme
+
+
+def resolve_schemes(
+    items: Sequence[str | ColorScheme] | None,
+) -> tuple[ColorScheme, ...]:
+    """
+    Freigegebene Farbschemata aus Schlüsseln (Vorlagen) und fertigen Schemata (eigene).
+
+    ``None`` bedeutet alle Vorlagen. Es gelten dieselben Regeln wie bei
+    ``schemes_for``: 1 bis ``MAX_SCHEMES``, kein Schlüssel doppelt.
+    """
+    if items is None:
+        return SCHEMES
+    known = {scheme.key: scheme for scheme in SCHEMES}
+    unknown = [item for item in items if isinstance(item, str) and item not in known]
+    if unknown:
+        raise ValueError(f"Unbekannte Farbschemata: {', '.join(unknown)}.")
+    schemes = tuple(known[item] if isinstance(item, str) else item for item in items)
+    keys = [scheme.key for scheme in schemes]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Ein Farbschema ist doppelt gewählt.")
+    if not 1 <= len(keys) <= MAX_SCHEMES:
+        raise ValueError(f"Es sind 1 bis {MAX_SCHEMES} Farbschemata erlaubt, nicht {len(keys)}.")
+    return schemes
 
 
 def scheme_or_default(key: str, allowed: Sequence[ColorScheme]) -> ColorScheme:

@@ -20,6 +20,7 @@ from auslieferung.delivery import (
     load_delivery,
     save_delivery,
 )
+from auslieferung.schemes import custom_scheme, key_colors
 from database.storage import create_database
 from db_encryption.history_lock import LOCKED_HINT, PRESET_HINT, HistoryLock
 
@@ -342,3 +343,53 @@ def test_register_reports_a_broken_delivery(tmp_path, monkeypatch, registered, c
     assert main.register() == 2
     assert "Ungültige Lieferkonfiguration" in capsys.readouterr().out
     assert registered == []
+
+
+def own_scheme():
+    return custom_scheme("eigen_1", "Firmenfarben", "#101820", "#00C2A8", "#FAFAFA", "#007A6C")
+
+
+def test_custom_scheme_survives_the_delivery_file(tmp_path):
+    path = tmp_path / DELIVERY_FILE
+    delivery = Delivery(MODULES, ("eigen_1", "blau"), fast_hash(), (own_scheme(),))
+    save_delivery(delivery, path)
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    loaded = load_delivery(path)
+
+    assert data["custom_schemes"][0]["dark_accent"] == "#00C2A8"
+    assert loaded.custom == (own_scheme(),)
+    assert [scheme.key for scheme in loaded.color_schemes()] == ["eigen_1", "blau"]
+
+
+def test_delivery_without_custom_schemes_keeps_the_old_format(written):
+    assert "custom_schemes" not in json.loads(written.read_text(encoding="utf-8"))
+
+
+def test_unknown_custom_key_is_no_delivery():
+    with pytest.raises(DeliveryError, match="Unbekannte Farbschemata: eigen_2"):
+        Delivery(MODULES, ("eigen_2",), fast_hash(), (own_scheme(),))
+
+
+@pytest.mark.parametrize(
+    ("custom", "message"),
+    [
+        ("kaputt", "Liste"),
+        ([{"key": "eigen_1"}], "unvollständig"),
+        ([{"key": "eigen_1", "title": "X", "dark_background": "#000000",
+           "dark_accent": "#050505", "light_background": "#FFFFFF",
+           "light_accent": "#000000"}], "Kontrast"),
+    ],
+)
+def test_broken_custom_schemes_are_reported(written, custom, message):
+    change(written, custom_schemes=custom)
+
+    with pytest.raises(DeliveryError, match=message):
+        load_delivery(written)
+
+
+def test_mainwindow_uses_custom_schemes_from_the_delivery(make_window):
+    window = make_window(schemes=[own_scheme(), "blau"])
+
+    assert window.appearance.scheme == "eigen_1"
+    assert key_colors("#00C2A8").top in window.styleSheet()

@@ -11,10 +11,12 @@ from auslieferung.schemes import (
     MIN_TEXT_CONTRAST,
     SCHEMES,
     contrast_ratio,
+    custom_scheme,
     darkened_for,
     key_colors,
     mix,
     normalize_color,
+    resolve_schemes,
     scheme_keys,
     scheme_or_default,
     schemes_for,
@@ -159,3 +161,42 @@ def test_scheme_or_default_falls_back_to_the_first_allowed():
 
     assert scheme_or_default("orange", allowed).key == "blau"
     assert scheme_or_default("", allowed).key == "blau"
+
+
+def firm(key="eigen_1", title="Firmenfarben", dark_accent="#00C2A8"):
+    return custom_scheme(key, title, "#101820", dark_accent, "#FAFAFA", "#007A6C")
+
+
+def test_custom_scheme_takes_any_rgb_colors():
+    scheme = firm()
+
+    assert (scheme.key, scheme.title) == ("eigen_1", "Firmenfarben")
+    assert (scheme.background(DARK), scheme.accent(LIGHT)) == ("#101820", "#007A6C")
+    assert contrast_ratio(key_colors(scheme.light_accent).readable, LIGHT_TEXT_SURFACE) >= 4.5
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"key": "orange"}, "Schlüssel"),
+        ({"key": "eigen_ä-1"}, "Schlüssel"),
+        ({"title": "  "}, "Name"),
+        ({"title": "x" * 31}, "Name"),
+        ({"dark_accent": "#151F28"}, "Kontrast"),
+        ({"dark_accent": "grün"}, "#RRGGBB"),
+    ],
+)
+def test_custom_scheme_rejects_bad_values(changes, message):
+    with pytest.raises(ValueError, match=message):
+        firm(**changes)
+
+
+def test_resolve_schemes_mixes_templates_and_custom():
+    own = firm()
+
+    assert [scheme.key for scheme in resolve_schemes(["blau", own])] == ["blau", "eigen_1"]
+    assert resolve_schemes(None) == SCHEMES
+    with pytest.raises(ValueError, match="doppelt"):
+        resolve_schemes([own, firm(title="Anders")])
+    with pytest.raises(ValueError, match="1 bis 4"):
+        resolve_schemes(["orange", "blau", "rot", "gruen", own])

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from auslieferung.schemes import schemes_for
+from auslieferung.schemes import ColorScheme, custom_scheme, resolve_schemes
 from modulregister.build_config import MAX_BRANCH_MODULES
 
 DELIVERY_FILE = "lieferung.json"
@@ -126,14 +126,43 @@ def checked_modules(modules: Sequence[str]) -> tuple[str, ...]:
     return keys
 
 
-def checked_schemes(schemes: Sequence[str]) -> tuple[str, ...]:
-    """Farbschemata der Lieferung: bekannte Schlüssel, 1 bis ``MAX_SCHEMES``, keines doppelt."""
-    keys = tuple(schemes)
+def checked_schemes(
+    schemes: Sequence[str], custom: Sequence[ColorScheme] = ()
+) -> tuple[ColorScheme, ...]:
+    """
+    Farbschemata der Lieferung in ihrer Reihenfolge.
+
+    Ein Schlüssel nennt eine Vorlage oder eines der eigenen Schemata ``custom``;
+    1 bis ``MAX_SCHEMES``, keines doppelt.
+    """
+    own = {scheme.key: scheme for scheme in custom}
     try:
-        schemes_for(keys)
+        return resolve_schemes([own.get(key, key) for key in schemes])
     except ValueError as error:
         raise DeliveryError(str(error)) from error
-    return keys
+
+
+def scheme_to_json(scheme: ColorScheme) -> dict[str, str]:
+    """Eigenes Farbschema für ``custom_schemes`` in der Lieferdatei."""
+    return {
+        "key": scheme.key,
+        "title": scheme.title,
+        "dark_background": scheme.dark_background,
+        "dark_accent": scheme.dark_accent,
+        "light_background": scheme.light_background,
+        "light_accent": scheme.light_accent,
+    }
+
+
+def scheme_from_json(data: object) -> ColorScheme:
+    """Eigenes Farbschema aus der Lieferdatei prüfen und lesen."""
+    fields = ("key", "title", "dark_background", "dark_accent", "light_background", "light_accent")
+    if not isinstance(data, dict) or not all(isinstance(data.get(name), str) for name in fields):
+        raise DeliveryError("Ein Eintrag in „custom_schemes“ ist unvollständig.")
+    try:
+        return custom_scheme(*(str(data[name]) for name in fields))
+    except ValueError as error:
+        raise DeliveryError(str(error)) from error
 
 
 @dataclass(frozen=True)
@@ -143,20 +172,28 @@ class Delivery:
     modules: tuple[str, ...]
     schemes: tuple[str, ...]
     password: PasswordHash
+    custom: tuple[ColorScheme, ...] = ()
 
     def __post_init__(self) -> None:
         """Eine Lieferung mit ungültiger Auswahl entsteht gar nicht erst."""
         checked_modules(self.modules)
-        checked_schemes(self.schemes)
+        checked_schemes(self.schemes, self.custom)
+
+    def color_schemes(self) -> tuple[ColorScheme, ...]:
+        """Die freigegebenen Farbschemata (Vorlagen und eigene) in ihrer Reihenfolge."""
+        return checked_schemes(self.schemes, self.custom)
 
     def to_json(self) -> dict[str, Any]:
-        """Inhalt von ``lieferung.json``."""
-        return {
+        """Inhalt von ``lieferung.json`` (``custom_schemes`` nur, wenn es eigene gibt)."""
+        data: dict[str, Any] = {
             "format": FORMAT_VERSION,
             "modules": list(self.modules),
             "color_schemes": list(self.schemes),
             "password": self.password.to_json(),
         }
+        if self.custom:
+            data["custom_schemes"] = [scheme_to_json(scheme) for scheme in self.custom]
+        return data
 
     @classmethod
     def from_json(cls, data: object) -> "Delivery":
@@ -167,10 +204,14 @@ class Delivery:
             raise DeliveryError(
                 f"Unbekannte Version der Lieferkonfiguration: {data.get('format')!r}."
             )
+        custom = data.get("custom_schemes", [])
+        if not isinstance(custom, list):
+            raise DeliveryError("Der Eintrag „custom_schemes“ muss eine Liste sein.")
         return cls(
             _keys(data, "modules"),
             _keys(data, "color_schemes"),
             PasswordHash.from_json(data.get("password")),
+            tuple(scheme_from_json(item) for item in custom),
         )
 
 

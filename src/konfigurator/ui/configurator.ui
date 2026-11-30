@@ -59,7 +59,128 @@
         <property name="title">
          <string>Farbschemata (1 bis 4, das erste ist der Start)</string>
         </property>
-        <layout class="QGridLayout" name="lay_schemes"/>
+        <layout class="QVBoxLayout" name="lay_scheme_group">
+         <item>
+          <widget class="QTabWidget" name="tab_schemes">
+           <widget class="QWidget" name="page_templates">
+            <attribute name="title">
+             <string>Vorlagen</string>
+            </attribute>
+            <layout class="QGridLayout" name="lay_schemes"/>
+           </widget>
+           <widget class="QWidget" name="page_custom">
+            <attribute name="title">
+             <string>Benutzerdefiniert</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="lay_custom">
+             <item>
+              <layout class="QFormLayout" name="lay_custom_form">
+               <item row="0" column="0">
+                <widget class="QLabel" name="lbl_custom_name">
+                 <property name="text">
+                  <string>Name:</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QLineEdit" name="le_custom_name">
+                 <property name="maxLength">
+                  <number>30</number>
+                 </property>
+                 <property name="placeholderText">
+                  <string>z. B. Firmenfarben</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <layout class="QGridLayout" name="lay_custom_colors">
+           <item row="0" column="0">
+            <widget class="QLabel" name="lbl_dark_background">
+             <property name="text">
+              <string>Dunkel – Hintergrund:</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QPushButton" name="btn_dark_background">
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>30</height>
+              </size>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="lbl_dark_accent">
+             <property name="text">
+              <string>Dunkel – Akzent:</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QPushButton" name="btn_dark_accent">
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>30</height>
+              </size>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="lbl_light_background">
+             <property name="text">
+              <string>Hell – Hintergrund:</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QPushButton" name="btn_light_background">
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>30</height>
+              </size>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="lbl_light_accent">
+             <property name="text">
+              <string>Hell – Akzent:</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <widget class="QPushButton" name="btn_light_accent">
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>30</height>
+              </size>
+             </property>
+            </widget>
+           </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_custom_add">
+               <property name="text">
+                <string>Eigenes Schema hinzufügen</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <layout class="QVBoxLayout" name="lay_custom_list"/>
+             </item>
+            </layout>
+           </widget>
+          </widget>
+         </item>
+        </layout>
        </widget>
       </item>
      </layout>

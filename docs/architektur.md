@@ -145,7 +145,10 @@ Anteilen des ursprünglichen Orange ab; `ui/retro.qss` enthält dafür nur Platz
 `@LIGHT_KEY@` …), die `theme.stylesheet` füllt. Der Darstellungsdialog bietet eine Auswahlliste der
 freigegebenen Schemata statt des Farbdialogs; Hell/Dunkel wechselt nur die Hälfte des Schemas. Das
 Hauptfenster bekommt die freigegebenen Schlüssel über `Mainwindow(..., schemes=...)`; ohne Angabe
-(Entwicklung) stehen alle zur Wahl. Standard ist das erste freigegebene Schema, ohne Lieferung
+(Entwicklung) stehen alle zur Wahl. Im Konfigurator kann unser Kunde zusätzlich eigene Schemata aus vier freien RGB-Farben
+anlegen (Reiter „Benutzerdefiniert“, `custom_scheme`: Akzent im Dunkel-Modus mit Kontrast
+mindestens 3); sie stehen mit allen Farben in `lieferung.json` (`custom_schemes`).
+Standard ist das erste freigegebene Schema, ohne Lieferung
 „Orange“, das wie bisher aussieht.
 
 ### 12. Lieferkonfiguration und vorgegebenes Passwort
