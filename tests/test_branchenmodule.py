@@ -1,9 +1,8 @@
-import json
 import time
-from datetime import date
 from decimal import Decimal
 
 import pytest
+from finanz_netz import HISTORY, fake_network, meta
 
 from branchenmodule import (
     mod_credit,
@@ -20,6 +19,7 @@ from grundrechner.mod_calcbase import (
     FunctionResult,
     ResultItem,
     ValidationError,
+    encode_code,
     round_significant,
     to_decimal,
 )
@@ -657,153 +657,6 @@ def test_removed_it_apis():
     assert not hasattr(mod_it, "ITCalculator")
 
 
-class Response:
-    def __init__(self, payload):
-        self.payload = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return None
-
-    def read(self):
-        return self.payload
-
-
-def fake_network(monkeypatch, **payloads):
-    calls = []
-
-    def urlopen(request, timeout):
-        url = request if isinstance(request, str) else request.full_url
-        calls.append((url, timeout))
-        for marker, payload in payloads.items():
-            if marker in url:
-                if isinstance(payload, Exception):
-                    raise payload
-                return Response(payload)
-        raise AssertionError(url)
-
-    monkeypatch.setattr(mod_finance, "urlopen", urlopen)
-    return calls
-
-
-def currency(code):
-    return mod_finance.CURRENCIES.index(code)
-
-
-def test_currency_conversion(monkeypatch):
-    calls = fake_network(monkeypatch, frankfurter={"rates": {"USD": 1.1165}})
-    result = run(mod_finance, "waehrung", [currency("EUR"), currency("USD"), 100])
-    assert result.value == Decimal("111.65")
-    assert result.result == "111,65 USD (Kurs 1 EUR = 1,1165 USD)"
-    assert result.task == "Währung: 100,00 EUR in USD"
-    assert calls[0][1] == 5
-
-
-def test_currency_amount_unit_follows_source(monkeypatch):
-    amount = parameter(mod_finance, "waehrung", 2, [currency("USD"), currency("EUR")])
-    assert amount.unit == "USD"
-    assert amount.allows_negative is False
-    assert parameter(mod_finance, "waehrung", 0).choices == mod_finance.CURRENCIES
-
-
-@pytest.mark.parametrize(
-    "payload", [TimeoutError(), OSError("offline"), b"kein json", {"rates": {}}]
-)
-def test_l100_currency_errors(monkeypatch, payload):
-    fake_network(monkeypatch, frankfurter=payload)
-    with pytest.raises(CalculationError):
-        run(mod_finance, "waehrung", [currency("EUR"), currency("USD"), 100])
-
-
-def meta(**values):
-    return {"chart": {"result": [{"meta": values}]}}
-
-
-def history_payload(stamps, closes):
-    return {
-        "chart": {"result": [{"timestamp": stamps, "indicators": {"quote": [{"close": closes}]}}]}
-    }
-
-
-HISTORY = history_payload([1786345200, 1786431600, 1786518000], [179.5, None, 181.25])
-
-
-def stock(symbol):
-    return mod_finance.STOCKS.index(symbol)
-
-
-def test_stock_quote_with_history(monkeypatch):
-    fake_network(
-        monkeypatch,
-        **{
-            "range=1d": meta(regularMarketPrice=210.75, chartPreviousClose=215.75, currency="EUR"),
-            "range=3mo": HISTORY,
-        },
-    )
-    result = run(mod_finance, "aktienkurs", [stock("SAP.DE")])
-    assert result.value == Decimal("210.75")
-    assert result.result == "Kurs 210,75 €; Tagesentwicklung -2,32 %"
-    assert result.task == "Aktienkurs: SAP.DE"
-    assert result.series is not None
-    assert result.series.title == "SAP.DE · Schlusskurs in €, letzte 3 Monate"
-    assert result.series.unit == "€"
-    points = result.series.points
-    assert [price for _day, price in points] == [Decimal("179.5"), Decimal("181.25")]
-    assert all(isinstance(day, date) for day, _price in points)
-
-
-def test_stock_quote_rising_without_history(monkeypatch):
-    fake_network(
-        monkeypatch,
-        **{
-            "range=1d": meta(regularMarketPrice=110, chartPreviousClose=100, currency="EUR"),
-            "range=3mo": TimeoutError(),
-        },
-    )
-    result = run(mod_finance, "aktienkurs", [stock("SAP.DE")])
-    assert result.result == "Kurs 110,00 €; Tagesentwicklung +10,00 %"
-    assert result.series is None
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [
-        {"chart": {"result": []}},
-        {"chart": {"result": [{}]}},
-        meta(regularMarketPrice=1, chartPreviousClose=1, currency="USD"),
-        meta(regularMarketPrice=1, chartPreviousClose=0, currency="EUR"),
-        TimeoutError(),
-        b"kein json",
-    ],
-)
-def test_stock_quote_unusable(monkeypatch, payload):
-    fake_network(monkeypatch, **{"range=1d": payload, "range=3mo": HISTORY})
-    with pytest.raises(CalculationError):
-        run(mod_finance, "aktienkurs", [stock("SAP.DE")])
-
-
-@pytest.mark.parametrize(
-    "payload",
-    [{"chart": {"result": []}}, {"chart": {"result": [{}]}}, history_payload([1786345200], [1])],
-)
-def test_stock_history_unusable(monkeypatch, payload):
-    fake_network(monkeypatch, **{"range=3mo": payload})
-    with pytest.raises(CalculationError):
-        mod_finance.stock_history("SAP.DE")
-
-
-def test_stock_history_after_deadline(monkeypatch):
-    fake_network(monkeypatch)
-    with pytest.raises(CalculationError, match="Zeitüberschreitung"):
-        mod_finance.stock_history("SAP.DE", 0)
-
-
-def test_removed_finance_apis():
-    assert not hasattr(mod_finance, "FinanceCalculator")
-
-
 def test_f320_always_names_the_final_rate():
     result = run(mod_credit, "ratenkredit_rate", [1000, 0, 250])
     assert result.result == "Laufzeit 4 Monate; Schlussrate 250,00 €; Zinsen gesamt 0,00 €"
@@ -843,7 +696,7 @@ ITEM_SAMPLES = [
     (mod_it, "zahlensysteme", [3, 10], None),
     (mod_it, "datenmengen", [1, 5], None),
     (mod_finance, "waehrung", [0, 1, 100], None),
-    (mod_finance, "aktienkurs", [0], None),
+    (mod_finance, "aktienkurs", [encode_code("SAP.DE"), 0], None),
 ]
 
 
@@ -1041,31 +894,6 @@ def test_file_size_items():
         ("Byte", "1.555.200.000 B", 1555200000),
         ("Binärpräfix", "1,44839 GiB", Decimal("1.44839")),
         ("Dezimalpräfix", "1,5552 GB", Decimal("1.5552")),
-    ]
-
-
-def test_currency_items(monkeypatch):
-    fake_network(monkeypatch, frankfurter={"rates": {"USD": 1.1165}})
-    result = run(mod_finance, "waehrung", [currency("EUR"), currency("USD"), 100])
-    assert items(result) == [
-        ("Zielbetrag", "111,65 USD", Decimal("111.65")),
-        ("Wechselkurs", "1 EUR = 1,1165 USD", Decimal("1.1165")),
-    ]
-    same = run(mod_finance, "waehrung", [currency("EUR"), currency("EUR"), 100])
-    assert items(same) == [("Zielbetrag", "100,00 EUR", 100), ("Wechselkurs", "1 EUR = 1 EUR", 1)]
-
-
-def test_stock_items(monkeypatch):
-    fake_network(
-        monkeypatch,
-        **{
-            "range=1d": meta(regularMarketPrice=110, chartPreviousClose=100, currency="EUR"),
-            "range=3mo": HISTORY,
-        },
-    )
-    assert items(run(mod_finance, "aktienkurs", [stock("SAP.DE")])) == [
-        ("Kurs", "110,00 €", 110),
-        ("Tagesentwicklung", "+10,00 %", 10),
     ]
 
 

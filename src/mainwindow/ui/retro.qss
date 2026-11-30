@@ -154,6 +154,10 @@ QLineEdit:focus, QTextEdit:focus, QAbstractSpinBox:focus, QComboBox:focus { bord
 QAbstractSpinBox QLineEdit, QMainWindow[theme="light"] QAbstractSpinBox QLineEdit {
     border: none; background: transparent; padding: 0px; min-height: 0px;
 }
+/* Textfeld einer Auswahlliste zum Tippen: kein eigener Rahmen, sonst verdeckt es den Pfeil */
+QComboBox QLineEdit, QMainWindow[theme="light"] QComboBox QLineEdit {
+    border: none; background: transparent; padding: 0px; min-height: 0px;
+}
 
 /* Ausgabefelder (nur lesen) */
 QLineEdit:read-only, QAbstractSpinBox[readOnly="true"] {
@@ -181,7 +185,8 @@ QComboBox::drop-down {
     background: @KEY@; border: none; border-top-right-radius: 8px; border-bottom-right-radius: 8px;
 }
 QComboBox::drop-down:hover { background: @KEY_HOVER@; }
-QComboBox::down-arrow { image: url(:/qt-project.org/styles/commonstyle/images/arrow-down-16.png); width: 10px; height: 10px; }
+/* Eigenes Symbol: Qt-interne Bilder gibt es nicht in jeder Qt-Version (6.9 ohne Pfeil) */
+QComboBox::down-arrow { image: url(icons/chevron-down-dark.svg); width: 12px; height: 12px; }
 QComboBox QAbstractItemView {
     background: #1C1C1C; color: #FFFFFF; border: 1px solid #333333;
     selection-background-color: @KEY@; selection-color: @KEY_ON@; outline: 0;
