@@ -143,6 +143,11 @@ class InputLayoutMixin(PanelBase):
         column.addWidget(self.lbl_values_title)
         self.lst_values = QtWidgets.QListWidget()
         self.lst_values.setObjectName("lst_values")
+        # Die Höhe setzt _fit_values_list. Fixed, damit die Liste keinen freien Platz an
+        # sich zieht, wenn statt der Tastatur eine Auswahl erscheint (sonst große Lücke).
+        self.lst_values.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         self.lst_values.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.lst_values.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
         self.lst_values.setHorizontalScrollBarPolicy(
@@ -236,10 +241,13 @@ class InputLayoutMixin(PanelBase):
         return self.frm_keypad
 
     def _build_select(self) -> QtWidgets.QWidget:
-        """Auswahlliste für Parameter mit vielen Möglichkeiten (z. B. 24 Währungen)."""
+        """Auswahlliste zum Tippen für viele Möglichkeiten (30 Währungen, Aktiensuche)."""
         self.frm_select = QtWidgets.QWidget()
         self.frm_select.setObjectName("frm_select")
-        row = QtWidgets.QHBoxLayout(self.frm_select)
+        column = QtWidgets.QVBoxLayout(self.frm_select)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(CONTENT_SPACING)
+        row = QtWidgets.QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
         self.cmb_choice = QtWidgets.QComboBox()
@@ -248,7 +256,9 @@ class InputLayoutMixin(PanelBase):
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.cmb_choice.setMinimumHeight(FIELD_MIN_HEIGHT)
-        self.cmb_choice.setToolTip("Tippen springt zum passenden Eintrag, Eingabetaste übernimmt")
+        self.cmb_choice.setToolTip(
+            "Tippen filtert bzw. sucht, Pfeiltasten oder Klick wählen, Eingabetaste übernimmt"
+        )
         expanding = QtWidgets.QSizePolicy.Policy.Expanding
         self.cmb_choice.setSizePolicy(expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         self.btn_choice_ok = make_key(
@@ -260,6 +270,10 @@ class InputLayoutMixin(PanelBase):
         self.btn_choice_ok.clicked.connect(self.choose_selected)
         row.addWidget(self.cmb_choice, 1)
         row.addWidget(self.btn_choice_ok)
+        column.addLayout(row)
+        self.lbl_search = make_label("lbl_search", role="hint")
+        self.lbl_search.hide()
+        column.addWidget(self.lbl_search)
         return self.frm_select
 
     def _build_actions(self) -> QtWidgets.QWidget:

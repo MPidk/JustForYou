@@ -967,3 +967,24 @@ def test_size_keypad_widens_keys_over_several_columns(qt_app):
     assert (wide.minimumWidth(), wide.minimumHeight()) == (90, 40)
     assert grid.horizontalSpacing() == grid.verticalSpacing() == 10
     holder.deleteLater()
+
+
+CONVERSION = BranchFunction(
+    key="umrechnung",
+    title="Umrechnung",
+    description="",
+    help_text="",
+    parameters=(ParameterDef("Betrag"), ParameterDef("Zielwährung", choices=CURRENCIES)),
+    compute=_result,
+)
+
+
+@pytest.mark.parametrize("function", [DATA, CONVERSION], ids=["auswahlknoepfe", "auswahlliste"])
+def test_previous_inputs_stay_compact_when_a_choice_follows(make_panel, function):
+    """Ohne Tastatur darf der freie Platz nicht in „Bisherige Eingaben“ landen."""
+    panel = make_panel(function)
+    enter(panel, "1")
+    settle()
+    assert panel.frm_keypad.isHidden()
+    frame = panel.frm_values
+    assert frame.height() == frame.heightForWidth(frame.width())

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -93,6 +93,54 @@ class CalculationError(CalculatorError):
 
 
 DECIMAL_DIGITS = "0123456789"
+CODE_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^="
+CODE_MAX_LENGTH = 16
+_CODE_BASE = len(CODE_CHARACTERS) + 1
+
+
+def encode_code(code: str) -> Decimal:
+    """
+    Kürzel wie „AAPL“ oder „SAP.DE“ als ganze Zahl, damit es als ``Decimal`` durch den Vertrag geht.
+
+    Jedes Zeichen ist eine Ziffer zur Basis 41 (0 kommt nicht vor), so ist die
+    Umkehrung ``decode_code`` eindeutig. Höchstens ``CODE_MAX_LENGTH`` Zeichen aus
+    ``CODE_CHARACTERS``; das Ergebnis hat dann höchstens 26 Stellen und bleibt exakt.
+    """
+    if not 0 < len(code) <= CODE_MAX_LENGTH or any(char not in CODE_CHARACTERS for char in code):
+        raise ValidationError(f"„{code}“ ist kein gültiges Kürzel.")
+    number = 0
+    for char in code:
+        number = number * _CODE_BASE + CODE_CHARACTERS.index(char) + 1
+    return Decimal(number)
+
+
+def decode_code(value: Decimal) -> str:
+    """Kürzel zu einem Wert aus ``encode_code``; ValidationError bei jedem anderen Wert."""
+    if not is_representable(value) or value <= 0 or value != value.to_integral_value():
+        raise ValidationError("Der Wert ist kein gültiges Kürzel.")
+    number = int(value)
+    chars: list[str] = []
+    while number:
+        number, digit = divmod(number, _CODE_BASE)
+        if digit == 0 or len(chars) == CODE_MAX_LENGTH:
+            raise ValidationError("Der Wert ist kein gültiges Kürzel.")
+        chars.append(CODE_CHARACTERS[digit - 1])
+    return "".join(reversed(chars))
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    """
+    Ein Treffer einer Suche (z. B. eine Aktie): ``code`` wird gespeichert, ``text`` angezeigt.
+
+    ``code`` muss sich mit ``encode_code`` verschlüsseln lassen.
+    """
+
+    code: str
+    text: str
+
+
+type SearchFunction = Callable[[str, float], tuple[SearchHit, ...]]
 
 
 @dataclass(frozen=True)
@@ -102,6 +150,11 @@ class ParameterDef:
 
     Bei ``choices`` wählt der Benutzer einen Eintrag per Schaltfläche, der
     zurückgegebene Wert ist dann der Index des Eintrags.
+
+    Bei ``search`` gibt es keine feste Liste: Der Benutzer tippt einen Suchtext,
+    ``search(text, timeout)`` liefert die Treffer (z. B. über das Internet, die
+    Oberfläche ruft sie im Hintergrund auf), und der Wert ist der mit
+    ``encode_code`` verschlüsselte ``SearchHit.code`` des gewählten Treffers.
     """
 
     name: str
@@ -112,19 +165,27 @@ class ParameterDef:
     integer: bool = False
     digits: str = DECIMAL_DIGITS
     choices: tuple[str, ...] = ()
+    search: SearchFunction | None = field(default=None, compare=False)
+
+    @property
+    def is_choice(self) -> bool:
+        """True, wenn ausgewählt statt eine Zahl getippt wird (feste Liste oder Suche)."""
+        return bool(self.choices) or self.search is not None
 
     @property
     def allows_negative(self) -> bool:
         """True, wenn negative Werte erlaubt sind (Taste ±)."""
-        return not self.choices and (self.minimum is None or self.minimum < 0)
+        return not self.is_choice and (self.minimum is None or self.minimum < 0)
 
     @property
     def allows_decimal(self) -> bool:
         """True, wenn Kommazahlen erlaubt sind (Taste ,)."""
-        return not self.choices and not self.integer
+        return not self.is_choice and not self.integer
 
     def range_text(self) -> str:
         """Lesbarer Definitionsbereich für Fehlermeldungen und Hilfetexte."""
+        if self.search is not None:
+            return "ein Treffer der Suche"
         if self.choices:
             return "eine der angebotenen Auswahlmöglichkeiten"
         kind = "ganze Zahl" if self.integer else "Zahl"
@@ -148,6 +209,13 @@ class ParameterDef:
         if not is_representable(value):
             raise ValidationError(f"{self.name}: Bitte eine gültige Zahl eingeben.")
         whole = value == value.to_integral_value()
+        if self.search is not None:
+            try:
+                decode_code(value)
+            except ValidationError as error:
+                message = f"{self.name}: Bitte einen Treffer der Suche wählen."
+                raise ValidationError(message) from error
+            return
         if self.choices:
             if not whole or not 0 <= value < len(self.choices):
                 raise ValidationError(f"{self.name}: Bitte eine Auswahl treffen.")
