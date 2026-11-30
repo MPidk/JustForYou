@@ -1662,6 +1662,15 @@ def test_spin_box_arrows_use_bundled_icons(window):
     assert all(Path(path).is_file() for path in paths)
 
 
+def test_dropdown_arrow_uses_bundled_icon_not_qt_resource(window):
+    """Qt-interne Bilder (:/qt-project.org/…) fehlen je nach Qt-Version, z. B. in 6.9."""
+    style = window.styleSheet()
+    assert ":/qt-project.org" not in style
+    arrow = re.search(r'QComboBox::down-arrow \{ image: url\("([^"]+)"\)', style)
+    assert arrow is not None
+    assert Path(arrow.group(1)).is_file()
+
+
 def test_ans_works_with_very_small_results(window):
     press(window, "1/10000000000=")
     press(window, "*2=")
