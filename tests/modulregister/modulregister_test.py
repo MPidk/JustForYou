@@ -40,7 +40,7 @@ from modulregister.registry import (
     self_test,
 )
 
-SPEC_FILE = Path(__file__).resolve().parents[1] / "justforyou.spec"
+SPEC_FILE = Path(__file__).resolve().parents[2] / "justforyou.spec"
 
 PLAN_MODULES = {
     "mod_percent": "Prozentrechnung",
@@ -480,7 +480,7 @@ except ImportError:
 
 
 def test_exe_loads_only_delivered_compiled_modules(tmp_path):
-    src = Path(__file__).resolve().parents[1] / "src"
+    src = Path(__file__).resolve().parents[2] / "src"
     lib = tmp_path / "lib"
     for package in ("grundrechner", "modulregister"):
         shutil.copytree(src / package, lib / package, ignore=shutil.ignore_patterns("__pycache__"))

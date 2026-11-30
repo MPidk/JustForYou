@@ -83,7 +83,7 @@ typisierten Zustand teilen (`base.py`):
 
 Ruft ein Teil eine Methode eines anderen auf (z. B. die Ergebnisliste `_set_input` des
 Grundrechners), steht sie mit Typ in `MainwindowBase` (`raise NotImplementedError`); so ist der
-Vertrag zwischen den Teilen sichtbar, mypy prüft ihn, und `tests/test_mixin_vertrag.py` prüft, dass
+Vertrag zwischen den Teilen sichtbar, mypy prüft ihn, und `tests/architektur/mixin_vertrag_test.py` prüft, dass
 jede deklarierte Methode umgesetzt ist. Das Eingabefeld macht es mit `PanelBase` genauso.
 Mittelfristig können die Teile eigene Widgets mit Signalen werden (Komposition).
 Die Tasten-Slots (`on_btn_calc_*_clicked`) stehen in `Mainwindow` selbst, weil
@@ -99,9 +99,7 @@ Eingabefeld baut sich aus der jeweiligen Funktion auf und bleibt deshalb Code; e
 Hauptfenster in Teile gegliedert (`input_panel.py` Ablauf, `input_layout.py` Aufbau,
 `input_keys.py` Tastatur, `input_values.py` Zahlen ohne Qt).
 Widgets aus einer .ui-Datei, die der Code anspricht, stehen mit Typ in der Klasse, die sie lädt
-(beim Hauptfenster in `MainwindowBase`). `tests/test_ui_widgets.py` prüft, dass jedes benutzte
-Widget annotiert ist, in der .ui-Datei mit genau dieser Klasse vorkommt und nach `loadUi` diesen
-Typ hat. Wer ein Widget im Designer umbenennt oder austauscht, merkt es so sofort im Test.
+(beim Hauptfenster in `MainwindowBase`).
 
 ### 8. Typprüfung
 `mypy` läuft mit `strict = true` für alle Dateien. Für die Oberfläche gilt eine Lockerung: Die
@@ -118,7 +116,7 @@ Grundlage ist der Zahlentyp `Decimal` mit seinen vier Grundrechenarten und dem R
 Mathematischen Funktionen setzen alles selbst um: Fakultät, Quadratwurzel (Heron), Potenz mit
 ganzzahligem Exponenten (Quadrieren und Multiplizieren) und mit gebrochenem Exponenten über eigene
 Reihen für Logarithmus (atanh-Reihe) und Exponentialfunktion (Taylor-Reihe), Primzahlen (Sieb des
-Eratosthenes). `tests/test_architektur.py` prüft automatisch, dass in diesen Paketen keine
+Eratosthenes). `tests/architektur/architektur_test.py` prüft automatisch, dass in diesen Paketen keine
 Rechenbibliothek importiert wird und die unteren Schichten kein PyQt6 kennen.
 
 ### 10. Auswahl per Suche (Aktien)

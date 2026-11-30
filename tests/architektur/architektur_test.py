@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[1] / "src"
+SRC = Path(__file__).resolve().parents[2] / "src"
 CORE_PACKAGES = ("grundrechner", "branchenmodule", "database", "modulregister", "auslieferung")
 CALCULATION_PACKAGES = ("grundrechner", "branchenmodule")
 MATH_LIBRARIES = {"math", "cmath", "statistics", "numpy", "scipy", "fractions"}

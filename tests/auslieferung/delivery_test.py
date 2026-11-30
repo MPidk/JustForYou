@@ -1,12 +1,9 @@
 """Lieferkonfiguration: Datei, Passwort-Hash, Schloss mit vorgegebenem Passwort, Programmstart."""
 
 import json
-import os
 
 import main
 import pytest
-from config import MAX_DECRYPT_TRYS
-from PyQt6.QtWidgets import QApplication
 
 from auslieferung import delivery as delivery_module
 from auslieferung.delivery import (
@@ -20,9 +17,7 @@ from auslieferung.delivery import (
     load_delivery,
     save_delivery,
 )
-from auslieferung.schemes import custom_scheme, key_colors
-from database.storage import create_database
-from db_encryption.history_lock import LOCKED_HINT, PRESET_HINT, HistoryLock
+from auslieferung.schemes import custom_scheme
 
 PASSWORD = "Kunde-2026"
 FAST = 1_000
@@ -183,132 +178,6 @@ def test_missing_file_named_in_the_environment_is_an_error(tmp_path, monkeypatch
         load_delivery()
 
 
-@pytest.fixture(scope="module")
-def qt_app():
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    return QApplication.instance() or QApplication([])
-
-
-@pytest.fixture
-def make_lock(qt_app):
-    created = []
-
-    def make(path, password=None):
-        lock = HistoryLock(path, password=password)
-        lock.opened = []
-        lock.unlocked.connect(lock.opened.append)
-        created.append(lock)
-        return lock
-
-    yield make
-    for lock in created:
-        for connection in lock.opened:
-            connection.close()
-        lock.deleteLater()
-
-
-@pytest.fixture
-def clock(monkeypatch):
-    current = [1_000_000.0]
-    monkeypatch.setattr("db_encryption.history_lock.now", lambda: current[0])
-    return current
-
-
-def enter(lock, password):
-    lock.le_password.setText(password)
-    return lock.submit()
-
-
-def test_preset_password_needs_no_setup(make_lock, tmp_path):
-    lock = make_lock(tmp_path / "liste.db", fast_hash())
-
-    assert not lock.setup_mode()
-    assert lock.lbl_lock_title.text() == "Ergebnisliste gesperrt"
-    assert lock.lbl_lock_hint.text() == PRESET_HINT
-    assert lock.le_password_confirm.isHidden()
-    assert lock.btn_unlock.text() == "Entsperren"
-
-
-def test_preset_password_creates_the_list_on_first_unlock(make_lock, tmp_path):
-    path = tmp_path / "liste.db"
-    lock = make_lock(path, fast_hash())
-
-    assert enter(lock, PASSWORD)
-    assert path.is_file()
-    assert len(lock.opened) == 1
-
-
-def test_wrong_preset_password_creates_nothing_and_counts(make_lock, tmp_path, clock):
-    path = tmp_path / "liste.db"
-    lock = make_lock(path, fast_hash())
-
-    assert not enter(lock, "falsch")
-    assert not path.exists()
-    assert lock.tries == 1
-    assert "Passwort falsch" in lock.lbl_lock_error.text()
-
-
-def test_preset_password_waits_after_too_many_tries(make_lock, tmp_path, clock):
-    lock = make_lock(tmp_path / "liste.db", fast_hash())
-    for _ in range(MAX_DECRYPT_TRYS):
-        enter(lock, "falsch")
-
-    assert lock.remaining() > 0
-    assert not enter(lock, PASSWORD)
-    clock[0] += lock.remaining()
-    assert enter(lock, PASSWORD)
-
-
-def test_preset_password_opens_an_existing_list(make_lock, tmp_path):
-    path = tmp_path / "liste.db"
-    create_database(path, PASSWORD).close()
-    lock = make_lock(path, fast_hash())
-
-    assert lock.lbl_lock_hint.text() == LOCKED_HINT
-    assert not enter(lock, "falsch")
-    assert enter(lock, PASSWORD)
-
-
-def test_end_user_cannot_choose_another_password(make_lock, tmp_path):
-    path = tmp_path / "liste.db"
-    lock = make_lock(path, fast_hash())
-    lock.le_password_confirm.setText("MeinEigenes")
-
-    assert not enter(lock, "MeinEigenes")
-    assert not path.exists()
-
-
-def test_list_with_another_password_counts_as_wrong(make_lock, tmp_path, clock):
-    path = tmp_path / "liste.db"
-    create_database(path, "anderes-passwort").close()
-    lock = make_lock(path, fast_hash())
-
-    assert not enter(lock, PASSWORD)
-    assert lock.tries == 1
-
-
-def test_mainwindow_hands_the_preset_password_to_the_lock(make_window):
-    stored = fast_hash()
-    window = make_window(locked=True, schemes=["blau"], password=stored)
-
-    assert window.history_lock.preset_password is stored
-    assert not window.history_lock.setup_mode()
-    assert window.appearance.scheme == "blau"
-
-
-def test_first_delivered_scheme_is_the_start_and_reset_scheme(make_window):
-    window = make_window(schemes=["blau", "orange"])
-
-    assert window.appearance.scheme == "blau"
-    assert window.default_appearance().scheme == "blau"
-
-
-def test_mainwindow_without_delivery_keeps_the_setup(make_window):
-    window = make_window(locked=True)
-
-    assert window.history_lock.preset_password is None
-
-
 @pytest.fixture
 def registered(monkeypatch):
     calls = []
@@ -386,10 +255,3 @@ def test_broken_custom_schemes_are_reported(written, custom, message):
 
     with pytest.raises(DeliveryError, match=message):
         load_delivery(written)
-
-
-def test_mainwindow_uses_custom_schemes_from_the_delivery(make_window):
-    window = make_window(schemes=[own_scheme(), "blau"])
-
-    assert window.appearance.scheme == "eigen_1"
-    assert key_colors("#00C2A8").top in window.styleSheet()

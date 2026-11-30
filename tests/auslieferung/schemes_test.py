@@ -20,6 +20,7 @@ from auslieferung.schemes import (
     scheme_keys,
     scheme_or_default,
     schemes_for,
+    text_color_for,
 )
 
 ORIGINAL_ORANGE_DARK = {
@@ -200,3 +201,33 @@ def test_resolve_schemes_mixes_templates_and_custom():
         resolve_schemes([own, firm(title="Anders")])
     with pytest.raises(ValueError, match="1 bis 4"):
         resolve_schemes(["orange", "blau", "rot", "gruen", own])
+
+
+@pytest.mark.parametrize(
+    ("background", "expected"),
+    [
+        ("#000000", "#FFFFFF"),
+        ("#FFFFFF", "#000000"),
+        ("#1C1C1C", "#FFFFFF"),
+        ("#ff9f0a", "#000000"),
+        ("#0000FF", "#FFFFFF"),
+        ("#FFFF00", "#000000"),
+        ("#808080", "#000000"),
+    ],
+)
+def test_text_color_for_picks_higher_contrast(background, expected):
+    assert text_color_for(background) == expected
+
+
+def test_text_color_for_rejects_invalid_color():
+    with pytest.raises(ValueError):
+        text_color_for("rot")
+    with pytest.raises(ValueError):
+        text_color_for("#12345")
+
+
+def test_contrast_ratio_black_on_white():
+    assert contrast_ratio("#000000", "#FFFFFF") == pytest.approx(21)
+    assert contrast_ratio("#FFFFFF", "#FFFFFF") == pytest.approx(1)
+
+
