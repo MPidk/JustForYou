@@ -5,7 +5,10 @@
 ; Die Ergebnisliste liegt in %APPDATA%\JustForYou und bleibt beim Deinstallieren erhalten.
 
 Unicode true
-SetCompressor /SOLID lzma
+; Ohne /SOLID: NSIS komprimiert Datei für Datei. Der Konfigurator kann so den
+; Fortschritt anzeigen (sonst stünde er eine Minute still), der Installer ist
+; dafür nur etwa 6 % größer.
+SetCompressor lzma
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -34,7 +37,12 @@ RequestExecutionLevel user
 
 Section "JustForYou"
   SetOutPath "$INSTDIR"
+  SetDetailsPrint both
+  DetailPrint "Programmdateien werden kopiert …"
+  SetDetailsPrint listonly
   File /r "@APP_DIR@\*"
+  SetDetailsPrint both
+  DetailPrint "Verknüpfungen werden angelegt …"
   WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\${UNINSTALLER}"
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
@@ -46,7 +54,9 @@ Section "JustForYou"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\${UNINSTALLER}"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  DetailPrint "Branchenmodule werden geprüft …"
   ExecWait '"$INSTDIR\${APP_EXE}" --register-modules' $0
+  DetailPrint "Fertig."
   ${If} $0 != 0
     MessageBox MB_ICONEXCLAMATION "Nicht alle Branchenmodule ließen sich prüfen. JustForYou nennt beim Start die betroffenen Module." /SD IDOK
   ${EndIf}
