@@ -188,12 +188,20 @@ auf dem Desktop und im Startmenü und einem Eintrag unter „Apps“ zum
 Deinstallieren. Die Ergebnisliste in `%APPDATA%\JustForYou` bleibt beim
 Deinstallieren erhalten.
 
-    pyinstaller justforyou.spec
-    python konfigurator_main.py
+Ausgeliefert wird der Konfigurator als **eine** Datei
+`JustForYou-Konfigurator.exe`. Sie bringt Basis, Modulpool und NSIS mit; unser
+Kunde braucht weder Python noch NSIS. Beim Erstellen zeigt ein Balken den
+Fortschritt (Zusammenstellen, Packen, Komprimieren, etwa eine Minute); beim
+Endkunden zeigt die Installationsseite einen Balken und den aktuellen Schritt.
 
-Der Konfigurator erwartet den Build-Ordner `dist` (Basis und Modulpool) und
-NSIS (`makensis.exe`, über `JFY_MAKENSIS`, im Suchpfad oder im Fenster
-auswählen). Getestet wird der Installer ohne Bildschirm so:
+    pyinstaller justforyou.spec
+    $env:JFY_NSIS_DIR = "<Ordner mit makensis.exe>"
+    pyinstaller konfigurator.spec
+
+Ergebnis: `dist\JustForYou-Konfigurator.exe`. Zum Entwickeln geht auch
+`python konfigurator_main.py`; dann nutzt er den Build-Ordner `dist` und NSIS
+über `JFY_MAKENSIS`, den Suchpfad oder die Auswahl im Fenster.
+Getestet wird der Installer ohne Bildschirm so:
 
     JustForYou-Setup.exe /S /D=C:\Pfad\zum\Ziel
 

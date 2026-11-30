@@ -4,7 +4,9 @@ Konfigurator für unseren Kunden: stellt den Installer für einen Endkunden zusa
 Unser Kunde wählt 1 bis 3 Branchenmodule, 1 bis 4 Farbschemata und das
 Passwort der Ergebnisliste. „Installer erstellen“ baut daraus mit NSIS einen
 Installer, der nur die gewählten Module enthält (``konfigurator.build``). Das
-Bauen läuft im Hintergrund, die Oberfläche bleibt bedienbar.
+Bauen läuft im Hintergrund mit Fortschrittsbalken, die Oberfläche bleibt
+bedienbar. Als .exe bringt der Konfigurator Basis, Modulpool und NSIS selbst
+mit; dann sind die Felder für Build-Ordner und NSIS ausgeblendet.
 """
 
 import sys
@@ -28,6 +30,7 @@ from konfigurator.build import (
     build_installer,
     default_dist,
     default_makensis,
+    is_bundled,
     pool_modules,
 )
 from mainwindow import theme
@@ -40,6 +43,17 @@ WINDOW_FONT_SIZE = 10
 SCHEME_COLUMNS = 2
 BUILDING = "Installer wird erstellt … Das kann eine Minute dauern."
 NO_MODULES = "Im Build-Ordner liegen keine Branchenmodule (dist\\branchenmodule)."
+PROGRESS_STYLE = (
+    "QProgressBar {{ background: #000000; color: #FFFFFF; border: 2px solid #333333;"
+    " border-radius: 12px; text-align: center; font-weight: 600; }}\n"
+    "QProgressBar::chunk {{ background: {accent}; border-radius: 10px; }}"
+)
+
+
+class ProgressSignals(QtCore.QObject):
+    """Fortschritt aus dem Hintergrund-Thread in die Oberfläche (Prozent, Text)."""
+
+    changed = QtCore.pyqtSignal(int, str)
 
 
 class ConfiguratorWindow(QtWidgets.QMainWindow):
@@ -63,7 +77,10 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
     btn_dist: QtWidgets.QPushButton
     btn_makensis: QtWidgets.QPushButton
     lbl_status: QtWidgets.QLabel
+    pgb_build: QtWidgets.QProgressBar
     btn_build: QtWidgets.QPushButton
+    lbl_dist: QtWidgets.QLabel
+    lbl_makensis: QtWidgets.QLabel
 
     def __init__(self, dist: Path | None = None, makensis: Path | None = None) -> None:
         super().__init__()
@@ -76,6 +93,10 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         self.scheme_boxes: dict[str, QtWidgets.QCheckBox] = {}
         self.scheme_order: list[str] = []
         self.task: BackgroundTask | None = None
+        self.progress = ProgressSignals(self)
+        self.progress.changed.connect(self.show_progress)
+        self.pgb_build.setStyleSheet(PROGRESS_STYLE.format(accent=SCHEMES[0].dark_accent))
+        self.pgb_build.hide()
         found = makensis if makensis is not None else default_makensis()
         self.le_dist.setText(str(dist or default_dist()))
         self.le_makensis.setText(str(found) if found else "")
@@ -90,6 +111,11 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         self.btn_output.clicked.connect(self.choose_output)
         self.btn_makensis.clicked.connect(self.choose_makensis)
         self.btn_build.clicked.connect(self.start_build)
+        if dist is None and is_bundled():
+            for widget in (self.lbl_dist, self.le_dist, self.btn_dist):
+                widget.hide()
+            for widget in (self.lbl_makensis, self.le_makensis, self.btn_makensis):
+                widget.hide()
 
     def _build_schemes(self) -> None:
         """Ein Kästchen mit Farbfeld je Schema, in zwei Spalten."""
@@ -178,8 +204,11 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         self.le_password.clear()
         self.le_password_confirm.clear()
         self.show_status(BUILDING, "")
+        self.pgb_build.setValue(0)
+        self.pgb_build.show()
+        report = self.progress.changed.emit
         self.task = BackgroundTask(
-            lambda: build_installer(dist, delivery, output, makensis),
+            lambda: build_installer(dist, delivery, output, makensis, report),
             self._built,
             self.btn_build,
         )
@@ -189,14 +218,21 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         QtCore.QThreadPool.globalInstance().start(self.task)
         return True
 
+    def show_progress(self, percent: int, text: str) -> None:
+        """Fortschritt des Bauens im Balken und in der Statuszeile."""
+        self.pgb_build.setValue(max(self.pgb_build.value(), percent))
+        self.show_status(text, "")
+
     def _built(self, output: Path) -> None:
         self.btn_build.setEnabled(True)
         self.task = None
+        self.pgb_build.setValue(100)
         self.show_status(f"Installer erstellt: {output}", "ok")
 
     def _failed(self, message: str) -> None:
         self.btn_build.setEnabled(True)
         self.task = None
+        self.pgb_build.hide()
         self.show_status(f"Der Installer konnte nicht erstellt werden. {message}", "error")
 
     def show_status(self, text: str, state: str) -> None:
