@@ -37,8 +37,17 @@ z. B. zum Testen:
 
 Zu jeder Berechnung speichert die Ergebnisliste neben Aufgabe und Ergebnistext
 die beschrifteten Einzelwerte (Spalte `ITEMS`, z. B. Rate, Schlussrate und
-Zinsen gesamt). Ältere Ergebnislisten ohne diese Spalte werden beim Öffnen
-automatisch ergänzt; ihre bisherigen Einträge bleiben erhalten.
+Zinsen gesamt) und bei Rechnungen eines Branchenmoduls die Eingaben (Spalte
+`INPUTS`: Modul, Funktion, Modus, Eingabewerte). Ältere Ergebnislisten ohne
+diese Spalten werden beim Öffnen automatisch ergänzt; ihre bisherigen Einträge
+bleiben erhalten.
+
+Ein Klick auf eine Modulrechnung in der Ergebnisliste öffnet ein Menü:
+„Rechnung bearbeiten“ springt in das Modul (im Modus der Rechnung), die
+früheren Eingaben stehen in den Feldern und werden mit „Weiter“ bestätigt oder
+überschrieben. Darunter lässt sich wie bisher ein einzelner Wert in das gerade
+gewählte Eingabefeld (oder ins Rechenfeld) übernehmen. Fehlt das Modul in der
+Ausgabe, verhält sich der Eintrag wie vorher (nur Wert übernehmen).
 
 Die frühere Datei `src/database/database_encr.db` wurde nicht mehr verwendet und ist
 aus dem Repository entfernt; `*.db` steht in `.gitignore`. Wer sie lokal noch hat,

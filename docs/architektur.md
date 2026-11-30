@@ -170,3 +170,13 @@ und baut einen Installer in etwa einer Minute. Der Installer arbeitet nur für d
 Benutzer (`RequestExecutionLevel user`, `%LOCALAPPDATA%\Programs`), prüft nach dem Kopieren die
 Module mit `--register-modules` und löscht beim Deinstallieren nur die eigenen Dateien, nicht den
 ganzen Zielordner und nicht die Ergebnisliste.
+
+### 14. Rechnung aus der Ergebnisliste bearbeiten
+Zu jeder Rechnung eines Branchenmoduls speichert die Ergebnisliste in der Spalte `INPUTS`, womit
+gerechnet wurde: Modulschlüssel, Funktionsschlüssel, Modus und die Eingabewerte als exakter Text
+(`CalculationInputs` in `database/storage.py`). Ein Klick auf den Eintrag bietet „Rechnung
+bearbeiten“ an: Das Modul startet die Funktion erneut, und die Werte werden dem Eingabemodul als
+Vorschläge übergeben (`InputPanel.start(..., proposals)`), genau wie nach „Zurück“.
+**Grund:** Geprüft wird weiter nur im Eingabemodul („Weiter“), und Auswahl, Suche und Listen
+funktionieren ohne Sonderfall. Gespeichert werden Schlüssel statt Titel, damit der Eintrag ein
+Umbenennen übersteht; fehlt das Modul in einer Ausgabe, bleibt nur das Übernehmen einzelner Werte.

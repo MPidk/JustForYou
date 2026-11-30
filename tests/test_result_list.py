@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from database.result_list import UNKNOWN_BRANCH, ResultList
-from database.storage import SCHEMA
+from database.storage import SCHEMA, CalculationInputs
 from grundrechner.mod_calcbase import ResultItem
 
 
@@ -92,3 +92,32 @@ def test_locked_list_remembers_entries_until_opened():
     results.close()
     assert results.locked
     assert results.connection is None
+
+
+PERCENT_INPUTS = CalculationInputs(
+    "mod_percent", "prozent_dazu", None, (Decimal("200"), Decimal("19"))
+)
+
+
+def test_inputs_are_stored_and_read_back(results):
+    entry = results.add("% dazu", "238", "Prozentrechner", inputs=PERCENT_INPUTS)
+    assert entry.inputs == PERCENT_INPUTS
+    results.add("1+1", "2", "Grundrechner")
+    newest, oldest = results.entries()
+    assert newest.inputs is None
+    assert oldest.inputs == PERCENT_INPUTS
+
+
+def test_locked_list_keeps_inputs_until_opened():
+    results = ResultList()
+    results.add("% dazu", "238", "Prozentrechner", inputs=PERCENT_INPUTS)
+    results.open(open_connection())
+    assert results.entries()[0].inputs == PERCENT_INPUTS
+    results.close()
+
+
+def test_inputs_that_cannot_be_stored_are_dropped(results):
+    broken = CalculationInputs("mod_percent", "prozent_dazu", None, (Decimal("NaN"),))
+    entry = results.add("% dazu", "?", "Prozentrechner", inputs=broken)
+    assert entry.inputs is None
+    assert results.entries()[0].inputs is None

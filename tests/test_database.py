@@ -15,10 +15,13 @@ from database import storage
 from database.storage import (
     DATABASE_FILE,
     SETTINGS_FILE,
+    CalculationInputs,
     create_database,
     data_dir,
     database_exists,
     database_path,
+    inputs_from_json,
+    inputs_to_json,
     items_from_json,
     items_to_json,
     migrate,
@@ -450,14 +453,15 @@ def make_old_database(path, password=PASSWORD):
         connection.close()
 
 
-def test_schema_has_optional_items_column(tmp_path):
+def test_schema_has_optional_items_and_inputs_columns(tmp_path):
     connection = create_database(tmp_path / "neu.db", PASSWORD)
     try:
-        assert column_names(connection)[-1] == "ITEMS"
+        assert column_names(connection)[-2:] == ["ITEMS", "INPUTS"]
         connection.execute(
             "INSERT INTO CALCULATIONS (CALCULATION, BRANCH_ID, RESULT) VALUES ('1+1', 1, '2');"
         )
-        assert connection.execute("SELECT ITEMS FROM CALCULATIONS;").fetchone() == (None,)
+        row = connection.execute("SELECT ITEMS, INPUTS FROM CALCULATIONS;").fetchone()
+        assert row == (None, None)
     finally:
         connection.close()
 
@@ -470,7 +474,7 @@ def test_open_migrates_old_encrypted_database(tmp_path):
     connection = open_database(path, PASSWORD)
     assert connection is not None
     try:
-        assert column_names(connection)[-1] == "ITEMS"
+        assert column_names(connection)[-2:] == ["ITEMS", "INPUTS"]
         row = connection.execute("SELECT CALCULATION, RESULT, ITEMS FROM CALCULATIONS;").fetchone()
         assert row == ("2*3", "6", None)
         assert items_from_json(row[2]) == ()
@@ -488,6 +492,7 @@ def test_open_migrates_old_encrypted_database(tmp_path):
     assert reopened is not None
     try:
         assert column_names(reopened).count("ITEMS") == 1
+        assert column_names(reopened).count("INPUTS") == 1
         rows = reopened.execute("SELECT ITEMS FROM CALCULATIONS ORDER BY ID;").fetchall()
         assert [items_from_json(text) for (text,) in rows] == [(), SAMPLE_ITEMS]
     finally:
@@ -501,6 +506,7 @@ def test_migrate_is_idempotent_and_creates_missing_tables():
         migrate(connection)
         assert {"REF_BRANCHES", "CALCULATIONS"} <= table_names(connection)
         assert column_names(connection).count("ITEMS") == 1
+        assert column_names(connection).count("INPUTS") == 1
     finally:
         connection.close()
 
@@ -513,8 +519,79 @@ def test_migrate_adds_column_to_old_plain_schema():
         migrate(connection)
         migrate(connection)
         assert column_names(connection).count("ITEMS") == 1
+        assert column_names(connection).count("INPUTS") == 1
     finally:
         connection.close()
+
+
+def test_migrate_adds_inputs_to_database_that_already_has_items():
+    connection = sqlite3.connect(":memory:")
+    try:
+        connection.executescript(OLD_SCHEMA)
+        connection.execute("ALTER TABLE CALCULATIONS ADD COLUMN ITEMS TEXT;")
+        connection.execute(
+            "INSERT INTO CALCULATIONS (CALCULATION, BRANCH_ID, RESULT, ITEMS) "
+            "VALUES ('Zahlensysteme', 1, '1010₂', ?);",
+            (items_to_json(SAMPLE_ITEMS),),
+        )
+        migrate(connection)
+        assert column_names(connection)[-2:] == ["ITEMS", "INPUTS"]
+        row = connection.execute("SELECT ITEMS, INPUTS FROM CALCULATIONS;").fetchone()
+        assert items_from_json(row[0]) == SAMPLE_ITEMS
+        assert row[1] is None
+    finally:
+        connection.close()
+
+
+SAMPLE_INPUTS = CalculationInputs(
+    "mod_credit", "ratenkredit", None, (Decimal("12000"), Decimal("4.5"), Decimal("12"))
+)
+
+
+def test_inputs_round_trip_exactly():
+    text = inputs_to_json(SAMPLE_INPUTS)
+    assert text is not None
+    assert json.loads(text) == {
+        "module": "mod_credit",
+        "function": "ratenkredit",
+        "mode": None,
+        "values": ["12000", "4.5", "12"],
+    }
+    assert inputs_from_json(text) == SAMPLE_INPUTS
+    with_mode = CalculationInputs("mod_grades", "notenauswertung", "Punkte 0–15", (Decimal(15),))
+    assert inputs_from_json(inputs_to_json(with_mode)) == with_mode
+
+
+def test_inputs_keep_large_codes_exact():
+    code = Decimal("12345678901234567890123456")
+    inputs = CalculationInputs("mod_finance", "aktie", None, (code,))
+    restored = inputs_from_json(inputs_to_json(inputs))
+    assert restored is not None
+    assert restored.values == (code,)
+
+
+def test_inputs_with_infinite_value_are_not_stored():
+    inputs = CalculationInputs("mod_percent", "prozent_dazu", None, (Decimal("Infinity"),))
+    assert inputs_to_json(inputs) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        None,
+        "",
+        "kein json",
+        "[]",
+        '{"module": "mod_percent", "function": "prozent_dazu", "values": [1]}',
+        '{"module": 1, "function": "prozent_dazu", "values": []}',
+        '{"module": "mod_percent", "function": "prozent_dazu", "mode": 3, "values": []}',
+        '{"module": "mod_percent", "function": "prozent_dazu", "values": ["NaN"]}',
+        '{"module": "mod_percent", "function": "prozent_dazu", "values": ["abc"]}',
+        '{"module": "mod_percent", "function": "prozent_dazu", "values": "1"}',
+    ],
+)
+def test_unreadable_inputs_are_none(text):
+    assert inputs_from_json(text) is None
 
 
 def test_migration_error_is_not_reported_as_wrong_password(tmp_path, monkeypatch):

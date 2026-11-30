@@ -1,6 +1,6 @@
 """Eingabemodul im Rechnerfenster: fragt die Parameter einer Funktion ab (/F100/-/F160/)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
 from functools import partial
@@ -104,19 +104,26 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         self._set_idle()
 
     def start(
-        self, function: BranchFunction, on_side_calculation: SideCallback | None = None
+        self,
+        function: BranchFunction,
+        on_side_calculation: SideCallback | None = None,
+        proposals: Sequence[Decimal] = (),
     ) -> None:
         """
         Beginnt die Abfrage der Parameter von ``function``.
 
         Eine laufende Eingabe wird dabei ohne Signal verworfen. Jede gültige
         Nebenrechnung meldet ``on_side_calculation(aufgabe, ergebnis)``.
+        ``proposals`` sind Vorschläge für die Eingaben (z. B. die Werte einer
+        Rechnung aus der Ergebnisliste): Sie stehen wie nach einem Zurückspringen
+        im Feld bzw. sind vorgewählt und werden mit „Weiter“ bestätigt oder
+        überschrieben.
         """
         self.function = function
         self.on_side_calculation = on_side_calculation
         self._values = []
         self._entries = []
-        self._former = []
+        self._former = [to_decimal(value) for value in proposals]
         self._active = True
         self.wdg_input.setEnabled(True)
         self.grd_actions.setEnabled(True)
