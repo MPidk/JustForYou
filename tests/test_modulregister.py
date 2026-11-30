@@ -314,7 +314,7 @@ def test_registry_file_does_not_unlock_broken_module(fake_package, tmp_path):
 
 
 def test_register_command_succeeds_when_all_active(monkeypatch, capsys):
-    monkeypatch.setattr(main, "register_modules", lambda: {"mod_a": STATUS_ACTIVE})
+    monkeypatch.setattr(main, "register_modules", lambda **_: {"mod_a": STATUS_ACTIVE})
     assert main.register() == 0
     assert "mod_a: aktiv" in capsys.readouterr().out
 
@@ -322,14 +322,14 @@ def test_register_command_succeeds_when_all_active(monkeypatch, capsys):
 @pytest.mark.parametrize("status", [STATUS_BROKEN, STATUS_MISSING])
 def test_register_command_fails_for_unusable_module(monkeypatch, capsys, status):
     monkeypatch.setattr(
-        main, "register_modules", lambda: {"mod_a": STATUS_ACTIVE, "mod_b": status}
+        main, "register_modules", lambda **_: {"mod_a": STATUS_ACTIVE, "mod_b": status}
     )
     assert main.register() == 1
     assert f"mod_b: {status}" in capsys.readouterr().out
 
 
 def test_register_command_reports_invalid_selection(monkeypatch, capsys):
-    def invalid():
+    def invalid(**_):
         raise ModuleSelectionError("zu viele")
 
     monkeypatch.setattr(main, "register_modules", invalid)

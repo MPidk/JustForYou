@@ -143,11 +143,15 @@ def test_scheme_or_default_keeps_an_allowed_scheme():
     assert scheme_or_default("rot", allowed).key == "rot"
 
 
-def test_scheme_or_default_prefers_the_default_scheme():
+def test_scheme_or_default_takes_the_first_choice_of_the_customer():
     allowed = schemes_for(["blau", "orange"])
 
-    assert scheme_or_default("gruen", allowed).key == DEFAULT_SCHEME
-    assert scheme_or_default("", allowed).key == DEFAULT_SCHEME
+    assert scheme_or_default("gruen", allowed).key == "blau"
+    assert scheme_or_default("", allowed).key == "blau"
+
+
+def test_without_delivery_the_default_scheme_comes_first():
+    assert scheme_or_default("", schemes_for(None)).key == DEFAULT_SCHEME
 
 
 def test_scheme_or_default_falls_back_to_the_first_allowed():

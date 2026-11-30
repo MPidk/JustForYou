@@ -191,8 +191,9 @@ def scheme_or_default(key: str, allowed: Sequence[ColorScheme]) -> ColorScheme:
     """
     Das erlaubte Schema mit Schlüssel ``key``.
 
-    Ist es nicht erlaubt (z. B. eine alte Einstellung), gilt das Standardschema
-    ``DEFAULT_SCHEME``, und wenn auch das nicht erlaubt ist, das erste erlaubte.
+    Ist es nicht erlaubt (z. B. eine alte Einstellung), gilt das erste erlaubte:
+    Bei einer Lieferung ist das die erste Wahl unseres Kunden, ohne Lieferung
+    ``DEFAULT_SCHEME``, weil es im Katalog vorne steht.
     """
     known = {scheme.key: scheme for scheme in allowed}
-    return known.get(key) or known.get(DEFAULT_SCHEME) or allowed[0]
+    return known.get(key) or allowed[0]

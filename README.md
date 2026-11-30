@@ -57,6 +57,11 @@ falschen Eingabe folgt vor jedem weiteren Versuch eine Wartezeit (30 Sekunden,
 auch nach einem Neustart weiter. Gelöscht wird nichts. Ändern lässt sich das
 Passwort nicht.
 
+Bei einer Auslieferung legt der Endkunde kein Passwort fest: Unser Kunde hat es
+im Konfigurator gesetzt, es steht nur als Hash in `lieferung.json` (siehe
+unten). Beim ersten Start wird an derselben Stelle dieses Passwort eingegeben;
+passt es, wird die Ergebnisliste damit angelegt.
+
 ## Modulauswahl (höchstens 3 Branchenmodule je Kunde)
 
 Welche Branchenmodule ein Kunde erhält, steht in
@@ -88,6 +93,30 @@ ausprobieren:
 
 `python main.py --register-modules` prüft entsprechend alle sechs Module bzw.
 die Auswahl aus `JFY_MODULES`.
+
+## Lieferkonfiguration (`lieferung.json`)
+
+Liegt neben der .exe eine `lieferung.json`, bestimmt sie, was der Endkunde
+erhält: Branchenmodule (1 bis 3), Farbschemata (1 bis 4) und das Passwort der
+Ergebnisliste (nur als PBKDF2-SHA256-Hash mit Salz). Sie hat Vorrang vor
+`CUSTOMER_MODULES`. Ohne Datei verhält sich das Programm wie oben beschrieben.
+Eine fehlerhafte Datei meldet der Start und beendet das Programm.
+
+    {
+      "format": 1,
+      "modules": ["mod_percent", "mod_credit"],
+      "color_schemes": ["orange", "blau"],
+      "password": {"algorithm": "pbkdf2_sha256", "iterations": 600000,
+                   "salt": "<hex>", "hash": "<hex>"}
+    }
+
+Aus dem Quellcode lässt sich eine Lieferung mit `JFY_LIEFERUNG` nachstellen
+(Pfad zur Datei). Eine solche Datei erzeugt z. B.:
+
+    python -c "import sys; sys.path.insert(0, 'src'); from pathlib import Path; from auslieferung.delivery import Delivery, hash_password, save_delivery; save_delivery(Delivery(('mod_percent',), ('blau', 'orange'), hash_password('Test-1234')), Path('lieferung.json'))"
+    $env:JFY_LIEFERUNG = "lieferung.json"
+    python main.py
+    Remove-Item Env:JFY_LIEFERUNG
 
 ## Architektur
 

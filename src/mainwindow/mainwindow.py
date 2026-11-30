@@ -22,9 +22,9 @@ from PyQt6.QtGui import (
 )
 from sqlcipher3 import dbapi2 as sqlite
 
+from auslieferung.delivery import PasswordHash
 from auslieferung.schemes import (
     DARK,
-    DEFAULT_SCHEME,
     LIGHT,
     ColorScheme,
     scheme_or_default,
@@ -108,7 +108,8 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
     die Ergebnisliste selbst mit (``branch_name``); das Hauptfenster kennt
     keine einzelnen Module. ``schemes`` sind die Schlüssel der freigegebenen
     Farbschemata (bei der Auslieferung höchstens vier); ohne Angabe stehen alle
-    zur Wahl.
+    zur Wahl. ``password`` ist der Passwort-Hash aus der Lieferung; dann legt
+    der Endkunde kein eigenes Passwort fest (siehe ``HistoryLock``).
     """
 
 
@@ -117,8 +118,10 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         connection: sqlite.Connection | None,
         modules: dict[str, BranchModule] | None = None,
         schemes: Sequence[str] | None = None,
+        password: PasswordHash | None = None,
     ) -> None:
         super().__init__()
+        self.preset_password = password
         uic.loadUi(str(UI_FILE), self)
         self.keypad_keys = [
             button
@@ -194,7 +197,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         splitter.replaceWidget(splitter.indexOf(self.tv_calc_history), self.wdg_history)
         column = QtWidgets.QVBoxLayout(self.wdg_history)
         column.setContentsMargins(0, 0, 0, 0)
-        self.history_lock = HistoryLock()
+        self.history_lock = HistoryLock(password=self.preset_password)
         self.history_lock.unlocked.connect(self.unlock_history)
         column.addWidget(self.history_lock)
         column.addWidget(self.tv_calc_history)
@@ -516,7 +519,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         return LIGHT if self.settings.value(SETTING_THEME) == LIGHT else DARK
 
     def _stored_appearance(self) -> Appearance:
-        """Gespeicherte Darstellung (/W30/), sonst Systemschrift, 10 pt und Standardschema."""
+        """Gespeicherte Darstellung (/W30/), sonst Systemschrift, 10 pt und erstes Schema."""
         family = self.settings.value(SETTING_FONT_FAMILY)
         try:
             size = int(self.settings.value(SETTING_FONT_SIZE, theme.BASE_FONT_SIZE))
@@ -525,7 +528,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         stored = Appearance(
             family if isinstance(family, str) else "",
             size,
-            str(self.settings.value(SETTING_SCHEME, DEFAULT_SCHEME)),
+            str(self.settings.value(SETTING_SCHEME, "")),
         )
         return self._checked_appearance(stored)
 
@@ -541,9 +544,9 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         return scheme_or_default(self.appearance.scheme, self.schemes)
 
     def default_appearance(self) -> Appearance:
-        """Standarddarstellung für „Zurücksetzen“: Systemschrift, 10 pt, Standardschema."""
+        """Standarddarstellung für „Zurücksetzen“: Systemschrift, 10 pt, erstes Schema."""
         family = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
-        scheme = scheme_or_default(DEFAULT_SCHEME, self.schemes).key
+        scheme = self.schemes[0].key
         return Appearance(family, theme.BASE_FONT_SIZE, scheme)
 
     def open_appearance(self) -> None:
