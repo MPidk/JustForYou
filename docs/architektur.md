@@ -27,7 +27,7 @@ lassen sich so ohne Oberfläche testen; die Oberfläche zeigt nur an und reicht 
 `justforyou.spec` baut eine Basis-.exe **ohne** Branchenmodule und legt alle Module als
 `.pyc` in einen Modulpool (`dist/branchenmodule`). Ein Kunde erhält nur die gewählten
 Moduldateien (höchstens drei, /A10/) im Ordner `branchenmodule` neben der .exe; die
-Auswahl steht in `lieferung.json` (Entscheidung 11). In der .exe gilt als vorhanden, was
+Auswahl steht in `lieferung.json` (Entscheidung 12). In der .exe gilt als vorhanden, was
 in diesem Ordner liegt, und nur die gewählten davon werden geladen. **Grund:** Entry-Points
 brauchen Paket-Metadaten, die in einer PyInstaller-.exe nicht zuverlässig vorhanden sind.
 Mit einer Basis für alle Kunden muss nicht je Kunde gebaut werden (beim Kunden gibt es
@@ -121,7 +121,21 @@ Reihen für Logarithmus (atanh-Reihe) und Exponentialfunktion (Taylor-Reihe), Pr
 Eratosthenes). `tests/test_architektur.py` prüft automatisch, dass in diesen Paketen keine
 Rechenbibliothek importiert wird und die unteren Schichten kein PyQt6 kennen.
 
-### 10. Farbschemata statt freier Hintergrundfarbe
+### 10. Auswahl per Suche (Aktien)
+Ein Parameter kann statt fester `choices` eine Suchfunktion haben (`ParameterDef.search`). Der
+Finanzrechner sucht so Aktien bei Yahoo Finance; Kurse gibt es in Euro (über den EZB-Kurs) oder
+in der Handelswährung. Der Wert bleibt ein `Decimal` (Entscheidung 3): `encode_code` verschlüsselt
+das Kürzel (z. B. `AAPL`) verlustfrei als ganze Zahl, `decode_code` macht es wieder zum Text.
+**Grund:** So bleiben Prüfen, „Zurück“, Nebenrechnung und Ergebnisliste unverändert, und der
+Vertrag braucht keinen zweiten Werttyp.
+
+Im Eingabefeld ist jede lange Auswahl eine Liste, in die man direkt tippt (`input_select.py`):
+Bei festen Listen (30 Währungen) zeigt sie sofort die passenden Einträge, bei einer Suche fragt
+sie nach einer kurzen Tipp-Pause im Thread-Pool an. Antworten auf veraltete Suchtexte werden
+verworfen, Treffer zwischengespeichert, und die Liste hat höchstens 50 Einträge, damit das
+Aufklappen schnell bleibt und die Oberfläche nie auf das Netz wartet.
+
+### 11. Farbschemata statt freier Hintergrundfarbe
 *Abweichung von Kap. 7.2 (Hintergrundfarbe frei wählbar).*
 Für die Auslieferung legt unser Kunde fest, welche Farbschemata seine Endkunden wählen dürfen
 (1 bis 4). Ein Farbschema (`auslieferung/schemes.py`, ohne Qt, damit es auch der Konfigurator
@@ -134,7 +148,7 @@ Hauptfenster bekommt die freigegebenen Schlüssel über `Mainwindow(..., schemes
 (Entwicklung) stehen alle zur Wahl. Standard ist das erste freigegebene Schema, ohne Lieferung
 „Orange“, das wie bisher aussieht.
 
-### 11. Lieferkonfiguration und vorgegebenes Passwort
+### 12. Lieferkonfiguration und vorgegebenes Passwort
 *Abweichung von Kap. 7.2 (Passwort legt der Endnutzer beim ersten Start fest).*
 Was ein Endkunde erhält, steht in `lieferung.json` neben der .exe (`auslieferung/delivery.py`,
 ohne Qt): Branchenmodule (1 bis 3), Farbschemata (1 bis 4) und das Passwort der Ergebnisliste.

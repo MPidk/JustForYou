@@ -19,7 +19,8 @@ neu dazukommen. Jede Zeile: Was wird gemacht → was wird erwartet.
 - Gesperrte Tasten: Komma bei ganzzahligen Parametern, ± bei nicht-negativen, Ziffern 2–9 bei Binärzahl → Bildschirm- und physische Tastatur gesperrt.
 - Abbrechen mitten in der Eingabe → zurück zum Grundrechner, kein Eintrag (/T80/).
 - Hilfe → Berechnungsweg der Funktion plus aktueller Wertebereich.
-- Lange Auswahllisten (Währungen, Aktien, Einheiten) → Dropdown; kurze (Zahlensystem) → Schaltflächen.
+- Lange Auswahllisten (Währungen, Einheiten) → Dropdown zum Tippen; kurze (Zahlensystem) → Schaltflächen.
+- Aktie: Tippen sucht nach kurzer Pause im Hintergrund; Netz aus → Meldung unter der Liste, kein Absturz; schnelles Weitertippen zeigt nur Treffer zum aktuellen Text.
 - Große Schrift (24 pt, 32 pt) → keine abgeschnittenen Schaltflächentexte.
 
 ## Übernahme aus der Ergebnisliste
