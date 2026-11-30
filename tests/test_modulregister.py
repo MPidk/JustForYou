@@ -1,4 +1,7 @@
+import py_compile
+import shutil
 import sqlite3
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -9,7 +12,7 @@ import pytest
 
 from grundrechner.mod_calcbase import BranchModule
 from modulregister import registry
-from modulregister.build_config import CUSTOMER_MODULES, MAX_BRANCH_MODULES
+from modulregister.build_config import MAX_BRANCH_MODULES
 from modulregister.registry import (
     FAILURE_HINT,
     FAILURE_INTRO,
@@ -34,7 +37,6 @@ from modulregister.registry import (
     selected_keys,
     selection_limit,
     self_test,
-    validate_selection,
 )
 
 SPEC_FILE = Path(__file__).resolve().parents[1] / "justforyou.spec"
@@ -154,8 +156,6 @@ def test_registry_knows_all_six_plan_modules():
 
 def test_build_config_is_valid():
     assert MAX_BRANCH_MODULES == 3
-    assert len(CUSTOMER_MODULES) <= MAX_BRANCH_MODULES
-    assert [spec.key for spec in validate_selection(CUSTOMER_MODULES)] == list(CUSTOMER_MODULES)
 
 
 def test_selected_modules_are_loaded_in_configured_order(fake_package):
@@ -221,11 +221,24 @@ def test_source_start_selects_all_six_modules_without_limit(source_mode, monkeyp
     assert selection_limit() is None
 
 
-def test_frozen_build_selects_customer_modules(frozen_build, monkeypatch):
-    monkeypatch.delenv(MODULES_ENV, raising=False)
+def test_frozen_build_selects_the_delivered_module_files(fake_package, frozen_build, tmp_path):
+    folder = tmp_path / fake_package
+    for path in folder.glob("mod_*.py"):
+        if path.stem not in ("mod_a", "mod_c"):
+            path.unlink()
+    (folder / "mod_c.py").rename(folder / "mod_c.pyc")
+    (folder / "liesmich.txt").write_text("kein Modul", encoding="utf-8")
+
     assert not development_mode()
-    assert selected_keys() == CUSTOMER_MODULES
+    assert module_keys() == ("mod_a", "mod_c")
     assert selection_limit() == MAX_BRANCH_MODULES == 3
+
+
+def test_frozen_build_without_module_folder_has_no_modules(frozen_build, monkeypatch):
+    monkeypatch.setattr(registry, "PACKAGE", "gibt_es_nicht")
+
+    assert module_keys() == ()
+    assert selected_keys() == ()
 
 
 def test_environment_simulates_customer_with_limit(source_mode, monkeypatch):
@@ -261,11 +274,13 @@ def test_environment_is_checked_like_build_config(fake_package, source_mode, mon
         load_branch_modules(specs=FAKE_SPECS)
 
 
-def test_environment_is_ignored_in_frozen_build(fake_package, frozen_build, monkeypatch):
-    monkeypatch.setattr(registry, "CUSTOMER_MODULES", ("mod_a",))
+def test_environment_is_ignored_in_frozen_build(fake_package, frozen_build, monkeypatch, tmp_path):
+    for path in (tmp_path / fake_package).glob("mod_*.py"):
+        if path.stem != "mod_a":
+            path.unlink()
     monkeypatch.setenv(MODULES_ENV, "mod_b,mod_c,mod_d")
     assert selected_keys() == ("mod_a",)
-    assert list(load_branch_modules(specs=FAKE_SPECS)) == ["mod_a"]
+    assert list(load_branch_modules()) == ["mod_a"]
 
 
 def test_registry_file_lies_next_to_exe(frozen_build, tmp_path):
@@ -289,20 +304,22 @@ def test_registering_again_replaces_old_protocol(fake_package, tmp_path):
     assert read_rows(path) == {"mod_c": STATUS_ACTIVE}
 
 
-def test_registry_file_does_not_unlock_modules(fake_package, frozen_build, tmp_path, monkeypatch):
+def test_registry_file_does_not_unlock_modules(fake_package, frozen_build, tmp_path):
     path = tmp_path / "modules.db"
-    monkeypatch.setattr(registry, "CUSTOMER_MODULES", ("mod_a",))
+    for module in (tmp_path / fake_package).glob("mod_*.py"):
+        if module.stem != "mod_a":
+            module.unlink()
     assert registry_path() == path.resolve()
-    assert register_modules(specs=FAKE_SPECS) == {"mod_a": STATUS_ACTIVE}
+    assert register_modules() == {"mod_a": STATUS_ACTIVE}
 
     write_rows(path, {"mod_b": STATUS_ACTIVE, "mod_c": STATUS_ACTIVE, "mod_d": STATUS_ACTIVE})
-    assert list(load_branch_modules(specs=FAKE_SPECS)) == ["mod_a"]
+    assert list(load_branch_modules()) == ["mod_a"]
 
     path.write_bytes(b"manipuliert")
-    assert list(load_branch_modules(specs=FAKE_SPECS)) == ["mod_a"]
+    assert list(load_branch_modules()) == ["mod_a"]
 
     path.unlink()
-    assert list(load_branch_modules(specs=FAKE_SPECS)) == ["mod_a"]
+    assert list(load_branch_modules()) == ["mod_a"]
     assert not path.exists()
 
 
@@ -432,12 +449,64 @@ def test_source_start_loads_all_six_real_modules(source_mode, monkeypatch):
     assert list(load_branch_modules()) == list(PLAN_MODULES)
 
 
-def test_frozen_build_loads_only_customer_modules(frozen_build, monkeypatch):
-    monkeypatch.delenv(MODULES_ENV, raising=False)
-    assert list(load_branch_modules()) == list(CUSTOMER_MODULES)
+def test_chosen_but_undelivered_module_is_missing_in_exe(fake_package, frozen_build, tmp_path):
+    for module in (tmp_path / fake_package).glob("mod_*.py"):
+        if module.stem != "mod_a":
+            module.unlink()
+
+    loaded = load_modules(("mod_a", "mod_b"))
+
+    assert list(loaded.modules) == ["mod_a"]
+    assert [(spec.key, status) for spec, status in loaded.failed] == [("mod_b", STATUS_MISSING)]
+    with pytest.raises(ModuleSelectionError, match="Unbekannte"):
+        load_modules(("mod_a", "kein_modul"))
 
 
-def test_exe_spec_builds_customer_selection_in_development_mode(source_mode, monkeypatch):
+FROZEN_PROBE = """
+import sys
+sys.frozen = True
+sys.executable = sys.argv[1]
+sys.path.insert(0, sys.argv[2])
+from modulregister.registry import load_modules, module_keys
+loaded = load_modules()
+print(",".join(module_keys()))
+print(",".join(loaded.modules))
+try:
+    import branchenmodule.mod_grades
+except ImportError:
+    print("mod_grades fehlt")
+"""
+
+
+def test_exe_loads_only_delivered_compiled_modules(tmp_path):
+    src = Path(__file__).resolve().parents[1] / "src"
+    lib = tmp_path / "lib"
+    for package in ("grundrechner", "modulregister"):
+        shutil.copytree(src / package, lib / package, ignore=shutil.ignore_patterns("__pycache__"))
+    pool = tmp_path / "app" / "branchenmodule"
+    pool.mkdir(parents=True)
+    for key in ("mod_percent", "mod_it"):
+        py_compile.compile(
+            str(src / "branchenmodule" / f"{key}.py"), cfile=str(pool / f"{key}.pyc"), doraise=True
+        )
+    probe = tmp_path / "probe.py"
+    probe.write_text(FROZEN_PROBE, encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(probe), str(tmp_path / "app" / "x.exe"), str(lib)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+
+    keys, loaded, missing = result.stdout.splitlines()
+    assert keys == "mod_it,mod_percent"
+    assert set(loaded.split(",")) == {"mod_it", "mod_percent"}
+    assert missing == "mod_grades fehlt"
+
+
+def test_exe_spec_builds_a_base_without_branch_modules(source_mode, monkeypatch, tmp_path):
     monkeypatch.delenv(MODULES_ENV, raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))
     calls = {}
@@ -449,15 +518,22 @@ def test_exe_spec_builds_customer_selection_in_development_mode(source_mode, mon
 
         return record
 
-    namespace = {"SPECPATH": str(SPEC_FILE.parent), "__name__": "justforyou_spec"}
+    namespace = {
+        "SPECPATH": str(SPEC_FILE.parent),
+        "DISTPATH": str(tmp_path / "dist"),
+        "__name__": "justforyou_spec",
+    }
     namespace.update({name: recorder(name) for name in ("Analysis", "PYZ", "EXE", "COLLECT")})
     exec(compile(SPEC_FILE.read_text(encoding="utf-8"), str(SPEC_FILE), "exec"), namespace)
 
     analysis = calls["Analysis"]
-    assert analysis["hiddenimports"] == [f"branchenmodule.{key}" for key in CUSTOMER_MODULES]
-    assert sorted(analysis["excludes"]) == sorted(
-        f"branchenmodule.{key}" for key in PLAN_MODULES if key not in CUSTOMER_MODULES
-    )
+    assert sorted(analysis["excludes"]) == sorted(f"branchenmodule.{key}" for key in PLAN_MODULES)
+    hidden = analysis["hiddenimports"]
+    assert not any(name.startswith("branchenmodule") for name in hidden)
+    assert {"json", "urllib.request", "grundrechner.mod_calcbase"} <= set(hidden)
+    pool = tmp_path / "dist" / "branchenmodule"
+    assert sorted(path.stem for path in pool.glob("*.pyc")) == sorted(PLAN_MODULES)
+    assert namespace["MODULE_POOL"] == sorted(f"{key}.pyc" for key in PLAN_MODULES)
 
 
 NO_EXAMPLE = GOOD.replace("example=((), 1),", "")
@@ -506,7 +582,3 @@ def test_every_real_function_without_network_has_an_example():
     for module in all_branch_modules().values():
         for function in module.all_functions():
             assert function.example is not None or function.background, function.key
-
-
-def test_frozen_build_knows_only_the_built_in_modules(frozen_build):
-    assert module_keys() == tuple(sorted(CUSTOMER_MODULES))

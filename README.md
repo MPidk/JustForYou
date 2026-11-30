@@ -64,10 +64,11 @@ passt es, wird die Ergebnisliste damit angelegt.
 
 ## Modulauswahl (höchstens 3 Branchenmodule je Kunde)
 
-Welche Branchenmodule ein Kunde erhält, steht in
-`src/modulregister/build_config.py`:
-
-    CUSTOMER_MODULES = ("mod_percent", "mod_credit", "mod_mathfunctions")
+Welche Branchenmodule ein Kunde erhält, legt die Lieferung fest: Die .exe
+enthält keine Branchenmodule, ausgeliefert werden nur die gewählten als
+einzelne Dateien im Ordner `branchenmodule` neben der .exe (Auswahl in
+`lieferung.json`, siehe unten). Nicht gewählte Module sind beim Endkunden gar
+nicht vorhanden.
 
 Mögliche Module: `mod_percent`, `mod_credit`, `mod_mathfunctions`, `mod_grades`,
 `mod_it`, `mod_finance`. Je Kunde sind höchstens drei Module erlaubt; mehr
@@ -79,12 +80,12 @@ Start Modul und Grund; das Programm läuft mit den übrigen Modulen weiter.
 
 | Start | Geladene Module | Grenze |
 |---|---|---|
-| `JustForYou.exe` | nur `CUSTOMER_MODULES` (`JFY_MODULES` wird ignoriert) | 3 |
+| `JustForYou.exe` mit `lieferung.json` | die Module der Lieferung (`JFY_MODULES` wird ignoriert) | 3 |
+| `JustForYou.exe` ohne `lieferung.json` | die Moduldateien im Ordner `branchenmodule` daneben | 3 |
 | `python main.py` | alle sechs Module in fester Reihenfolge (Entwicklungsbetrieb) | keine |
 | `python main.py` mit `JFY_MODULES` | die Module aus `JFY_MODULES` (simulierte Kundenauswahl) | 3 |
 
-Zum Entwickeln muss `build_config.py` also nicht geändert werden, aus dem
-Quellcode sind immer alle Module sichtbar. Eine Kundenauswahl lässt sich so
+Aus dem Quellcode sind immer alle Module sichtbar. Eine Kundenauswahl lässt sich so
 ausprobieren:
 
     $env:JFY_MODULES = "mod_grades,mod_it,mod_finance"
@@ -98,8 +99,7 @@ die Auswahl aus `JFY_MODULES`.
 
 Liegt neben der .exe eine `lieferung.json`, bestimmt sie, was der Endkunde
 erhält: Branchenmodule (1 bis 3), Farbschemata (1 bis 4) und das Passwort der
-Ergebnisliste (nur als PBKDF2-SHA256-Hash mit Salz). Sie hat Vorrang vor
-`CUSTOMER_MODULES`. Ohne Datei verhält sich das Programm wie oben beschrieben.
+Ergebnisliste (nur als PBKDF2-SHA256-Hash mit Salz). Ohne Datei verhält sich das Programm wie oben beschrieben.
 Eine fehlerhafte Datei meldet der Start und beendet das Programm.
 
     {
@@ -147,9 +147,16 @@ fehlerhaft und wird nicht geladen. Hauptfenster und Ergebnisliste brauchen keine
     python -m pip install -e ".[build]"
     pyinstaller justforyou.spec
 
-Das Ergebnis ist der Ordner `dist\JustForYou` mit `JustForYou.exe` und den
-Bibliotheken; er wird ohne Installationsprogramm als Ganzes ausgeliefert. In die
-.exe kommen nur die Module aus `build_config.py`.
+Das Ergebnis in `dist`:
+
+- `JustForYou` mit `JustForYou.exe` und den Bibliotheken, aber **ohne**
+  Branchenmodule (die Basis für jeden Kunden),
+- `branchenmodule` mit allen sechs Modulen als `.pyc` (Modulpool).
+
+Für einen Kunden kommen nur die gewählten Moduldateien aus dem Pool in den
+Ordner `JustForYou\branchenmodule`, dazu `lieferung.json` (das übernimmt später
+der Konfigurator). Die `.pyc` passen nur zu der Python-Version, mit der gebaut
+wurde, deshalb stammen Basis und Pool immer aus demselben Build.
 
 Nach dem Kopieren auf den Zielrechner einmal die Module prüfen lassen:
 

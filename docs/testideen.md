@@ -72,6 +72,7 @@ neu dazukommen. Jede Zeile: Was wird gemacht → was wird erwartet.
 ## Modulauswahl und Auslieferung
 - Start aus dem Quellcode → alle sechs Module sichtbar.
 - `JFY_MODULES` mit 4 Modulen → klare Fehlermeldung (Grenze 3).
-- .exe aus `justforyou.spec` → enthält nur die drei Module aus `build_config.py`; `JustForYou.exe --register-modules` → Exit 0, `modules.db` mit drei aktiven Modulen.
+- .exe aus `justforyou.spec` → enthält keine Branchenmodule, `dist\branchenmodule` alle sechs als `.pyc`.
+- Zwei `.pyc` aus dem Pool in `JustForYou\branchenmodule` plus `lieferung.json` → `JustForYou.exe --register-modules` → Exit 0, `modules.db` mit zwei aktiven Modulen; ein in `lieferung.json` gewähltes, aber nicht ausgeliefertes Modul → Status „fehlt“, Exit 1.
 - `modules.db` löschen oder ändern → schaltet keine zusätzlichen Module frei.
 - Programmstart der .exe < 5 s (/L50/).

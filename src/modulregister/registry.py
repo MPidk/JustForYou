@@ -1,12 +1,15 @@
 """
 Modulregister: welche Branchenmodule beim Programmstart geladen werden.
 
-In der .exe steht die Auswahl fest in der Build-Konfiguration (``build_config``,
-höchstens drei Module). Beim Start aus dem Quellcode gelten alle bekannten
-Module ohne Grenze (Entwicklungsbetrieb), außer ``JFY_MODULES`` stellt eine
-Kundenauswahl nach. Geladen wird ein Modul nur, wenn es gewählt, vorhanden und
-im Selbsttest korrekt ist.
-Bekannt ist jede Datei ``mod_*.py`` im Paket ``branchenmodule``; Titel und
+Die .exe enthält keine Branchenmodule. Ausgeliefert werden nur die gewählten,
+als einzelne Dateien im Ordner ``branchenmodule`` neben der .exe (höchstens
+drei); nicht gewählte Module sind beim Endkunden gar nicht vorhanden. Gibt es
+eine Lieferkonfiguration, nennt sie die Auswahl (``main.py``). Beim Start aus
+dem Quellcode gelten alle bekannten Module ohne Grenze (Entwicklungsbetrieb),
+außer ``JFY_MODULES`` stellt eine Kundenauswahl nach. Geladen wird ein Modul
+nur, wenn es gewählt, vorhanden und im Selbsttest korrekt ist.
+Bekannt ist jede Datei ``mod_*.py`` (in der .exe auch ``mod_*.pyc``) im Paket
+``branchenmodule``; Titel und
 Reihenfolge stammen aus dem Modul selbst. Der Selbsttest nutzt ausschließlich die
 Schnittstelle ``branch_module()``: Der Schlüssel muss dem Dateinamen entsprechen,
 und jedes ``example`` der Funktionen muss stimmen (``self_test``).
@@ -27,7 +30,7 @@ from pathlib import Path
 from types import ModuleType
 
 from grundrechner.mod_calcbase import BranchModule, to_decimal
-from modulregister.build_config import CUSTOMER_MODULES, MAX_BRANCH_MODULES
+from modulregister.build_config import MAX_BRANCH_MODULES
 
 PACKAGE = "branchenmodule"
 FACTORY = "branch_module"
@@ -46,6 +49,7 @@ FAILURE_HINT = (
     "Alle anderen Funktionen stehen zur Verfügung. Bitte wenden Sie sich an Ihren Anbieter."
 )
 MODULE_PREFIX = "mod_"
+MODULE_SUFFIXES = (".py", ".pyc")
 UNKNOWN_ORDER = 10_000
 
 SCHEMA = """
@@ -95,11 +99,22 @@ def module_keys() -> tuple[str, ...]:
     """
     Schlüssel aller Moduldateien ``mod_*.py`` im Paket, alphabetisch.
 
-    In der .exe stecken nur die Module aus ``CUSTOMER_MODULES`` (siehe
-    ``justforyou.spec``); dort gelten deshalb genau diese als vorhanden.
+    In der .exe zählen die Dateien ``mod_*.py``/``mod_*.pyc`` im Ordner
+    ``module_folder()`` neben der .exe, also genau die ausgelieferten Module.
     """
     if is_frozen():
-        return tuple(sorted(CUSTOMER_MODULES))
+        use_module_folder()
+        folder = module_folder()
+        if not folder.is_dir():
+            return ()
+        stems = {
+            path.stem
+            for path in folder.iterdir()
+            if path.is_file()
+            and path.suffix in MODULE_SUFFIXES
+            and path.stem.startswith(MODULE_PREFIX)
+        }
+        return tuple(sorted(stems))
     try:
         package = importlib.import_module(PACKAGE)
     except ImportError:
@@ -134,10 +149,34 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def exe_folder() -> Path:
+    """Ordner der .exe (nur in der .exe sinnvoll)."""
+    return Path(sys.executable).resolve().parent
+
+
+def module_folder() -> Path:
+    """Ordner der ausgelieferten Branchenmodule neben der .exe."""
+    return exe_folder() / PACKAGE
+
+
+def use_module_folder() -> None:
+    """
+    In der .exe den Ordner der .exe in den Suchpfad aufnehmen.
+
+    Dann findet ``import branchenmodule.<key>`` die ausgelieferten Dateien im
+    Ordner ``branchenmodule`` daneben (Namespace-Paket).
+    """
+    if not is_frozen():
+        return
+    folder = str(exe_folder())
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+
+
 def registry_path() -> Path:
     """Ablage neben der .exe, im Quellcode-Betrieb im Projektordner."""
     if is_frozen():
-        return Path(sys.executable).resolve().parent / REGISTRY_FILE
+        return exe_folder() / REGISTRY_FILE
     return Path(__file__).resolve().parents[2] / REGISTRY_FILE
 
 
@@ -153,15 +192,16 @@ def development_mode() -> bool:
 
 def selected_keys(specs: Sequence[ModuleSpec] | None = None) -> tuple[str, ...]:
     """
-    Gewählte Module.
+    Gewählte Module, wenn keine Lieferkonfiguration sie nennt.
 
-    In der .exe gilt nur ``CUSTOMER_MODULES`` aus der Build-Konfiguration.
-    Im Quellcode-Betrieb simuliert die Umgebungsvariable ``JFY_MODULES``
-    (kommagetrennt) eine Kundenauswahl; ohne sie gelten alle Module aus
-    ``specs`` in fester Reihenfolge (Entwicklungsbetrieb).
+    In der .exe gelten die ausgelieferten Module neben der .exe (in der
+    Reihenfolge der Module). Im Quellcode-Betrieb simuliert die
+    Umgebungsvariable ``JFY_MODULES`` (kommagetrennt) eine Kundenauswahl; ohne
+    sie gelten alle Module aus ``specs`` in fester Reihenfolge
+    (Entwicklungsbetrieb).
     """
     if is_frozen():
-        return tuple(CUSTOMER_MODULES)
+        return tuple(spec.key for spec in _specs(specs))
     raw = os.environ.get(MODULES_ENV)
     if raw is None:
         return tuple(spec.key for spec in _specs(specs))
@@ -204,14 +244,29 @@ def validate_selection(
 def _chosen(
     selection: Sequence[str] | None, specs: Sequence[ModuleSpec] | None
 ) -> tuple[ModuleSpec, ...]:
-    """Ausdrückliche Auswahl mit Grenze, sonst ``selected_keys()`` mit ``selection_limit()``."""
+    """
+    Ausdrückliche Auswahl mit Grenze, sonst ``selected_keys()`` mit ``selection_limit()``.
+
+    In der .exe kennt das Register nur die ausgelieferten Moduldateien. Ein
+    gewähltes Modul (``mod_*``), dessen Datei fehlt, gilt dort deshalb als
+    fehlend statt als unbekannt: Der Start meldet es und läuft weiter.
+    """
     specs = _specs(specs)
     if selection is None:
         return validate_selection(selected_keys(specs), specs, selection_limit())
+    if is_frozen():
+        present = {spec.key for spec in specs}
+        absent = [
+            ModuleSpec(key, key)
+            for key in dict.fromkeys(selection)
+            if key not in present and key.startswith(MODULE_PREFIX)
+        ]
+        specs = (*specs, *absent)
     return validate_selection(selection, specs)
 
 
 def _import(key: str) -> ModuleType | None:
+    use_module_folder()
     name = f"{PACKAGE}.{key}"
     try:
         found = importlib.util.find_spec(name)

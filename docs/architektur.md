@@ -21,15 +21,19 @@ lassen sich so ohne Oberfläche testen; die Oberfläche zeigt nur an und reicht 
 
 ## Entscheidungen
 
-### 1. Modulauswahl per Build-Konfiguration statt Entry-Points
+### 1. Module als Dateien neben der .exe statt Entry-Points
 *Abweichung von Kap. 9 (Entry-Points `jfy.branchenmodule`).*
 
-Welche Module ein Kunde erhält, steht in `src/modulregister/build_config.py`
-(`CUSTOMER_MODULES`, höchstens drei, /A10/). `justforyou.spec` baut nur diese Module in
-die .exe ein. **Grund:** Die Auslieferung ist eine PyInstaller-.exe ohne Installation.
-Entry-Points brauchen Paket-Metadaten, die in einer solchen .exe nicht zuverlässig
-vorhanden sind; außerdem könnte ein Kunde über installierte Pakete Module nachladen.
-Mit der festen Auswahl kann die .exe nur die gekauften Module enthalten.
+`justforyou.spec` baut eine Basis-.exe **ohne** Branchenmodule und legt alle Module als
+`.pyc` in einen Modulpool (`dist/branchenmodule`). Ein Kunde erhält nur die gewählten
+Moduldateien (höchstens drei, /A10/) im Ordner `branchenmodule` neben der .exe; die
+Auswahl steht in `lieferung.json` (Entscheidung 12). In der .exe gilt als vorhanden, was
+in diesem Ordner liegt, und nur die gewählten davon werden geladen. **Grund:** Entry-Points
+brauchen Paket-Metadaten, die in einer PyInstaller-.exe nicht zuverlässig vorhanden sind.
+Mit einer Basis für alle Kunden muss nicht je Kunde gebaut werden (beim Kunden gibt es
+keinen Compiler), und nicht gekaufte Module sind gar nicht ausgeliefert statt nur
+gesperrt. Die Abhängigkeiten der Module aus der Standardbibliothek nimmt die Spezifikation
+trotzdem in die .exe auf (`hiddenimports` aus den Importen der Moduldateien).
 
 ### 2. `BranchFunction` als Datenklasse
 *Abweichung von Kap. 9.2 (Unterklassen von „Funktion“).*
