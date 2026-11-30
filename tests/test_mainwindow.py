@@ -20,10 +20,11 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QPushButton
+from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QMenu, QMessageBox, QPushButton
 
 from auslieferung.schemes import DARK, DEFAULT_SCHEME, LIGHT, SCHEMES
 from branchenmodule import mod_finance
+from database.storage import CalculationInputs
 from eingabemodul.input_dialog import InputDialog
 from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import SideCalculatorDialog
@@ -32,8 +33,15 @@ from mainwindow import history_column, mainwindow
 from mainwindow.appearance_dialog import Appearance, AppearanceDialog
 from mainwindow.calculator import KEY_MAX, KEY_MIN, SEGMENT_FAMILY
 from mainwindow.chart import SeriesChart
-from mainwindow.history_column import ITEMS_ROLE, WEEKDAYS
+from mainwindow.history_column import (
+    EDIT_CHOICE,
+    INPUTS_ROLE,
+    ITEMS_ROLE,
+    NO_NUMBER_HINT,
+    WEEKDAYS,
+)
 from mainwindow.mainwindow import Mainwindow, make_palette
+from mainwindow.module_area import NOT_EDITABLE_MESSAGE
 from mainwindow.shared import BRANCH_ROLE, COUNT_ROLE, RESULT_ROLE, TIME_ROLE
 from modulregister.registry import all_branch_modules, known_modules
 
@@ -120,8 +128,15 @@ def asked(monkeypatch):
     calls = []
     replies = {}
 
-    def fake_start(panel, function, on_side_calculation=None):
-        calls.append(SimpleNamespace(function=function, panel=panel, side=on_side_calculation))
+    def fake_start(panel, function, on_side_calculation=None, proposals=()):
+        calls.append(
+            SimpleNamespace(
+                function=function,
+                panel=panel,
+                side=on_side_calculation,
+                proposals=list(proposals),
+            )
+        )
         reply = replies.get(function.key)
         if callable(reply):
             reply = reply(on_side_calculation)
@@ -989,11 +1004,20 @@ def test_click_replaces_stacked_fraction_display(window):
 
 @pytest.fixture
 def picks(window, monkeypatch):
-    """Ersetzt das Auswahlmenü für Einträge mit mehreren Werten: wählt ``picks.index``."""
-    state = SimpleNamespace(offered=[], index=0)
+    """
+    Ersetzt das Auswahlmenü eines Eintrags: wählt ``picks.index``.
 
-    def choose(items, _position):
+    ``picks.index = EDIT_CHOICE`` wählt „Rechnung bearbeiten“; ``picks.edit_titles``
+    merkt sich, ob (und für welche Funktion) das Menü diesen Punkt anbot.
+    """
+    state = SimpleNamespace(offered=[], index=0, edit_titles=[], hints=[])
+
+    def choose(items, _position, edit_title=None, empty_hint=""):
         state.offered.append([(item.label, item.value) for item in items])
+        state.edit_titles.append(edit_title)
+        state.hints.append(empty_hint)
+        if state.index == EDIT_CHOICE:
+            return EDIT_CHOICE
         return None if state.index is None else items[state.index]
 
     monkeypatch.setattr(window, "choose_item", choose)
@@ -1046,10 +1070,11 @@ def test_negative_value_is_taken_in_brackets(window, picks):
     assert picks.offered == []
 
 
-def test_click_on_primes_entry_takes_the_count(window, asked):
+def test_click_on_primes_entry_takes_the_count(window, asked, picks):
     asked.replies["primzahlen"] = [0, 10]
     function_button(window, MOD_MATHFUNCTIONS, "primzahlen").click()
     window._history_clicked(entry_index(window, 0, 0))
+    assert picks.offered == [[("Anzahl", 4)]]
     assert window.input_text == "4"
 
 
@@ -2051,3 +2076,202 @@ def test_collapsed_state_is_remembered(make_window):
     second = make_window()
     assert second.calculator_collapsed
     assert second.frm_calc_body.isHidden()
+
+
+def type_and_confirm(panel, *texts):
+    for text in texts:
+        panel.type_text(text)
+        panel.confirm()
+
+
+def percent_entry(window):
+    panel = start(window, MOD_PERCENT, "prozent_dazu")
+    type_and_confirm(panel, "200", "19")
+    assert history(window)[-1][1].startswith("238")
+    return panel
+
+
+def test_module_result_saves_its_inputs(window, asked):
+    asked.replies["prozent_dazu"] = [200, 19]
+    function_button(window, MOD_PERCENT, "prozent_dazu").click()
+    stored = window.connection.execute("SELECT inputs FROM CALCULATIONS;").fetchone()[0]
+    assert json.loads(stored) == {
+        "module": MOD_PERCENT,
+        "function": "prozent_dazu",
+        "mode": None,
+        "values": ["200", "19"],
+    }
+    assert entry_index(window, 0, 0).data(INPUTS_ROLE) == CalculationInputs(
+        MOD_PERCENT, "prozent_dazu", None, (Decimal(200), Decimal(19))
+    )
+
+
+def test_basic_calculation_saves_no_inputs(window):
+    press(window, "2+3=")
+    assert window.connection.execute("SELECT inputs FROM CALCULATIONS;").fetchone() == (None,)
+    assert entry_index(window, 0, 0).data(INPUTS_ROLE) is None
+
+
+def test_grades_save_their_mode(make_window, asked):
+    window = make_window({MOD_GRADES: all_branch_modules()[MOD_GRADES]})
+    window.module_pages[MOD_GRADES].mode_buttons[POINTS].click()
+    asked.replies["notenauswertung"] = [10, 11, 12]
+    function_button(window, MOD_GRADES, "notenauswertung").click()
+    window.module_pages[MOD_GRADES].mode_buttons[GRADES].click()
+    inputs = entry_index(window, 0, 0).data(INPUTS_ROLE)
+    assert inputs.mode == POINTS
+    assert inputs.values == (10, 11, 12)
+
+
+def test_module_entry_offers_editing_the_whole_calculation(window, picks):
+    percent_entry(window)
+    picks.index = None
+    window._history_clicked(entry_index(window, 0, 0))
+    assert picks.edit_titles == ["% dazu"]
+    assert picks.offered == [[("Vermehrter Grundwert", 238), ("Prozentwert", 38)]]
+    assert not window.input_panel.is_active()
+    assert window.stk_calc.currentWidget() is window.page_result
+
+
+def test_edit_jumps_into_the_module_with_the_values_in_the_fields(window, picks):
+    percent_entry(window)
+    window.stk_modules.setCurrentWidget(window.module_pages[MOD_CREDIT])
+    picks.index = EDIT_CHOICE
+    window._history_clicked(entry_index(window, 0, 0))
+    panel = window.input_panel
+    assert panel.is_active()
+    assert window.stk_calc.currentWidget() is panel
+    assert window.stk_modules.currentWidget() is window.module_pages[MOD_PERCENT]
+    assert panel.lbl_title.text() == "% dazu"
+    assert panel.values() == []
+    assert panel.le_value.text() == "200"
+    panel.confirm()
+    assert panel.le_value.text() == "19"
+    panel.le_value.clear()
+    panel.type_text("10")
+    panel.confirm()
+    assert not panel.is_active()
+    assert history(window)[-1][1].startswith("220")
+    assert entry_index(window, 0, 0).data(INPUTS_ROLE).values == (200, 10)
+
+
+def test_edit_replaces_a_running_input(window, picks):
+    percent_entry(window)
+    panel = start(window, MOD_CREDIT, "ratenkredit_laufzeit")
+    type_and_confirm(panel, "12000")
+    picks.index = EDIT_CHOICE
+    window._history_clicked(entry_index(window, 0, 0))
+    assert panel.lbl_title.text() == "% dazu"
+    assert panel.values() == []
+    assert panel.le_value.text() == "200"
+
+
+def test_value_from_the_edit_menu_goes_into_the_running_input(window, picks):
+    percent_entry(window)
+    panel = start(window, MOD_CREDIT, "ratenkredit_laufzeit")
+    picks.index = 0
+    window._history_clicked(entry_index(window, 0, 0))
+    assert picks.edit_titles == ["% dazu"]
+    assert panel.lbl_title.text() != "% dazu"
+    assert panel.le_value.text() == "238"
+    assert panel.values() == []
+
+
+def test_value_from_the_edit_menu_goes_into_the_calculator(window, picks):
+    percent_entry(window)
+    picks.index = 1
+    window._history_clicked(entry_index(window, 0, 0))
+    QTest.keyClick(window, QtCore.Qt.Key.Key_Return)
+    assert window.input_text.startswith("38")
+
+
+def test_during_a_choice_only_editing_is_offered(window, picks):
+    percent_entry(window)
+    panel = start(window, MOD_FINANCE, "waehrung")
+    picks.index = None
+    window._history_clicked(entry_index(window, 0, 0))
+    assert picks.offered == [[]]
+    assert picks.hints == [NO_NUMBER_HINT]
+    assert picks.edit_titles == ["% dazu"]
+    assert panel.values() == []
+
+
+def test_edit_passes_the_stored_values_as_proposals(window, asked):
+    source = mod_finance.CURRENCIES.index("USD")
+    goal = mod_finance.CURRENCIES.index("JPY")
+    inputs = CalculationInputs(MOD_FINANCE, "waehrung", None, (Decimal(source), Decimal(goal)))
+    assert window.edit_calculation(inputs) is False
+    assert asked.calls[-1].proposals == [source, goal]
+
+
+def test_edit_preselects_former_choice_in_the_dropdown(window):
+    source = mod_finance.CURRENCIES.index("USD")
+    inputs = CalculationInputs(
+        MOD_FINANCE, "waehrung", None, (Decimal(source), Decimal(0), Decimal(100))
+    )
+    assert window.edit_calculation(inputs) is True
+    assert window.input_panel.selected_value() == source
+
+
+def test_edit_switches_to_the_mode_of_the_calculation(make_window):
+    window = make_window({MOD_GRADES: all_branch_modules()[MOD_GRADES]})
+    page = window.module_pages[MOD_GRADES]
+    assert page.mode == GRADES
+    inputs = CalculationInputs(
+        MOD_GRADES, "notenauswertung", POINTS, (Decimal(15), Decimal(10))
+    )
+    assert window.edit_calculation(inputs) is True
+    assert page.mode == POINTS
+    assert page.mode_buttons[POINTS].isChecked() is True
+    panel = window.input_panel
+    assert panel.function.parameters[0].name == "Notenpunkte"
+    assert panel.le_value.text() == "15, 10"
+    panel.btn_done.click()
+    assert history(window)[0][0].startswith("Notenauswertung (Punkte)")
+
+
+def test_entry_of_a_missing_module_works_as_before(make_window, picks):
+    window = make_window({MOD_CREDIT: all_branch_modules()[MOD_CREDIT]})
+    inputs = '{"module": "mod_percent", "function": "prozent_dazu", "mode": null, ' \
+        '"values": ["200", "19"]}'
+    window.connection.execute(
+        "INSERT INTO CALCULATIONS (calculation, result, branch_id, items, inputs) "
+        "VALUES ('% dazu', '238', 4, '[[\"Ergebnis\", \"238\", \"238\"]]', ?);",
+        (inputs,),
+    )
+    window.connection.commit()
+    window.refresh_list()
+    window._history_clicked(entry_index(window, 0, 0))
+    assert picks.edit_titles == []
+    assert window.input_text == "238"
+    stored = entry_index(window, 0, 0).data(INPUTS_ROLE)
+    assert window.editable_function(stored) is None
+    assert window.edit_calculation(stored) is False
+    assert window.status_bar.currentMessage() == NOT_EDITABLE_MESSAGE
+
+
+def test_unknown_function_or_mode_is_not_editable(make_window):
+    window = make_window({MOD_GRADES: all_branch_modules()[MOD_GRADES]})
+    unknown_mode = CalculationInputs(MOD_GRADES, "notenauswertung", "Prozent", ())
+    unknown_function = CalculationInputs(MOD_GRADES, "gibt_es_nicht", GRADES, ())
+    assert window.editable_function(unknown_mode) is None
+    assert window.editable_function(unknown_function) is None
+
+
+def test_edit_menu_shows_edit_action_first(window, monkeypatch):
+    percent_entry(window)
+    shown = []
+
+    def fake_exec(menu, _position):
+        shown.extend(action.text() for action in menu.actions() if not action.isSeparator())
+        return next(a for a in menu.actions() if a.objectName() == "act_edit_calculation")
+
+    monkeypatch.setattr(QMenu, "exec", fake_exec)
+    window._history_clicked(entry_index(window, 0, 0))
+    assert shown == [
+        "Rechnung bearbeiten (% dazu)",
+        "Welcher Wert soll übernommen werden?",
+        "Vermehrter Grundwert: 238",
+        "Prozentwert: 38",
+    ]
+    assert window.input_panel.le_value.text() == "200"

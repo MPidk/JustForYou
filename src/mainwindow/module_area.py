@@ -9,6 +9,7 @@ from PyQt6.QtGui import (
     QAction,
 )
 
+from database.storage import CalculationInputs
 from eingabemodul.widgets import SOFT_HYPHEN, ButtonGrid, make_button
 from grundrechner.mod_calcbase import (
     BranchFunction,
@@ -35,6 +36,8 @@ ITEM_TEXT_LIMIT = 80
 RESULT_HEADERS = ("Bezeichnung", "Wert")
 
 PAGE_SIZE = 500
+
+NOT_EDITABLE_MESSAGE = "Diese Rechnung lässt sich nicht bearbeiten, ihr Modul fehlt."
 
 
 class ModuleAreaMixin(MainwindowBase):
@@ -295,13 +298,16 @@ class ModuleAreaMixin(MainwindowBase):
         stored = self.settings.value(SETTING_MODE.format(key=key))
         return stored if stored in module.modes else module.modes[0]
 
-    def start_function(self, key: str, function: BranchFunction) -> None:
+    def start_function(
+        self, key: str, function: BranchFunction, proposals: Sequence[Decimal] = ()
+    ) -> None:
         """
         Funktion eines Branchenmoduls starten (Kap. 7.2).
 
         Das Eingabemodul ersetzt im Rechnergehäuse Tastatur und Anzeige und fragt
         die Parameter ab. Eine laufende Eingabe wird dabei verworfen. Gerechnet
-        wird in ``_input_finished``.
+        wird in ``_input_finished``. ``proposals`` stehen als Vorschläge in den
+        Feldern (siehe ``InputPanel.start``).
         """
         page = self.module_pages[key]
         self.show_module(key)
@@ -312,7 +318,48 @@ class ModuleAreaMixin(MainwindowBase):
         self.pending_function = (key, function)
         self._show_calc_page(self.input_panel)
         self._set_shortcuts_enabled(False)
-        self.input_panel.start(function, self._save_side_calculation)
+        self.input_panel.start(function, self._save_side_calculation, proposals)
+
+    def editable_function(self, inputs: CalculationInputs) -> BranchFunction | None:
+        """
+        Die Funktion, mit der eine gespeicherte Rechnung entstand, oder None.
+
+        None, wenn das Modul in dieser Ausgabe fehlt oder es Modus bzw. Funktion
+        nicht mehr gibt.
+        """
+        module = self.modules.get(inputs.module)
+        if module is None:
+            return None
+        if module.modes and inputs.mode not in module.modes:
+            return None
+        mode = inputs.mode if module.modes else None
+        return next((f for f in module.functions(mode) if f.key == inputs.function), None)
+
+    def edit_calculation(self, inputs: CalculationInputs) -> bool:
+        """
+        Gespeicherte Rechnung erneut bearbeiten (aus der Ergebnisliste).
+
+        Zeigt das Modul (im Modus der Rechnung) und startet die Funktion; ihre
+        früheren Eingaben stehen als Vorschläge in den Feldern. Eine laufende
+        Eingabe wird verworfen. False, wenn die Funktion fehlt oder noch läuft.
+        """
+        function = self.editable_function(inputs)
+        if function is None:
+            self.status_bar.showMessage(NOT_EDITABLE_MESSAGE, STATUS_MESSAGE_TIME)
+            return False
+        page = self.module_pages[inputs.module]
+        if inputs.mode is not None and page.mode != inputs.mode:
+            page.mode_buttons[inputs.mode].setChecked(True)
+        self.start_function(inputs.module, function, inputs.values)
+        return self.input_panel.is_active()
+
+    def _function_mode(self, key: str, function: BranchFunction) -> str | None:
+        """Modus, zu dem ``function`` gehört; ohne Treffer der Modus der Modulseite."""
+        module = self.modules[key]
+        for mode in module.modes:
+            if function in module.functions(mode):
+                return mode
+        return self.module_pages[key].mode
 
     def _close_input(self) -> tuple[str, BranchFunction] | None:
         pending = self.pending_function
@@ -371,8 +418,15 @@ class ModuleAreaMixin(MainwindowBase):
         statt der Tastatur; die Anzeige zeigt dann nur den wichtigsten Wert.
         Läuft gerade eine andere Eingabe, bleibt das Eingabemodul sichtbar.
         """
+        inputs = CalculationInputs(
+            key, function.key, self._function_mode(key, function), tuple(values)
+        )
         self._save_calculation(
-            result.task, result.result, self.modules[key].branch_name, self._stored_items(result)
+            result.task,
+            result.result,
+            self.modules[key].branch_name,
+            self._stored_items(result),
+            inputs,
         )
         self.last_result = result.value
         if len(result.items) > 1:

@@ -16,6 +16,7 @@ from decimal import Decimal
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from database.result_list import ResultList
+from database.storage import CalculationInputs
 from db_encryption.history_lock import HistoryLock
 from eingabemodul.input_panel import InputPanel
 from grundrechner.mod_calcbase import BranchFunction, BranchModule, NumberLike, ResultItem
@@ -87,7 +88,12 @@ class MainwindowBase(QtWidgets.QMainWindow):
         raise NotImplementedError
 
     def _save_calculation(
-        self, expression: str, value: str, branch: str, items: Sequence[ResultItem] = ()
+        self,
+        expression: str,
+        value: str,
+        branch: str,
+        items: Sequence[ResultItem] = (),
+        inputs: CalculationInputs | None = None,
     ) -> None:
         """Eintrag in der Ergebnisliste speichern. Umgesetzt in ``HistoryMixin``."""
         raise NotImplementedError
@@ -102,6 +108,14 @@ class MainwindowBase(QtWidgets.QMainWindow):
 
     def show_keypad(self) -> None:
         """Im Rechnergehäuse wieder die Tastatur zeigen. Umgesetzt in ``ModuleAreaMixin``."""
+        raise NotImplementedError
+
+    def editable_function(self, inputs: CalculationInputs) -> BranchFunction | None:
+        """Funktion zu gespeicherten Eingaben, None ohne das Modul. In ``ModuleAreaMixin``."""
+        raise NotImplementedError
+
+    def edit_calculation(self, inputs: CalculationInputs) -> bool:
+        """Gespeicherte Rechnung im Eingabemodul öffnen. Umgesetzt in ``ModuleAreaMixin``."""
         raise NotImplementedError
 
     def set_calculator_collapsed(self, collapsed: bool, save: bool = True) -> bool:

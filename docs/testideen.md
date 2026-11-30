@@ -29,6 +29,10 @@ neu dazukommen. Jede Zeile: Was wird gemacht → was wird erwartet.
 - Wert passt nicht zum Parameter (Kommazahl bei Laufzeit) → Meldung, keine Übernahme.
 - Klick auf einen Eintrag ohne laufende Eingabe → Grundrechner-Ausdruck wird geladen bzw. Wert ins Rechenfeld übernommen.
 - Alte Einträge ohne gespeicherte Einzelwerte → reiner Zahlenwert wird trotzdem erkannt.
+- Klick auf eine Modulrechnung → Menü mit „Rechnung bearbeiten“ und den einzelnen Werten.
+- „Rechnung bearbeiten“ → Modul (im Modus der Rechnung) wird gezeigt, die früheren Eingaben stehen in den Feldern bzw. sind vorgewählt; mit „Weiter“ entsteht ein neuer Eintrag, der alte bleibt.
+- „Rechnung bearbeiten“ während einer anderen Eingabe → die laufende Eingabe wird verworfen.
+- Modul fehlt in der Ausgabe oder Eintrag ist älter → kein „Rechnung bearbeiten“, nur Wert übernehmen.
 
 ## Nebenrechnung
 - Nebenrechnung öffnen → eigenes Fenster; jede gültige Rechnung erscheint mit „NR:“ in der Ergebnisliste.
