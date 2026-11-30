@@ -26,6 +26,10 @@ class PanelBase(QtWidgets.QWidget):
     le_value: QtWidgets.QLineEdit
     lbl_error: QtWidgets.QLabel
     frm_keypad: QtWidgets.QWidget
+    frm_select: QtWidgets.QWidget
+    lbl_search: QtWidgets.QLabel
+    cmb_choice: QtWidgets.QComboBox
+    btn_choice_ok: QtWidgets.QPushButton
     _active: bool
     _values: list[Decimal]
     _parameter: ParameterDef | None
@@ -62,6 +66,10 @@ class PanelBase(QtWidgets.QWidget):
 
     def choose_selected(self) -> bool:
         """Eintrag der Auswahlliste übernehmen. Umgesetzt in ``InputPanel``."""
+        raise NotImplementedError
+
+    def type_search(self, text: str) -> None:
+        """Zeichen in die Auswahlliste tippen. Umgesetzt in ``InputSelectMixin``."""
         raise NotImplementedError
 
     def clear_input(self) -> None:

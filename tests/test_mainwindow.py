@@ -26,7 +26,7 @@ from branchenmodule import mod_finance
 from eingabemodul.input_dialog import InputDialog
 from eingabemodul.input_panel import InputPanel
 from eingabemodul.side_calculator import SideCalculatorDialog
-from grundrechner.mod_calcbase import CalculationError, Series, to_decimal
+from grundrechner.mod_calcbase import CalculationError, Series, encode_code, to_decimal
 from mainwindow import history_column, mainwindow
 from mainwindow.appearance_dialog import Appearance, AppearanceDialog
 from mainwindow.calculator import KEY_MAX, KEY_MIN, SEGMENT_FAMILY
@@ -407,8 +407,8 @@ def test_grades_button_uses_current_mode(make_window, asked):
 
 
 def start_currency(window, asked, target="USD"):
-    source = choice(window, MOD_FINANCE, "waehrung", 0, "EUR")
-    goal = choice(window, MOD_FINANCE, "waehrung", 1, target)
+    source = mod_finance.CURRENCIES.index("EUR")
+    goal = mod_finance.CURRENCIES.index(target)
     asked.replies["waehrung"] = [source, goal, 100]
     button = function_button(window, MOD_FINANCE, "waehrung")
     button.click()
@@ -493,11 +493,11 @@ CHART_SERIES = Series("SAP.DE · Schlusskurs in €, letzte 3 Monate", tuple(CHA
 
 
 def start_stock(window, asked, monkeypatch, history_result):
-    monkeypatch.setattr(
-        mod_finance, "stock_quote", lambda _symbol, _timeout=0: (Decimal("210.75"), Decimal(1))
-    )
+    price = Decimal("210.75")
+    quote = mod_finance.StockQuote(price, price / Decimal("1.01"), "EUR", "")
+    monkeypatch.setattr(mod_finance, "stock_quote", lambda _symbol, _timeout=0: quote)
     monkeypatch.setattr(mod_finance, "stock_history", history_result)
-    asked.replies["aktienkurs"] = [choice(window, MOD_FINANCE, "aktienkurs", 0, "SAP.DE")]
+    asked.replies["aktienkurs"] = [encode_code("SAP.DE"), mod_finance.SHOW_EURO]
     function_button(window, MOD_FINANCE, "aktienkurs").click()
     finish_background()
 
@@ -1660,6 +1660,15 @@ def test_spin_box_arrows_use_bundled_icons(window):
     paths = re.findall(r'url\("([^"]+)"\)', window.styleSheet())
     assert any("chevron-up" in path for path in paths)
     assert all(Path(path).is_file() for path in paths)
+
+
+def test_dropdown_arrow_uses_bundled_icon_not_qt_resource(window):
+    """Qt-interne Bilder (:/qt-project.org/…) fehlen je nach Qt-Version, z. B. in 6.9."""
+    style = window.styleSheet()
+    assert ":/qt-project.org" not in style
+    arrow = re.search(r'QComboBox::down-arrow \{ image: url\("([^"]+)"\)', style)
+    assert arrow is not None
+    assert Path(arrow.group(1)).is_file()
 
 
 def test_ans_works_with_very_small_results(window):

@@ -204,6 +204,9 @@ class InputKeysMixin(PanelBase):
                 self.le_value.setFocus()
                 self.type_text(text)
                 return True
+        elif not self.frm_select.isHidden() and text and text.isprintable():
+            self.type_search(text)
+            return True
         return False
 
     @override
