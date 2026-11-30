@@ -35,6 +35,14 @@ OPERATORS = {
 }
 TO_ASCII = str.maketrans({"×": "*", "÷": "/", "−": "-", ",": "."})
 ENTER_KEYS = (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter)
+RESULT_LINES = 1
+ERROR_LINES = 2
+ELLIPSIS = " …"
+MESSAGE_EVENTS = (
+    QtCore.QEvent.Type.Polish,
+    QtCore.QEvent.Type.FontChange,
+    QtCore.QEvent.Type.StyleChange,
+)
 KEYPAD = (
     (
         ("btn_key_clear", "C", "func", "Löschen: Ausdruck leeren"),
@@ -84,6 +92,10 @@ class SideCalculatorDialog(QtWidgets.QDialog):
     ``validate(wert)`` nennt den Grund, warum ein Ergebnis nicht in die laufende
     Eingabe passt (z. B. eine Kommazahl bei der Fakultät), sonst ''. Dann bleibt
     „Übernehmen“ gesperrt und zeigt den Grund als Tooltip und im Dialog.
+
+    Ergebnis- und Fehlerzeile haben einen festen Platz (``RESULT_LINES``,
+    ``ERROR_LINES``), auch wenn sie leer oder ausgeblendet sind. So bleiben
+    Ausdrucksfeld, Tasten, Knöpfe und Fenstergröße bei jeder Eingabe stehen.
     """
 
     lbl_target: QtWidgets.QLabel
@@ -104,6 +116,8 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         validate: Callable[[Decimal], str] | None = None,
     ) -> None:
         super().__init__(parent)
+        self._built = False
+        self._error_message = ""
         self.on_calculation = on_calculation
         self.validate = validate
         self.calculator = calculator if calculator is not None else BasicCalculator()
@@ -114,6 +128,8 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self.setWindowFlag(QtCore.Qt.WindowType.FramelessWindowHint)
         self.setStyleSheet(DIALOG_STYLE + SIDE_STYLE)
         self._build(target)
+        self._built = True
+        self._reserve_message_rows()
         self.le_expression.setFocus()
 
     def _build(self, target: str) -> None:
@@ -124,6 +140,9 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         der .ui-Datei eingetragen.
         """
         uic.loadUi(str(UI_FILE), self)
+        policy = self.lbl_error.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.lbl_error.setSizePolicy(policy)
         hint = "Ausdruck eingeben und mit „=“ berechnen."
         self.lbl_target.setText(f"Für „{target}“. {hint}" if target else hint)
         self.le_expression.installEventFilter(self)
@@ -217,8 +236,59 @@ class SideCalculatorDialog(QtWidgets.QDialog):
             return
         message = f"{self.result_text} lässt sich nicht übernehmen. {self.problem}"
         self.btn_take.setToolTip(message)
-        self.lbl_error.setText(message)
+        self._set_error_text(message)
         self.lbl_error.show()
+
+    def _set_error_text(self, message: str) -> None:
+        """
+        Meldung in die Fehlerzeile; was nicht in ihre feste Höhe passt, wird gekürzt.
+
+        Die ganze Meldung steht dann im Tooltip der Zeile. Gekürzt wird erst, wenn
+        das Fenster sichtbar ist und die Zeile ihre Breite hat, danach bei jeder
+        Größenänderung neu.
+        """
+        self._error_message = message
+        self.lbl_error.setToolTip(message)
+        self._fit_error_text()
+
+    def _fit_error_text(self) -> None:
+        label = self.lbl_error
+        label.setText(self._error_message)
+        if not self.isVisible():
+            return
+        words = self._error_message.split()
+        while len(words) > 1 and label.heightForWidth(label.width()) > label.height():
+            words.pop()
+            label.setText(" ".join(words) + ELLIPSIS)
+
+    def _reserve_message_rows(self) -> None:
+        """Feste Höhe für Ergebnis- und Fehlerzeile aus der aktuellen Schrift."""
+        for label, lines in ((self.lbl_result, RESULT_LINES), (self.lbl_error, ERROR_LINES)):
+            label.ensurePolished()
+            margins = label.contentsMargins()
+            frame = margins.top() + margins.bottom() + 2 * (label.margin() + label.frameWidth())
+            label.setFixedHeight(lines * label.fontMetrics().lineSpacing() + frame)
+        if self._error_message:
+            self._fit_error_text()
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._error_message:
+            self._fit_error_text()
+
+    @override
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        super().showEvent(event)
+        if self._error_message:
+            self._fit_error_text()
+
+    @override
+    def event(self, event: QtCore.QEvent) -> bool:
+        handled = bool(super().event(event))
+        if self._built and event.type() in MESSAGE_EVENTS:
+            self._reserve_message_rows()
+        return handled
 
     def take(self) -> None:
         """Übernimmt das letzte gültige und passende Ergebnis und schließt den Dialog."""
@@ -240,12 +310,14 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self.btn_take.setToolTip(TAKE_TIP)
 
     def _show_error(self, message: str) -> None:
-        self.lbl_error.setText(message)
+        self._set_error_text(message)
         self.lbl_error.show()
         set_state(self.le_expression, "error")
 
     def _hide_error(self) -> None:
+        self._error_message = ""
         self.lbl_error.clear()
+        self.lbl_error.setToolTip("")
         self.lbl_error.hide()
         set_state(self.le_expression, "")
 

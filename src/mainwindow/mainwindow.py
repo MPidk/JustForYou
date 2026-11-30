@@ -50,6 +50,7 @@ from mainwindow.chart import SeriesChart
 from mainwindow.extra_widgets import DimOverlay, VerticalLabel
 from mainwindow.history_column import HistoryMixin
 from mainwindow.module_area import ModuleAreaMixin
+from mainwindow.module_page import ModulePage
 from mainwindow.shared import (
     BASIC_BRANCH,
     CALC_COLUMN,
@@ -261,7 +262,11 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
     @contextmanager
     def _side_window(self, dialog: QtWidgets.QDialog) -> Iterator[None]:
         """
-        Nebenrechnung als festes Fenster unter den Modulreitern (mittlere Spalte).
+        Nebenrechnung als festes Fenster im freien Teil der Modulspalte.
+
+        Sie beginnt unter der letzten Funktionsschaltfläche (``ModulePage.free_top``),
+        beim Finanzrechner auf dem Kursdiagramm. Reicht der Platz darunter nicht,
+        rückt sie so weit nach oben, dass sie unten mit der Spalte abschließt.
 
         Solange sie offen ist, liegt ein grauer Filter über dem Hauptfenster,
         damit klar ist, dass gerade das neue Fenster bedient wird.
@@ -271,7 +276,12 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         dialog.adjustSize()
         hint = dialog.sizeHint()
         width = max(hint.width(), min(area.width() - 2 * SIDE_MARGIN, SIDE_MAX_WIDTH))
-        corner = area.mapToGlobal(QtCore.QPoint((area.width() - width) // 2, SIDE_MARGIN))
+        page = area.currentWidget()
+        top = SIDE_MARGIN
+        if isinstance(page, ModulePage):
+            top = page.mapTo(area, QtCore.QPoint(0, page.free_top())).y()
+        top = max(SIDE_MARGIN, min(top, area.height() - SIDE_MARGIN - hint.height()))
+        corner = area.mapToGlobal(QtCore.QPoint((area.width() - width) // 2, top))
         dialog.setGeometry(QtCore.QRect(corner, QtCore.QSize(width, hint.height())))
         self.dim_overlay.cover()
         try:
