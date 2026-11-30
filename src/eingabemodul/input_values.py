@@ -6,6 +6,7 @@ from decimal import Decimal
 from grundrechner.mod_calcbase import (
     ParameterDef,
     ValidationError,
+    decode_code,
     format_number,
 )
 
@@ -37,7 +38,12 @@ def parameter_title(parameter: ParameterDef) -> str:
 
 
 def format_value(parameter: ParameterDef, value: Decimal) -> str:
-    """Eingegebener Wert so, wie ihn der Benutzer kennt: Auswahltext oder Zahl mit Einheit."""
+    """Eingegebener Wert so, wie ihn der Benutzer kennt: Auswahltext, Kürzel oder Zahl."""
+    if parameter.search is not None:
+        try:
+            return decode_code(value)
+        except ValidationError:
+            return format_number(value)
     if parameter.choices and 0 <= int(value) < len(parameter.choices):
         return parameter.choices[int(value)]
     unit = f" {parameter.unit}" if parameter.unit else ""
