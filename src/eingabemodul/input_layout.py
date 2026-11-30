@@ -143,6 +143,11 @@ class InputLayoutMixin(PanelBase):
         column.addWidget(self.lbl_values_title)
         self.lst_values = QtWidgets.QListWidget()
         self.lst_values.setObjectName("lst_values")
+        # Die Höhe setzt _fit_values_list. Fixed, damit die Liste keinen freien Platz an
+        # sich zieht, wenn statt der Tastatur eine Auswahl erscheint (sonst große Lücke).
+        self.lst_values.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         self.lst_values.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.lst_values.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.NoSelection)
         self.lst_values.setHorizontalScrollBarPolicy(
