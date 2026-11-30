@@ -26,6 +26,7 @@ class BackgroundTask(QtCore.QRunnable):
         on_finished: Callable[[Any], None],
         button: QtWidgets.QAbstractButton | None,
     ) -> None:
+        """Hintergrundauftrag mit Arbeit, Rückruf und zu sperrender Taste anlegen."""
         super().__init__()
         self.work = work
         self.on_finished = on_finished
@@ -35,6 +36,7 @@ class BackgroundTask(QtCore.QRunnable):
 
     @override
     def run(self) -> None:
+        """Arbeit im Hintergrund ausführen und Ergebnis oder Fehler melden."""
         try:
             result = self.work()
         except Exception as error:

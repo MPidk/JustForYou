@@ -38,14 +38,17 @@ RATE = ParameterDef("Rate", unit="€", minimum=0, minimum_exclusive=True, maxim
 
 
 def _monthly_rate(interest: Decimal) -> Decimal:
+    """Jahreszins in Prozent in den monatlichen Zinsfaktor umrechnen."""
     return interest / HUNDRED / MONTHS_PER_YEAR
 
 
 def _months_text(months: int) -> str:
+    """Laufzeit als Text mit „Monat“ bzw. „Monate“."""
     return "1 Monat" if months == 1 else f"{months} Monate"
 
 
 def _credit_task(title: str, amount: Decimal, interest: Decimal, last: str) -> str:
+    """Aufgabentext eines Kredits mit Betrag, Zinssatz und letzter Angabe."""
     return f"{title}: {format_number(amount)} €, Zinsen {format_number(interest)} %, {last}"
 
 
@@ -118,10 +121,12 @@ def _term_plan(amount: Decimal, interest: Decimal, rate: Decimal) -> tuple[int, 
 
 
 def _total_interest(amount: Decimal, rate: Decimal, months: int, final: Decimal) -> Decimal:
+    """Gesamtzinsen: alle Raten minus Kreditbetrag, nie negativ."""
     return max(Decimal(0), round_cents((months - 1) * rate + final - amount))
 
 
 def _euro(label: str, value: Decimal) -> ResultItem:
+    """Ergebniszeile mit einem Euro-Betrag."""
     return ResultItem(label, format_euro(value), value)
 
 
@@ -159,6 +164,7 @@ def _plan_summary(
 
 
 def _einmalige_rueckzahlung(values: Sequence[Decimal]) -> FunctionResult:
+    """Rückzahlungsbetrag und Zinsen bei einmaliger Rückzahlung berechnen."""
     amount, interest, months = values[0], values[1], int(values[2])
     total_interest = round_cents(amount * interest / HUNDRED * months / MONTHS_PER_YEAR)
     repayment = round_cents(amount + total_interest)
@@ -173,6 +179,7 @@ def _einmalige_rueckzahlung(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _ratenkredit_laufzeit(values: Sequence[Decimal]) -> FunctionResult:
+    """Monatsrate und Tilgungsplan eines Ratenkredits aus der Laufzeit berechnen."""
     amount, interest, months = values[0], values[1], int(values[2])
     rate, final = _installment_plan(amount, interest, months)
     return FunctionResult(
@@ -184,6 +191,7 @@ def _ratenkredit_laufzeit(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _ratenkredit_rate(values: Sequence[Decimal]) -> FunctionResult:
+    """Laufzeit und Tilgungsplan eines Ratenkredits aus der Monatsrate berechnen."""
     amount, interest, rate = values
     months, final = _term_plan(amount, interest, rate)
     return FunctionResult(
@@ -212,11 +220,13 @@ def _rate_up_to_amount(
 
 
 def _check_installment(values: Sequence[Decimal]) -> None:
+    """Eingaben für „Rate aus Laufzeit“ vorab prüfen, sobald alle drei Werte da sind."""
     if len(values) >= 3:
         _installment_plan(values[0], values[1], int(values[2]))
 
 
 def _check_term(values: Sequence[Decimal]) -> None:
+    """Eingaben für „Laufzeit aus Rate“ vorab prüfen, sobald alle drei Werte da sind."""
     if len(values) >= 3:
         _term_plan(values[0], values[1], values[2])
 

@@ -49,6 +49,7 @@ class BasicCalculator:
         return round_significant(self._solve(expression))
 
     def _solve(self, expression: str) -> Decimal:
+        """Ausdruck prüfen und berechnen; zu große Ergebnisse als Fehler melden."""
         prepared = self._prepare_expression(expression)
         tokens = self._check_structure(self._tokenize(prepared))
         try:
@@ -61,6 +62,7 @@ class BasicCalculator:
 
     @staticmethod
     def _prepare_expression(expression: str) -> str:
+        """Komma, Mal- und Minuszeichen in Rechenzeichen umwandeln."""
         return (
             expression.strip()
             .replace(",", ".")
@@ -70,6 +72,7 @@ class BasicCalculator:
 
     @staticmethod
     def _tokenize(expression: str) -> list[tuple[str, str]]:
+        """Ausdruck in Zahlen, Operatoren und Klammern zerlegen."""
         tokens = []
         position = 0
 
@@ -122,7 +125,7 @@ class BasicCalculator:
         self,
         tokens: list[tuple[str, str]]
     ) -> list[tuple[str, str]]:
-
+        """Reihenfolge der Bausteine und Klammerung prüfen."""
         if not tokens:
             raise ValidationError(
                 "Keine Eingabe vorhanden."
@@ -168,6 +171,7 @@ class BasicCalculator:
 
     @staticmethod
     def _check_value_position(kind: str, text: str, previous: str | None) -> str:
+        """Baustein an einer Stelle prüfen, an der ein Wert erwartet wird; Vorzeichen erkennen."""
         if kind in ("number", "open"):
             return kind
 
@@ -191,6 +195,7 @@ class BasicCalculator:
 
     @staticmethod
     def _precedence(token: tuple[str, str]) -> int:
+        """Rangfolge eines Operators bzw. Vorzeichens."""
         kind, text = token
 
         if kind == "unary":
@@ -233,6 +238,7 @@ class BasicCalculator:
 
     @staticmethod
     def _number_value(text: str) -> Decimal:
+        """Zahl oder Bruch „a/b“ in einen Dezimalwert umwandeln."""
         if "/" not in text:
             return Decimal(text)
 
@@ -245,6 +251,7 @@ class BasicCalculator:
         return Decimal(numerator) / Decimal(denominator)
 
     def _evaluate(self, postfix: list[tuple[str, str]]) -> Decimal:
+        """Ausdruck in Postfix-Schreibweise mit einem Stapel ausrechnen."""
         stack: list[Decimal] = []
 
         for kind, text in postfix:
@@ -261,6 +268,7 @@ class BasicCalculator:
 
     @staticmethod
     def _apply(operator: str, left: Decimal, right: Decimal) -> Decimal:
+        """Grundrechenart auf zwei Werte anwenden; Division durch 0 als Fehler."""
         if operator == "+":
             return left + right
 

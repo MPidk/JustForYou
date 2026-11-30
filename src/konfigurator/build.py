@@ -139,6 +139,7 @@ def stage(
     copied = 0
 
     def copy(source: str, destination: str) -> object:
+        """Datei kopieren und den Fortschritt melden."""
         nonlocal copied
         copied += 1
         report(copied * STAGE_SHARE // total, STAGE_TEXT)
@@ -237,6 +238,7 @@ def build_installer(
         added = 0
 
         def follow(line: str) -> None:
+            """Ausgabezeile von NSIS lesen und daraus den Fortschritt melden."""
             nonlocal added
             if line.startswith(NSIS_FILE_LINE):
                 added += nsis_file_size(line)

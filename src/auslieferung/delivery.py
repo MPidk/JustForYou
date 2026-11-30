@@ -79,10 +79,12 @@ class PasswordHash:
 
 
 def _derive(password: str, salt: bytes, iterations: int) -> str:
+    """Passwort mit PBKDF2-SHA256 und Salz zu einem Hex-Hash ableiten."""
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations).hex()
 
 
 def _is_hex(value: object) -> bool:
+    """True, wenn der Wert ein nicht leerer, gültiger Hex-Text ist."""
     if not isinstance(value, str) or not value or len(value) % 2:
         return False
     try:
@@ -101,6 +103,7 @@ def hash_password(
 
 
 def _keys(data: dict[str, Any], name: str) -> tuple[str, ...]:
+    """Eintrag als Tupel von Texten lesen; sonst DeliveryError."""
     value = data.get(name)
     if not isinstance(value, list) or not all(isinstance(key, str) for key in value):
         raise DeliveryError(f"Der Eintrag „{name}“ muss eine Liste von Texten sein.")

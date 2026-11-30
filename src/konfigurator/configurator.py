@@ -114,6 +114,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
     lay_custom_list: QtWidgets.QVBoxLayout
 
     def __init__(self, dist: Path | None = None, makensis: Path | None = None) -> None:
+        """Konfiguratorfenster aus der .ui-Datei laden und Module, Schemata, Pfade füllen."""
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
         self.setProperty("theme", DARK)
@@ -181,6 +182,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         self._limit_modules()
 
     def _limit_modules(self) -> None:
+        """Weitere Module sperren, sobald die Höchstzahl gewählt ist."""
         self._limit(self.module_boxes, MAX_BRANCH_MODULES)
 
     def _build_custom(self) -> None:
@@ -195,6 +197,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         self.btn_custom_add.clicked.connect(self.add_custom_scheme)
 
     def _show_color(self, name: str) -> None:
+        """Gewählte Farbe auf ihrer Schaltfläche als Text und Hintergrund zeigen."""
         color = self.custom_colors[name]
         button: QtWidgets.QPushButton = getattr(self, f"btn_{name}")
         button.setText(color)
@@ -250,6 +253,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         return True
 
     def _scheme_toggled(self, key: str, on: bool) -> None:
+        """Reihenfolge der gewählten Schemata pflegen und Höchstzahl durchsetzen."""
         if on and key not in self.scheme_order:
             self.scheme_order.append(key)
         if not on and key in self.scheme_order:
@@ -258,6 +262,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
 
     @staticmethod
     def _limit(boxes: dict[str, QtWidgets.QCheckBox], limit: int) -> None:
+        """Nicht gewählte Kästchen sperren, sobald die Höchstzahl erreicht ist."""
         full = sum(box.isChecked() for box in boxes.values()) >= limit
         for box in boxes.values():
             box.setEnabled(box.isChecked() or not full)
@@ -327,12 +332,14 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         self.show_status(text, "")
 
     def _built(self, output: Path) -> None:
+        """Nach dem Bau den fertigen Installer melden und wieder freigeben."""
         self.btn_build.setEnabled(True)
         self.task = None
         self.pgb_build.setValue(100)
         self.show_status(f"Installer erstellt: {output}", "ok")
 
     def _failed(self, message: str) -> None:
+        """Fehler beim Bau melden und die Schaltfläche wieder freigeben."""
         self.btn_build.setEnabled(True)
         self.task = None
         self.pgb_build.hide()

@@ -40,6 +40,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
 
     @staticmethod
     def _result_font(font: QFont) -> QFont:
+        """Fette, größere Schrift für das Ergebnis."""
         result_font = QFont(font)
         result_font.setBold(True)
         result_font.setPointSizeF(font.pointSizeF() * RESULT_FONT_SCALE)
@@ -49,6 +50,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
     def sizeHint(
         self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex
     ) -> QtCore.QSize:
+        """Zeilenhöhe für Tagesüberschrift oder Eintrag mit Ergebnis."""
         line_height = option.fontMetrics.height()
         if not index.parent().isValid():
             return QtCore.QSize(0, line_height + 2 * ROW_PADDING)
@@ -64,6 +66,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
     def paint(
         self, painter: QPainter, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex
     ) -> None:
+        """Zeile als Tagesüberschrift oder als Eintrag zeichnen."""
         painter.save()
         text_color = option.palette.color(QPalette.ColorRole.Text)
         base_color = option.palette.color(QPalette.ColorRole.Base)
@@ -81,6 +84,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
         text_color: QColor,
         base_color: QColor,
     ) -> None:
+        """Tagesüberschrift mit Pfeil, Datum und Anzahl der Einträge zeichnen."""
         rect = option.rect
         muted = blend(text_color, base_color, MUTED_SHARE)
         painter.fillRect(rect, blend(text_color, base_color, 0.07))
@@ -127,6 +131,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
         text_color: QColor,
         base_color: QColor,
     ) -> None:
+        """Eintrag mit Rechnung, Uhrzeit, Modulkennung und Ergebnis zeichnen."""
         rect = option.rect.adjusted(ROW_PADDING + 4, ROW_PADDING, -ROW_PADDING, -ROW_PADDING)
         metrics = QFontMetrics(option.font)
 
@@ -171,6 +176,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
         text_color: QColor,
         base_color: QColor,
     ) -> int:
+        """Kennung als abgerundetes Etikett zeichnen; gibt dessen Breite zurück."""
         tag_font = QFont(font)
         tag_font.setPointSizeF(font.pointSizeF() * TAG_FONT_SCALE)
         metrics = QFontMetrics(tag_font)
@@ -192,6 +198,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
     def _paint_result(
         self, painter: QPainter, rect: QtCore.QRect, result: str, font: QFont, color: QColor
     ) -> None:
+        """Ergebnis rechtsbündig zeichnen, Brüche gestapelt, sonst ggf. gekürzt."""
         painter.setFont(self._result_font(font))
         painter.setPen(color)
         match = FRACTION_TEXT.fullmatch(result)
@@ -206,6 +213,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
 
     @staticmethod
     def _draw_fraction(painter: QPainter, rect: QtCore.QRect, parts: tuple[str, ...]) -> None:
+        """Gemischten Bruch mit Vorzeichen und ganzer Zahl rechtsbündig zeichnen."""
         sign, whole, numerator, denominator = parts
         metrics = painter.fontMetrics()
         prefix = f"{sign}{whole or ''}"
@@ -224,6 +232,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
 
     @staticmethod
     def _top_height(metrics: QFontMetrics, calculation: str) -> int:
+        """Höhe der Rechnungszeile, mit Bruch doppelt so hoch."""
         if FRACTION_IN_INPUT.search(calculation):
             return 2 * metrics.height() + 3
         return metrics.height()
@@ -232,6 +241,7 @@ class HistoryDelegate(QtWidgets.QStyledItemDelegate):
     def _draw_expression(
         painter: QPainter, metrics: QFontMetrics, area: QtCore.QRect, available: int, text: str
     ) -> None:
+        """Rechnung linksbündig zeichnen, Brüche gestapelt, rechts abgeschnitten."""
         painter.setClipRect(QtCore.QRect(area.left(), area.top(), available, area.height()))
         left = area.left()
         parts = FRACTION_IN_INPUT.split(text)

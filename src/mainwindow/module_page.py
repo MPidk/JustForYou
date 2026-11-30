@@ -27,6 +27,7 @@ class FlowLayout(QtWidgets.QLayout):
     """Ordnet Elemente zeilenweise und zentriert an; reicht die Breite nicht, folgt eine Zeile."""
 
     def __init__(self, parent: QtWidgets.QWidget | None = None, spacing: int = 0) -> None:
+        """Leeres Fließlayout mit Abstand anlegen."""
         super().__init__(parent)
         self._items: list[QtWidgets.QLayoutItem] = []
         self.setContentsMargins(0, 0, 0, 0)
@@ -34,39 +35,48 @@ class FlowLayout(QtWidgets.QLayout):
 
     @override
     def addItem(self, item: QtWidgets.QLayoutItem) -> None:
+        """Element am Ende anfügen."""
         self._items.append(item)
 
     @override
     def count(self) -> int:
+        """Anzahl der Elemente."""
         return len(self._items)
 
     @override
     def itemAt(self, index: int) -> QtWidgets.QLayoutItem | None:
+        """Element an der Stelle; None außerhalb des Bereichs."""
         return self._items[index] if 0 <= index < len(self._items) else None
 
     @override
     def takeAt(self, index: int) -> QtWidgets.QLayoutItem | None:
+        """Element an der Stelle entfernen und zurückgeben; None außerhalb."""
         return self._items.pop(index) if 0 <= index < len(self._items) else None
 
     @override
     def expandingDirections(self) -> QtCore.Qt.Orientation:
+        """Layout dehnt sich in keine Richtung aus."""
         return QtCore.Qt.Orientation(0)
 
     @override
     def hasHeightForWidth(self) -> bool:
+        """Höhe hängt von der Breite ab."""
         return True
 
     @override
     def heightForWidth(self, width: int) -> int:
+        """Nötige Höhe für die Breite, ohne etwas zu verschieben."""
         return self._arrange(QtCore.QRect(0, 0, width, 0), apply=False)
 
     @override
     def setGeometry(self, rect: QtCore.QRect) -> None:
+        """Elemente in der neuen Fläche anordnen."""
         super().setGeometry(rect)
         self._arrange(rect, apply=True)
 
     @override
     def sizeHint(self) -> QtCore.QSize:
+        """Bevorzugte Größe: alle Elemente in einer Zeile."""
         hints = [item.sizeHint() for item in self._visible()]
         width = sum(hint.width() for hint in hints) + self.spacing() * max(0, len(hints) - 1)
         height = max((hint.height() for hint in hints), default=0)
@@ -74,21 +84,25 @@ class FlowLayout(QtWidgets.QLayout):
 
     @override
     def minimumSize(self) -> QtCore.QSize:
+        """Mindestgröße: das größte einzelne Element."""
         size = QtCore.QSize(0, 0)
         for item in self._visible():
             size = size.expandedTo(item.minimumSize())
         return size + self._margin_size()
 
     def _visible(self) -> list[QtWidgets.QLayoutItem]:
+        """Sichtbare Elemente."""
         return [item for item in self._items if not item.isEmpty()]
 
     def _margin_size(self) -> QtCore.QSize:
+        """Ränder als Größe."""
         margins = self.contentsMargins()
         return QtCore.QSize(
             margins.left() + margins.right(), margins.top() + margins.bottom()
         )
 
     def _arrange(self, rect: QtCore.QRect, apply: bool) -> int:
+        """Elemente zeilenweise umbrechen, ggf. platzieren; gibt die Höhe zurück."""
         margins = self.contentsMargins()
         area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
         spacing = self.spacing()
@@ -123,6 +137,7 @@ class ModuleSwitch(QtWidgets.QWidget):
     selected = QtCore.pyqtSignal(int)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        """Umschalter für die Module als Tastengruppe mit Fließlayout anlegen."""
         super().__init__(parent)
         self.setObjectName("wdg_module_switch")
         self.buttons: list[QtWidgets.QPushButton] = []
@@ -163,6 +178,7 @@ class FunctionButton(QtWidgets.QPushButton):
     def __init__(
         self, function: BranchFunction, parent: QtWidgets.QWidget | None = None
     ) -> None:
+        """Funktionstaste mit Titel und Beschreibung der Funktion bauen."""
         super().__init__(parent)
         self.function = function
         self.setObjectName(f"btn_function_{function.key}")
@@ -188,18 +204,22 @@ class FunctionButton(QtWidgets.QPushButton):
 
     @override
     def sizeHint(self) -> QtCore.QSize:
+        """Bevorzugte Größe des inneren Layouts."""
         return self.layout().sizeHint()
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
+        """Mindestgröße des inneren Layouts."""
         return self.layout().minimumSize()
 
     @override
     def hasHeightForWidth(self) -> bool:
+        """Höhe hängt von der Breite ab."""
         return True
 
     @override
     def heightForWidth(self, width: int) -> int:
+        """Nötige Höhe für die Breite."""
         return int(self.layout().totalHeightForWidth(width))
 
 
@@ -221,6 +241,7 @@ class ModulePage(QtWidgets.QWidget):
         mode: str | None = None,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
+        """Modulseite mit Titel, Modusumschalter und Funktionsliste aufbauen."""
         super().__init__(parent)
         self.module = module
         self.mode = mode
@@ -257,6 +278,7 @@ class ModulePage(QtWidgets.QWidget):
         self.set_functions(module.functions(mode))
 
     def _build_mode_switch(self, modes: tuple[str, ...]) -> None:
+        """Umschalttasten für die Modi des Moduls anlegen."""
         self.lay_page.addWidget(make_label("MODUS", "section"))
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(LIST_SPACING)
@@ -341,15 +363,18 @@ class ModulePage(QtWidgets.QWidget):
 
     @override
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        """Funktionsliste nach einer Größenänderung einpassen."""
         super().resizeEvent(event)
         self._fit_function_list()
 
     def _button_clicked(self) -> None:
+        """Funktion der angeklickten Taste melden."""
         button = self.sender()
         if isinstance(button, FunctionButton):
             self.function_clicked.emit(button.function)
 
     def _mode_toggled(self, checked: bool) -> None:
+        """Neuen Modus übernehmen, Funktionen tauschen und den Wechsel melden."""
         button = self.sender()
         mode = next((name for name, item in self.mode_buttons.items() if item is button), None)
         if not checked or mode is None or mode == self.mode:

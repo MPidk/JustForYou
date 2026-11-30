@@ -44,6 +44,7 @@ class ModuleAreaMixin(MainwindowBase):
     """Modulbereich: Modulseiten, Eingabemodul, Ergebnistabelle, Hintergrundaufgaben."""
 
     def _build_result_page(self) -> QtWidgets.QWidget:
+        """Ergebnisseite mit Titel, Ergebnistabelle, Blätterbereich und Zurück-Taste bauen."""
         self.page_result = QtWidgets.QWidget()
         self.page_result.setObjectName("page_result")
         layout = QtWidgets.QVBoxLayout(self.page_result)
@@ -118,7 +119,10 @@ class ModuleAreaMixin(MainwindowBase):
         return self.frm_pages
 
     def _page_action(self, name: str, step: int | None) -> Callable[[], None]:
+        """Aktion für eine Blättertaste der Modulseiten erzeugen."""
+
         def turn() -> None:
+            """Zur ersten, letzten oder um step verschobenen Seite blättern."""
             if step is not None:
                 self.show_page(self.page_index + step)
             elif name == "btn_page_first":
@@ -220,6 +224,7 @@ class ModuleAreaMixin(MainwindowBase):
 
     @staticmethod
     def _shortened(text: str, limit: int = MAX_INPUT_DISPLAY) -> str:
+        """Text auf die Höchstlänge kürzen, an einem Komma abgeschnitten mit „…“."""
         if len(text) <= limit:
             return text
         return text[:limit].rsplit(", ", 1)[0] + " …"
@@ -250,6 +255,7 @@ class ModuleAreaMixin(MainwindowBase):
         self.stk_modules.setCurrentWidget(self.module_pages[key])
 
     def _add_empty_page(self) -> None:
+        """Hinweisseite zeigen, wenn keine Branchenmodule enthalten sind."""
         page = QtWidgets.QWidget()
         page.setObjectName("page_no_modules")
         layout = QtWidgets.QVBoxLayout(page)
@@ -278,14 +284,17 @@ class ModuleAreaMixin(MainwindowBase):
             self.charts[key] = chart
 
     def _module_key(self, page: object) -> str | None:
+        """Schlüssel des Moduls zu einer Modulseite; None, wenn unbekannt."""
         return next((key for key, item in self.module_pages.items() if item is page), None)
 
     def _page_function_clicked(self, function: BranchFunction) -> None:
+        """Angeklickte Funktion der sendenden Modulseite starten."""
         key = self._module_key(self.sender())
         if key is not None:
             self.start_function(key, function)
 
     def _page_mode_changed(self, mode: str) -> None:
+        """Gewählten Modus speichern und das Funktionsmenü neu füllen."""
         key = self._module_key(self.sender())
         if key is None:
             return
@@ -293,6 +302,7 @@ class ModuleAreaMixin(MainwindowBase):
         self._fill_function_menu(key)
 
     def _stored_mode(self, key: str, module: BranchModule) -> str | None:
+        """Gespeicherten Modus des Moduls, sonst den ersten; None ohne Modi."""
         if not module.modes:
             return None
         stored = self.settings.value(SETTING_MODE.format(key=key))
@@ -362,6 +372,7 @@ class ModuleAreaMixin(MainwindowBase):
         return self.module_pages[key].mode
 
     def _close_input(self) -> tuple[str, BranchFunction] | None:
+        """Eingabe schließen, Tastatur zeigen und die offene Funktion zurückgeben."""
         pending = self.pending_function
         self.pending_function = None
         self._show_calc_page(self.page_keypad)
@@ -387,6 +398,7 @@ class ModuleAreaMixin(MainwindowBase):
         button = self.module_pages[key].buttons.get(function.key)
 
         def show(result: FunctionResult) -> None:
+            """Ergebnis der Funktion anzeigen."""
             self._show_function_result(key, function, values, result)
 
         if function.background:
@@ -465,6 +477,7 @@ class ModuleAreaMixin(MainwindowBase):
         return tuple(stored)
 
     def _show_result(self, task: str, result: str) -> None:
+        """Aufgabe und gekürztes Ergebnis in der Anzeige des Grundrechners zeigen."""
         shown = result
         if len(shown) > MAX_INPUT_DISPLAY:
             shown = shown[:MAX_INPUT_DISPLAY].rsplit(", ", 1)[0] + " …"
@@ -492,6 +505,7 @@ class ModuleAreaMixin(MainwindowBase):
         on_finished: Callable[[Any], None],
         button: QtWidgets.QAbstractButton | None,
     ) -> None:
+        """Arbeit im Hintergrund starten, Taste sperren und Ladehinweis zeigen."""
         if button is not None:
             button.setEnabled(False)
         self.status_bar.showMessage("Daten werden geladen …")
@@ -502,6 +516,7 @@ class ModuleAreaMixin(MainwindowBase):
         QtCore.QThreadPool.globalInstance().start(task)
 
     def _close_background_task(self, task: BackgroundTask) -> None:
+        """Hintergrundauftrag abmelden, Taste freigeben und Hinweis entfernen."""
         self.background_tasks.discard(task)
         if task.button is not None and not sip.isdeleted(task.button):
             task.button.setEnabled(True)
@@ -519,6 +534,7 @@ class ModuleAreaMixin(MainwindowBase):
             task.on_finished(result)
 
     def _background_failed(self, task: BackgroundTask, message: str) -> None:
+        """Auftrag beenden und den Fehler melden, solange das Fenster offen ist."""
         self._close_background_task(task)
         if not self.closed:
             QtWidgets.QMessageBox.warning(self, "Fehler", message)
@@ -542,6 +558,7 @@ class ModuleAreaMixin(MainwindowBase):
         self.menu_file.addAction(self.act_quit)
 
     def _fill_function_menu(self, key: str) -> None:
+        """Menü des Moduls mit den Funktionen des aktuellen Modus füllen."""
         menu = self.module_menus[key]
         menu.clear()
         for function in self.module_pages[key].functions():
@@ -550,7 +567,10 @@ class ModuleAreaMixin(MainwindowBase):
             action.triggered.connect(self._menu_function(key, function))
 
     def _menu_function(self, key: str, function: BranchFunction) -> Callable[[], None]:
+        """Aktion zum Starten einer Funktion aus dem Menü erzeugen."""
+
         def start() -> None:
+            """Funktion des Moduls starten."""
             self.start_function(key, function)
 
         return start

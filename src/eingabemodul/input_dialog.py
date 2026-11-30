@@ -50,6 +50,7 @@ class InputDialog(QtWidgets.QDialog):
         parent: QtWidgets.QWidget | None = None,
         on_side_calculation: SideCallback | None = None,
     ) -> None:
+        """Dialog mit den Eingabefeldern einer Branchenfunktion aufbauen."""
         super().__init__(parent)
         self.function = function
         self.setObjectName("dlg_input")
@@ -91,6 +92,7 @@ class InputDialog(QtWidgets.QDialog):
         return self.panel.finish()
 
     def _finished(self, _values: list[Decimal]) -> None:
+        """Dialog schließen, sobald alle Eingaben fertig sind."""
         self.accept()
 
 
@@ -110,6 +112,7 @@ def ask_values(
 
 
 def _single_value(values: Sequence[Decimal]) -> FunctionResult:
+    """Einzelnen Wert ohne Rechnung als Ergebnis zurückgeben."""
     return FunctionResult(task="", result=format_number(values[0]), value=values[0])
 
 

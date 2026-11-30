@@ -50,6 +50,7 @@ def load_fonts() -> tuple[str, ...]:
 
 @cache
 def _template() -> str:
+    """Stylesheet-Vorlage laden und Symbolpfade absolut machen."""
     text = STYLE_FILE.read_text(encoding="utf-8")
     return ICON_URL.sub(lambda match: f'url("{(ICON_DIR / match.group(1)).as_posix()}")', text)
 

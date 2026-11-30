@@ -17,14 +17,17 @@ class VerticalLabel(QtWidgets.QLabel):
 
     @override
     def sizeHint(self) -> QtCore.QSize:
+        """Bevorzugte Größe mit getauschter Breite und Höhe."""
         return super().sizeHint().transposed()
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
+        """Mindestgröße mit getauschter Breite und Höhe."""
         return super().minimumSizeHint().transposed()
 
     @override
     def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+        """Text um 90 Grad gedreht zeichnen."""
         painter = QPainter(self)
         painter.setPen(self.palette().color(QPalette.ColorRole.WindowText))
         painter.translate(0, self.height())
@@ -38,6 +41,7 @@ class DimOverlay(QtWidgets.QWidget):
     """Grauer Filter über dem ganzen Hauptfenster, solange ein Nebenfenster offen ist."""
 
     def __init__(self, parent: QtWidgets.QWidget) -> None:
+        """Verborgene Abdunklung über dem Elternfenster anlegen."""
         super().__init__(parent)
         self.setObjectName("wdg_dim")
         self.hide()
@@ -52,6 +56,7 @@ class DimOverlay(QtWidgets.QWidget):
 
     @override
     def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+        """Fläche halbtransparent abdunkeln."""
         painter = QPainter(self)
         painter.fillRect(self.rect(), DIM_COLOR)
         painter.end()

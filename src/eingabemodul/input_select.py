@@ -48,6 +48,7 @@ class SearchTask(QtCore.QRunnable):
     """Führt eine Suche im Thread-Pool aus; ``generation`` erkennt veraltete Antworten."""
 
     def __init__(self, generation: int, search: SearchFunction, text: str) -> None:
+        """Suchauftrag für einen Suchtext im Hintergrund anlegen."""
         super().__init__()
         self.generation = generation
         self.search = search
@@ -57,6 +58,7 @@ class SearchTask(QtCore.QRunnable):
 
     @override
     def run(self) -> None:
+        """Suche ausführen und Treffer oder Fehlermeldung melden."""
         try:
             hits = tuple(self.search(self.text, SEARCH_TIMEOUT))[:MAX_HITS]
         except Exception as error:
@@ -70,6 +72,7 @@ class InputSelectMixin(PanelBase):
     """Auswahlliste zum Tippen für lange Listen und Online-Suchen."""
 
     def _init_select(self) -> None:
+        """Auswahlliste zum Tippen mit Vervollständigung und Suchzeitgeber einrichten."""
         self._search_generation = 0
         self._search_tasks: set[SearchTask] = set()
         self._search_cache: dict[str, tuple[SearchHit, ...]] = {}
@@ -135,6 +138,7 @@ class InputSelectMixin(PanelBase):
 
     @staticmethod
     def _former_code(former: Decimal | None) -> str | None:
+        """Kürzel aus einem früheren Wert lesen; None, wenn keins enthalten ist."""
         if former is None:
             return None
         try:
@@ -196,6 +200,7 @@ class InputSelectMixin(PanelBase):
 
     @staticmethod
     def _cache_key(parameter: ParameterDef, text: str) -> str:
+        """Schlüssel für den Suchspeicher aus Parameter und Suchtext."""
         return f"{parameter.name}\n{text.strip().casefold()}"
 
     def _run_search(self) -> None:
@@ -212,6 +217,7 @@ class InputSelectMixin(PanelBase):
         QtCore.QThreadPool.globalInstance().start(task)
 
     def _search_done(self, generation: int, text: str, hits: object, error: str) -> None:
+        """Suchergebnis speichern und, falls noch aktuell, anzeigen oder Fehler melden."""
         self._search_tasks = {
             task for task in self._search_tasks if task.generation != generation
         }
@@ -232,6 +238,7 @@ class InputSelectMixin(PanelBase):
         self._show_hits(text, found)
 
     def _remember(self, key: str, hits: tuple[SearchHit, ...]) -> None:
+        """Treffer speichern; bei vollem Speicher den ältesten Eintrag verwerfen."""
         if len(self._search_cache) >= SEARCH_CACHE_SIZE:
             self._search_cache.pop(next(iter(self._search_cache)))
         self._search_cache[key] = hits
@@ -252,6 +259,7 @@ class InputSelectMixin(PanelBase):
             self.cmp_choice.complete()
 
     def _show_search_status(self, text: str) -> None:
+        """Suchstatus anzeigen, bei leerem Text ausblenden."""
         self.lbl_search.setText(text)
         self.lbl_search.setVisible(bool(text))
 

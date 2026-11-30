@@ -63,6 +63,7 @@ class _Pending:
 
 
 def _utc_now() -> str:
+    """Aktuelle UTC-Zeit als Zeitstempel-Text."""
     return datetime.now(UTC).strftime(STAMP_FORMAT)
 
 
@@ -70,6 +71,7 @@ class ResultList:
     """Ergebnisliste über einer geöffneten Datenbank, ohne Verbindung gesperrt."""
 
     def __init__(self, connection: sqlite.Connection | None = None) -> None:
+        """Ergebnisliste mit optionaler Datenbankverbindung anlegen."""
         self.connection = connection
         self._pending: list[_Pending] = []
         self._branch_ids: dict[str, int] = {}

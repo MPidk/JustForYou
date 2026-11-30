@@ -83,6 +83,7 @@ class CalculatorMixin(MainwindowBase):
     """Grundrechner: Eingabe, Anzeige mit Siebensegment-Schrift, Brüche, Tastengröße."""
 
     def _setup_display(self) -> None:
+        """Anzeige rechtsbündig einrichten und Zeitgeber zum Einpassen anlegen."""
         option = self.te_calc_display.document().defaultTextOption()
         option.setAlignment(QtCore.Qt.AlignmentFlag.AlignRight)
         self.te_calc_display.document().setDefaultTextOption(option)
@@ -219,6 +220,7 @@ class CalculatorMixin(MainwindowBase):
             self.key_shortcuts.append(shortcut)
 
     def _toggled_fraction(self, text: str) -> str | None:
+        """Letzte Zahl zwischen Bruch und Dezimalzahl umschalten; None, wenn nicht möglich."""
         match = TRAILING_NUMBER.search(text)
         if match is None or (match.group() == "Ans" and self.last_result is None):
             return None
@@ -239,6 +241,7 @@ class CalculatorMixin(MainwindowBase):
 
     @staticmethod
     def _toggled_sign(text: str) -> str:
+        """Vorzeichen der letzten Zahl im Text umschalten."""
         if text[-1:] == ")":
             return text
         match = TRAILING_NUMBER.search(text)
@@ -249,10 +252,12 @@ class CalculatorMixin(MainwindowBase):
         return before + "−" + text[start:]
 
     def _set_input(self, text: str) -> None:
+        """Eingabetext setzen und die Anzeige neu zeichnen."""
         self.input_text = text
         self._render_display()
 
     def _display_lines(self) -> list[str]:
+        """Zeilen der Anzeige, die Ergebniszeile ohne Präfix."""
         lines = self.input_text.split("\n")
         if len(lines) > 1:
             lines[-1] = lines[-1].removeprefix(RESULT_PREFIX)
@@ -278,6 +283,7 @@ class CalculatorMixin(MainwindowBase):
     def _fill_display(
         self, lines: list[str], big: int, small: int, color: QColor, muted: QColor
     ) -> None:
+        """Anzeige zeilenweise füllen: letzte Zeile groß, frühere klein und gedämpft."""
         display = self.te_calc_display
         frame = display.document().rootFrame()
         frame_format = frame.frameFormat()
@@ -295,6 +301,7 @@ class CalculatorMixin(MainwindowBase):
         display.setTextCursor(cursor)
 
     def _display_sizes(self, lines: list[str]) -> tuple[int, int]:
+        """Schriftgrößen so wählen, dass alle Zeilen in die Anzeige passen."""
         display = self.te_calc_display
         margin = display.document().documentMargin()
         width = display.viewport().width() - 2 * margin - DISPLAY_SLACK
@@ -315,6 +322,7 @@ class CalculatorMixin(MainwindowBase):
 
     @staticmethod
     def _display_font(text: str, size: int) -> QFont:
+        """Siebensegment-Schrift für Ziffern, sonst die normale Schrift."""
         family = SEGMENT_FAMILY
         if text[0] not in SEGMENT_CHARS:
             family = QtWidgets.QApplication.font().family()
@@ -323,9 +331,11 @@ class CalculatorMixin(MainwindowBase):
         return font
 
     def _fraction_font(self, size: int) -> QFont:
+        """Kleinere Schrift für Zähler und Nenner."""
         return self._display_font("0", round(size * FRACTION_PART_SHARE))
 
     def _line_height(self, line: str, size: int) -> int:
+        """Höhe einer Anzeigezeile, mit Brüchen entsprechend höher."""
         height = QFontMetrics(self._display_font("0", size)).height()
         if FRACTION_IN_INPUT.search(line):
             part = QFontMetrics(self._fraction_font(size)).height()
@@ -333,6 +343,7 @@ class CalculatorMixin(MainwindowBase):
         return height
 
     def _line_width(self, line: str, size: int) -> float:
+        """Breite einer Anzeigezeile samt gestapelter Brüche."""
         width = 0.0
         parts = FRACTION_IN_INPUT.split(line)
         for index in range(0, len(parts), 3):
@@ -344,6 +355,7 @@ class CalculatorMixin(MainwindowBase):
         return width
 
     def _insert_line(self, cursor: QTextCursor, line: str, size: int, color: QColor) -> None:
+        """Zeile in die Anzeige schreiben, Brüche als Bilder einfügen."""
         parts = FRACTION_IN_INPUT.split(line)
         for index in range(0, len(parts), 3):
             for run in SEGMENT_TEXT.findall(parts[index]):
@@ -372,6 +384,7 @@ class CalculatorMixin(MainwindowBase):
     def _fraction_image(
         self, numerator: str, denominator: str, font: QFont, color: QColor
     ) -> QTextImageFormat:
+        """Gestapelten Bruch als Bild für die Anzeige zeichnen."""
         metrics = QFontMetrics(font)
         width = stacked_fraction_width(metrics, numerator, denominator) + 1
         height = 2 * metrics.height() + 4
@@ -404,6 +417,7 @@ class CalculatorMixin(MainwindowBase):
         return BasicCalculator().calculate(expression)
 
     def _toggle_result_fraction(self) -> None:
+        """Letztes Ergebnis zwischen Dezimalzahl und gemischtem Bruch umschalten."""
         if self.last_result is None:
             QtWidgets.QMessageBox.warning(
                 self, "Hinweis", "Es gibt noch kein Ergebnis zum Umwandeln."
@@ -473,6 +487,7 @@ class CalculatorMixin(MainwindowBase):
         self._set_input(self.input_text[:start] + text)
 
     def _is_calculation(self, calculation: str) -> bool:
+        """True, wenn der Text ein gültiger Rechenausdruck ist."""
         try:
             self._calculate_expression(calculation.replace("(-)", "-"))
         except CalculatorError:
