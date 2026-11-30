@@ -16,7 +16,7 @@ from auslieferung.schemes import (
     mix,
     normalize_color,
     scheme_keys,
-    scheme_or_first,
+    scheme_or_default,
     schemes_for,
 )
 
@@ -137,9 +137,21 @@ def test_schemes_for_rejects_invalid_selections(keys, message):
         schemes_for(keys)
 
 
-def test_scheme_or_first_falls_back_to_the_first_allowed():
+def test_scheme_or_default_keeps_an_allowed_scheme():
     allowed = schemes_for(["blau", "rot"])
 
-    assert scheme_or_first("rot", allowed).key == "rot"
-    assert scheme_or_first("orange", allowed).key == "blau"
-    assert scheme_or_first("", allowed).key == "blau"
+    assert scheme_or_default("rot", allowed).key == "rot"
+
+
+def test_scheme_or_default_prefers_the_default_scheme():
+    allowed = schemes_for(["blau", "orange"])
+
+    assert scheme_or_default("gruen", allowed).key == DEFAULT_SCHEME
+    assert scheme_or_default("", allowed).key == DEFAULT_SCHEME
+
+
+def test_scheme_or_default_falls_back_to_the_first_allowed():
+    allowed = schemes_for(["blau", "rot"])
+
+    assert scheme_or_default("orange", allowed).key == "blau"
+    assert scheme_or_default("", allowed).key == "blau"

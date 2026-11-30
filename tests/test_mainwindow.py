@@ -20,8 +20,9 @@ from PyQt6.QtGui import (
     QTextDocument,
 )
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton
+from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox, QPushButton
 
+from auslieferung.schemes import DARK, DEFAULT_SCHEME, LIGHT, SCHEMES
 from branchenmodule import mod_finance
 from eingabemodul.input_dialog import InputDialog
 from eingabemodul.input_panel import InputPanel
@@ -34,7 +35,6 @@ from mainwindow.chart import SeriesChart
 from mainwindow.history_column import ITEMS_ROLE, WEEKDAYS
 from mainwindow.mainwindow import Mainwindow, make_palette
 from mainwindow.shared import BRANCH_ROLE, COUNT_ROLE, RESULT_ROLE, TIME_ROLE
-from mainwindow.theme import BACKGROUNDS, DARK, LIGHT
 from modulregister.registry import all_branch_modules, known_modules
 
 MOD_PERCENT = "mod_percent"
@@ -69,6 +69,8 @@ KEYS = {
 OBJECT_CHAR = "￼"
 POINTS = "Punkte 0–15"
 GRADES = "Noten 1–6"
+SCHEMES_BY_KEY = {scheme.key: scheme for scheme in SCHEMES}
+BLUE_DARK = SCHEMES_BY_KEY["blau"].dark_accent
 
 
 def shown_text(window):
@@ -556,10 +558,8 @@ def test_function_button_is_locked_while_running(window, asked, network):
     assert button.lbl_title.isEnabled() is True
 
 
-def appearance(window, size=10, background=None):
-    return Appearance(
-        window.appearance.family, size, background or BACKGROUNDS[window.theme_name]
-    )
+def appearance(window, size=10, scheme=None):
+    return Appearance(window.appearance.family, size, scheme or window.appearance.scheme)
 
 
 def polished_size(widget):
@@ -595,11 +595,12 @@ def test_font_size_scales_other_sizes_in_the_same_ratio(window):
 
 
 def test_appearance_is_saved_and_restored(window, make_window):
-    window.apply_appearance(appearance(window, 24, "#336699"))
+    window.apply_appearance(appearance(window, 24, "blau"))
     again = make_window()
     assert again.appearance.size == 24
-    assert again.appearance.background == "#336699"
+    assert again.appearance.scheme == "blau"
     assert "font-size: 24pt" in again.styleSheet()
+    assert BLUE_DARK in again.styleSheet()
 
 
 def test_appearance_dialog_changes_only_its_preview_until_apply(window, make_window, monkeypatch):
@@ -607,9 +608,9 @@ def test_appearance_dialog_changes_only_its_preview_until_apply(window, make_win
 
     def change_then_cancel(dialog):
         dialog.spn_size.setValue(24)
-        dialog.set_background("#336699")
+        dialog.set_scheme("blau")
         preview = dialog.frm_preview.styleSheet()
-        seen.append((window.appearance, "font-size: 24pt" in preview, "#336699" in preview))
+        seen.append((window.appearance, "font-size: 24pt" in preview, BLUE_DARK in preview))
         dialog.btn_cancel.click()
         return dialog.result()
 
@@ -625,20 +626,20 @@ def test_appearance_dialog_changes_only_its_preview_until_apply(window, make_win
 def test_appearance_dialog_apply_applies_and_saves(window, make_window, monkeypatch):
     def choose(dialog):
         dialog.spn_size.setValue(18)
-        dialog.set_background("#FFF2CC")
+        dialog.set_scheme("gruen")
         dialog.btn_apply.click()
         return dialog.result()
 
     monkeypatch.setattr(AppearanceDialog, "exec", choose)
     window.act_appearance.trigger()
     assert window.appearance.size == 18
-    assert window.appearance.background == "#FFF2CC"
+    assert window.appearance.scheme == "gruen"
     assert "font-size: 18pt" in window.styleSheet()
-    assert make_window().appearance.background == "#FFF2CC"
+    assert make_window().appearance.scheme == "gruen"
 
 
 def test_appearance_dialog_reset_brings_back_the_defaults(window, monkeypatch):
-    window.apply_appearance(Appearance("Courier New", 24, "#336699"))
+    window.apply_appearance(Appearance("Courier New", 24, "blau"))
 
     def reset_and_apply(dialog):
         dialog.btn_reset.click()
@@ -649,16 +650,49 @@ def test_appearance_dialog_reset_brings_back_the_defaults(window, monkeypatch):
     monkeypatch.setattr(AppearanceDialog, "exec", reset_and_apply)
     window.open_appearance()
     defaults = window.default_appearance()
-    assert window.appearance == Appearance(defaults.family, 10, BACKGROUNDS[window.theme_name])
+    assert window.appearance == Appearance(defaults.family, 10, DEFAULT_SCHEME)
+
+
+def test_appearance_dialog_gets_released_schemes_and_theme(make_window, monkeypatch):
+    window = make_window(schemes=["rot", "blau"])
+    window.apply_theme(LIGHT)
+    seen = []
+
+    def look(dialog):
+        count = dialog.cmb_scheme.count()
+        seen.append([dialog.cmb_scheme.itemData(i) for i in range(count)])
+        seen.append(dialog.frm_preview.styleSheet())
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(AppearanceDialog, "exec", look)
+    window.open_appearance()
+    keys, preview = seen
+    assert keys == ["rot", "blau"]
+    assert f"background: {SCHEMES_BY_KEY['rot'].light_background};" in preview
+
+
+def test_only_released_schemes_can_be_used(make_window):
+    window = make_window(schemes=["rot", "blau"])
+    assert window.appearance.scheme == "rot"
+    window.apply_appearance(appearance(window, 10, "gruen"))
+    assert window.appearance.scheme == "rot"
+    window.apply_appearance(appearance(window, 10, "blau"))
+    assert window.appearance.scheme == "blau"
+
+
+def test_invalid_scheme_selection_is_rejected(make_window):
+    with pytest.raises(ValueError, match="1 bis 4"):
+        make_window(schemes=["orange", "blau", "gruen", "rot", "violett"])
 
 
 def test_background_reaches_window_and_dialogs(window):
-    window.apply_appearance(appearance(window, 10, "#336699"))
+    window.apply_appearance(appearance(window, 10, "nachtblau"))
+    background = SCHEMES_BY_KEY["nachtblau"].dark_background
     dialog = InputDialog(window.modules[MOD_PERCENT].function("prozent_dazu"), window)
     dialog.show()
     QApplication.processEvents()
-    assert dialog.grab().toImage().pixelColor(3, 3) == QColor("#336699")
-    assert window.centralWidget().grab().toImage().pixelColor(3, 3) == QColor("#336699")
+    assert dialog.grab().toImage().pixelColor(3, 3) == QColor(background)
+    assert window.centralWidget().grab().toImage().pixelColor(3, 3) == QColor(background)
     label = dialog.panel.lbl_parameter
     label.ensurePolished()
     assert label.palette().color(QPalette.ColorRole.WindowText) == QColor("#FFFFFF")
@@ -666,33 +700,61 @@ def test_background_reaches_window_and_dialogs(window):
 
 
 def test_light_background_gets_dark_text_in_dialogs(window):
-    window.apply_appearance(appearance(window, 10, "#FFF2CC"))
+    window.apply_appearance(appearance(window, 10, "waldgruen"))
+    window.apply_theme(LIGHT)
     dialog = QMessageBox(window)
     dialog.setText("Hinweis")
     dialog.show()
     QApplication.processEvents()
+    assert dialog.grab().toImage().pixelColor(3, 3) == QColor(
+        SCHEMES_BY_KEY["waldgruen"].light_background
+    )
     label = dialog.findChildren(QLabel)[0]
     label.ensurePolished()
     assert label.palette().color(QPalette.ColorRole.WindowText) == QColor("#000000")
     dialog.close()
 
 
-def test_theme_sets_its_default_background(window):
-    window.apply_appearance(appearance(window, 14, "#336699"))
+def test_theme_switch_keeps_the_scheme_and_shows_its_other_half(window):
+    window.apply_appearance(appearance(window, 14, "blau"))
     window.apply_theme(LIGHT)
-    assert window.appearance.background == BACKGROUNDS[LIGHT]
-    assert window.appearance.size == 14
+    window_color = QApplication.palette().color(QPalette.ColorRole.Window)
+    assert window.appearance == appearance(window, 14, "blau")
+    assert window_color == QColor(SCHEMES_BY_KEY["blau"].light_background)
     window.apply_theme(DARK)
-    assert window.appearance.background == BACKGROUNDS[DARK]
+    window_color = QApplication.palette().color(QPalette.ColorRole.Window)
+    assert window.appearance.scheme == "blau"
+    assert window_color == QColor(SCHEMES_BY_KEY["blau"].dark_background)
 
 
 def test_invalid_stored_appearance_falls_back(window, make_window):
     window.settings.setValue("font_size", "groß")
-    window.settings.setValue("background", "rot")
+    window.settings.setValue("color_scheme", "gibts_nicht")
     window.settings.sync()
     again = make_window()
     assert again.appearance.size == 10
-    assert again.appearance.background == BACKGROUNDS[DARK]
+    assert again.appearance.scheme == DEFAULT_SCHEME
+
+
+def test_old_free_background_setting_is_ignored_and_removed(window, make_window):
+    window.settings.setValue("background", "#336699")
+    window.settings.sync()
+    again = make_window()
+    assert QApplication.palette().color(QPalette.ColorRole.Window) == QColor("#000000")
+    again.apply_appearance(again.appearance)
+    assert again.settings.contains("background") is False
+
+
+def test_side_calculator_frame_has_the_scheme_accent(window):
+    window.apply_appearance(appearance(window, 10, "rot"))
+    side = SideCalculatorDialog(window)
+    side.show()
+    QApplication.processEvents()
+    image = side.grab().toImage()
+    assert image.pixelColor(0, image.height() // 2) == QColor(
+        SCHEMES_BY_KEY["rot"].dark_accent
+    )
+    side.close()
 
 
 def test_numpad_dec_frac_key_replaces_square(window):
@@ -1511,7 +1573,7 @@ def test_theme_starts_dark(window):
     assert window.btn_view_theme.isChecked() is False
     assert window.act_view_light.isChecked() is False
     assert base_color(QApplication) == QColor(PALETTE_DARK[QPalette.ColorRole.Base])
-    assert window.appearance.background == BACKGROUNDS[DARK]
+    assert window.appearance.scheme == DEFAULT_SCHEME
 
 
 def test_theme_button_switches_to_light_and_is_remembered(window, make_window):
@@ -1523,7 +1585,7 @@ def test_theme_button_switches_to_light_and_is_remembered(window, make_window):
     assert base_color(window.te_calc_display) != dark_display
     again = make_window()
     assert again.property("theme") == LIGHT
-    assert again.appearance.background == BACKGROUNDS[LIGHT]
+    assert again.appearance.scheme == DEFAULT_SCHEME
 
 
 def test_theme_menu_entry_follows_the_button(window):
@@ -1877,7 +1939,7 @@ def test_input_keys_are_as_large_as_calculator_keys(window):
 
 def test_weiter_fits_its_round_key_with_large_font(window):
     current = window.appearance
-    window.apply_appearance(Appearance(current.family, 32, current.background))
+    window.apply_appearance(Appearance(current.family, 32, current.scheme))
     function = window.modules[MOD_CREDIT].function("ratenkredit_laufzeit")
     window.start_function(MOD_CREDIT, function)
     for _ in range(5):

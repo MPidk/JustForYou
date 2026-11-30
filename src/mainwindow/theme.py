@@ -7,16 +7,20 @@ from pathlib import Path
 from PyQt6 import QtWidgets
 from PyQt6.QtGui import QFontDatabase
 
-from auslieferung.schemes import contrast_ratio, mix, normalize_color, text_color_for
+from auslieferung.schemes import (
+    ColorScheme,
+    contrast_ratio,
+    key_colors,
+    mix,
+    normalize_color,
+    text_color_for,
+)
 from mainwindow.appearance_dialog import Appearance, clamp_font_size
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 STYLE_FILE = UI_DIR / "retro.qss"
 FONT_DIR = UI_DIR / "fonts"
 ICON_DIR = UI_DIR / "icons"
-DARK = "dark"
-LIGHT = "light"
-BACKGROUNDS = {DARK: "#000000", LIGHT: "#F2F2F2"}
 BASE_FONT_SIZE = 10
 FONT_PIXELS = re.compile(r"(font-size:\s*)([0-9]+)px")
 ICON_URL = re.compile(r"url\(icons/([A-Za-z0-9_.-]+)\)")
@@ -29,7 +33,6 @@ KEY_FONT_SIZES = (
     (", ".join(f"QPushButton#{name}" for name in SMALL_KEYS), 14),
 )
 SWITCH_FONT_SIZE = 15
-ACCENTS = ("#FF9F0A", "#9A5200")
 MIN_ACCENT_CONTRAST = 3.0
 MUTED_SHARE = 0.62
 HOVER_SHARE = 0.2
@@ -63,23 +66,56 @@ def scaled(value: int, percent: int) -> int:
     return max(1, round(value * percent / 100))
 
 
-def accent_for(background: str) -> str:
-    """Orange, wenn es auf ``background`` lesbar ist, sonst Schwarz oder Weiß."""
-    for color in ACCENTS:
+def accent_for(background: str, accent: str) -> str:
+    """
+    Akzentfarbe als Schrift auf ``background``.
+
+    Der Akzent selbst, wenn er dort lesbar ist, sonst seine abgedunkelte
+    Fassung, sonst Schwarz oder Weiß.
+    """
+    for color in (normalize_color(accent), key_colors(accent).readable):
         if contrast_ratio(color, background) >= MIN_ACCENT_CONTRAST:
             return color
     return text_color_for(background)
 
 
-def colors_for(background: str) -> dict[str, str]:
-    """Textfarben, die auf dem gewählten Hintergrund lesbar sind."""
+def colors_for(background: str, accent: str) -> dict[str, str]:
+    """Textfarben, die auf dem Fensterhintergrund lesbar sind."""
     text = text_color_for(background)
     return {
         "@BACKGROUND@": background,
         "@TEXT@": text,
         "@MUTED@": mix(text, background, MUTED_SHARE),
-        "@ACCENT@": accent_for(background),
+        "@ACCENT@": accent_for(background, accent),
         "@HOVER@": mix(text, background, HOVER_SHARE),
+    }
+
+
+def scheme_tokens(scheme: ColorScheme) -> dict[str, str]:
+    """
+    Akzentfamilie des Farbschemas für die Platzhalter in ``retro.qss``.
+
+    Das Stylesheet enthält Dunkel und Hell zugleich (Hell über ``theme="light"``),
+    deshalb stehen immer beide Familien darin.
+    """
+    dark = key_colors(scheme.dark_accent)
+    light = key_colors(scheme.light_accent)
+    return {
+        "@KEY@": dark.base,
+        "@KEY_TOP@": dark.top,
+        "@KEY_BOTTOM@": dark.bottom,
+        "@KEY_HOVER@": dark.hover,
+        "@KEY_HOVER_TOP@": dark.hover_top,
+        "@KEY_HOVER_BOTTOM@": dark.hover_bottom,
+        "@KEY_ON@": dark.on,
+        "@KEY_LABEL@": dark.label,
+        "@LIGHT_KEY@": light.base,
+        "@LIGHT_KEY_TOP@": light.top,
+        "@LIGHT_KEY_BOTTOM@": light.bottom,
+        "@LIGHT_KEY_BORDER@": light.border,
+        "@LIGHT_KEY_ON@": light.on,
+        "@LIGHT_KEY_LABEL@": light.label,
+        "@LIGHT_TEXT_ACCENT@": light.readable,
     }
 
 
@@ -89,14 +125,14 @@ def font_family(family: str) -> str:
     return f'"{cleaned}"' if cleaned else "sans-serif"
 
 
-def stylesheet(appearance: Appearance) -> str:
+def stylesheet(appearance: Appearance, scheme: ColorScheme, theme: str) -> str:
     """
-    Retro-Stylesheet für die gewählte Darstellung.
+    Retro-Stylesheet für die gewählte Darstellung und das Farbschema.
 
     Die Grundschrift steht in pt im Stylesheet, alle übrigen Schriftgrößen
-    (px) wachsen im selben Verhältnis mit (10 pt = 100 %). Hintergrund und
-    die darauf lesbaren Textfarben gelten für das Hauptfenster und alle
-    Dialoge, die es öffnet.
+    (px) wachsen im selben Verhältnis mit (10 pt = 100 %). Der Hintergrund
+    des Schemas für ``theme`` und die darauf lesbaren Textfarben gelten für
+    das Hauptfenster und alle Dialoge, die es öffnet.
     """
     size = clamp_font_size(appearance.size)
     percent = font_percent(size)
@@ -106,7 +142,8 @@ def stylesheet(appearance: Appearance) -> str:
     tokens = {
         "@FONT_FAMILY@": font_family(appearance.family),
         "@FONT_SIZE@": f"{size}pt",
-        **colors_for(normalize_color(appearance.background)),
+        **colors_for(scheme.background(theme), scheme.accent(theme)),
+        **scheme_tokens(scheme),
     }
     for token, value in tokens.items():
         sheet = sheet.replace(token, value)

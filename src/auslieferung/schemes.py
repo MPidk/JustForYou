@@ -187,9 +187,12 @@ def schemes_for(keys: Sequence[str] | None) -> tuple[ColorScheme, ...]:
     return tuple(known[key] for key in keys)
 
 
-def scheme_or_first(key: str, allowed: Sequence[ColorScheme]) -> ColorScheme:
-    """Das erlaubte Schema mit Schlüssel ``key``, sonst das erste erlaubte."""
-    for scheme in allowed:
-        if scheme.key == key:
-            return scheme
-    return allowed[0]
+def scheme_or_default(key: str, allowed: Sequence[ColorScheme]) -> ColorScheme:
+    """
+    Das erlaubte Schema mit Schlüssel ``key``.
+
+    Ist es nicht erlaubt (z. B. eine alte Einstellung), gilt das Standardschema
+    ``DEFAULT_SCHEME``, und wenn auch das nicht erlaubt ist, das erste erlaubte.
+    """
+    known = {scheme.key: scheme for scheme in allowed}
+    return known.get(key) or known.get(DEFAULT_SCHEME) or allowed[0]

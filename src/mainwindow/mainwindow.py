@@ -3,9 +3,8 @@
 import re
 import sys
 import traceback
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from types import TracebackType
@@ -23,7 +22,15 @@ from PyQt6.QtGui import (
 )
 from sqlcipher3 import dbapi2 as sqlite
 
-from auslieferung.schemes import normalize_color, text_color_for
+from auslieferung.schemes import (
+    DARK,
+    DEFAULT_SCHEME,
+    LIGHT,
+    ColorScheme,
+    scheme_or_default,
+    schemes_for,
+    text_color_for,
+)
 from database.result_list import ResultList
 from database.storage import settings_path
 from db_encryption.history_lock import HistoryLock
@@ -70,7 +77,9 @@ SETTING_FONT_FAMILY = "font_family"
 
 SETTING_FONT_SIZE = "font_size"
 
-SETTING_BACKGROUND = "background"
+SETTING_SCHEME = "color_scheme"
+
+SETTING_OLD_BACKGROUND = "background"
 
 SETTING_SPLITTER = "layout/spalten"
 
@@ -97,12 +106,17 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
     ``BranchModule``, Reihenfolge = Reihenfolge der Seiten). Ohne Angabe
     werden alle vorhandenen Module gezeigt. Jedes Modul bringt seinen Namen für
     die Ergebnisliste selbst mit (``branch_name``); das Hauptfenster kennt
-    keine einzelnen Module.
+    keine einzelnen Module. ``schemes`` sind die Schlüssel der freigegebenen
+    Farbschemata (bei der Auslieferung höchstens vier); ohne Angabe stehen alle
+    zur Wahl.
     """
 
 
     def __init__(
-        self, connection: sqlite.Connection | None, modules: dict[str, BranchModule] | None = None
+        self,
+        connection: sqlite.Connection | None,
+        modules: dict[str, BranchModule] | None = None,
+        schemes: Sequence[str] | None = None,
     ) -> None:
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
@@ -116,6 +130,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self.closed = False
         loaded = all_branch_modules() if modules is None else modules
         self.modules = dict(loaded)
+        self.schemes: tuple[ColorScheme, ...] = schemes_for(schemes)
         self.charts: dict[str, SeriesChart] = {}
         self.showMaximized()
 
@@ -486,22 +501,22 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self.status_bar.showMessage(f"Unerwarteter Fehler: {kind.__name__}: {error}")
 
     def _build_view_menu(self) -> None:
-        """Ansicht: Hell/Dunkel als Voreinstellung und der Darstellungsdialog (/F60/)."""
+        """Ansicht: Hell/Dunkel und der Darstellungsdialog (/F60/)."""
         for switch in (self.btn_view_theme, self.act_view_light):
             switch.toggled.connect(
-                lambda on: self.apply_theme(theme.LIGHT if on else theme.DARK)
+                lambda on: self.apply_theme(LIGHT if on else DARK)
             )
         self.menu_view.addSeparator()
         self.act_appearance = QAction("Darstellung …", self)
-        self.act_appearance.setStatusTip("Schriftart, Schriftgröße und Hintergrundfarbe wählen")
+        self.act_appearance.setStatusTip("Schriftart, Schriftgröße und Farbschema wählen")
         self.act_appearance.triggered.connect(self.open_appearance)
         self.menu_view.addAction(self.act_appearance)
 
     def _stored_theme(self) -> str:
-        return theme.LIGHT if self.settings.value(SETTING_THEME) == theme.LIGHT else theme.DARK
+        return LIGHT if self.settings.value(SETTING_THEME) == LIGHT else DARK
 
     def _stored_appearance(self) -> Appearance:
-        """Gespeicherte Darstellung (/W30/), sonst Systemschrift, 10 pt und Theme-Hintergrund."""
+        """Gespeicherte Darstellung (/W30/), sonst Systemschrift, 10 pt und Standardschema."""
         family = self.settings.value(SETTING_FONT_FAMILY)
         try:
             size = int(self.settings.value(SETTING_FONT_SIZE, theme.BASE_FONT_SIZE))
@@ -510,22 +525,26 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         stored = Appearance(
             family if isinstance(family, str) else "",
             size,
-            str(self.settings.value(SETTING_BACKGROUND, "")),
+            str(self.settings.value(SETTING_SCHEME, DEFAULT_SCHEME)),
         )
         return self._checked_appearance(stored)
 
     def _checked_appearance(self, appearance: Appearance) -> Appearance:
+        """Darstellung mit gültiger Größe und einem freigegebenen Farbschema."""
         family = appearance.family.strip() or QtWidgets.QApplication.font().family()
-        try:
-            background = normalize_color(appearance.background)
-        except ValueError:
-            background = theme.BACKGROUNDS[self.theme_name]
-        return Appearance(family, clamp_font_size(appearance.size), background)
+        scheme = scheme_or_default(appearance.scheme, self.schemes).key
+        return Appearance(family, clamp_font_size(appearance.size), scheme)
+
+    @property
+    def scheme(self) -> ColorScheme:
+        """Das aktuelle Farbschema (immer eines der freigegebenen)."""
+        return scheme_or_default(self.appearance.scheme, self.schemes)
 
     def default_appearance(self) -> Appearance:
-        """Standarddarstellung für „Zurücksetzen“: Systemschrift, 10 pt, Hintergrund des Themes."""
+        """Standarddarstellung für „Zurücksetzen“: Systemschrift, 10 pt, Standardschema."""
         family = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
-        return Appearance(family, theme.BASE_FONT_SIZE, theme.BACKGROUNDS[self.theme_name])
+        scheme = scheme_or_default(DEFAULT_SCHEME, self.schemes).key
+        return Appearance(family, theme.BASE_FONT_SIZE, scheme)
 
     def open_appearance(self) -> None:
         """
@@ -534,7 +553,13 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         Erst „Übernehmen“ wendet sie auf alle offenen Fenster an (/T90/) und
         speichert sie; „Abbrechen“ lässt das Programm unverändert.
         """
-        dialog = AppearanceDialog(self.appearance, self.default_appearance(), self)
+        dialog = AppearanceDialog(
+            self.appearance,
+            self.default_appearance(),
+            self,
+            schemes=self.schemes,
+            theme=self.theme_name,
+        )
         try:
             if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
                 self.apply_appearance(dialog.appearance())
@@ -550,21 +575,20 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
     def _save_appearance(self) -> None:
         self.settings.setValue(SETTING_FONT_FAMILY, self.appearance.family)
         self.settings.setValue(SETTING_FONT_SIZE, self.appearance.size)
-        self.settings.setValue(SETTING_BACKGROUND, self.appearance.background)
+        self.settings.setValue(SETTING_SCHEME, self.appearance.scheme)
+        self.settings.remove(SETTING_OLD_BACKGROUND)
 
     def apply_theme(self, name: str) -> None:
-        """Hell/Dunkel als Voreinstellung: setzt auch die Hintergrundfarbe des Themes."""
-        self.theme_name = theme.LIGHT if name == theme.LIGHT else theme.DARK
-        self.appearance = replace(self.appearance, background=theme.BACKGROUNDS[self.theme_name])
+        """Hell/Dunkel umschalten: das Farbschema bleibt, es zeigt seine andere Hälfte."""
+        self.theme_name = LIGHT if name == LIGHT else DARK
         self.settings.setValue(SETTING_THEME, self.theme_name)
-        self._save_appearance()
         self._refresh_style()
 
     def _refresh_style(self) -> None:
-        is_light = self.theme_name == theme.LIGHT
+        is_light = self.theme_name == LIGHT
         app = QtWidgets.QApplication.instance()
         palette = make_palette(PALETTE_LIGHT if is_light else PALETTE_DARK)
-        background = self.appearance.background
+        background = self.scheme.background(self.theme_name)
         palette.setColor(QPalette.ColorRole.Window, QColor(background))
         palette.setColor(QPalette.ColorRole.WindowText, QColor(text_color_for(background)))
         app.setPalette(palette)
@@ -572,7 +596,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         font.setPointSize(self.appearance.size)
         app.setFont(font)
         self.setProperty("theme", self.theme_name)
-        self.setStyleSheet(theme.stylesheet(self.appearance))
+        self.setStyleSheet(theme.stylesheet(self.appearance, self.scheme, self.theme_name))
         for switch in (self.btn_view_theme, self.act_view_light):
             switch.blockSignals(True)
             switch.setChecked(is_light)
