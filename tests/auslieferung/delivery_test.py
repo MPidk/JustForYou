@@ -1,5 +1,3 @@
-"""Lieferkonfiguration: Datei, Passwort-Hash, Fundort der Datei."""
-
 import json
 
 import pytest
@@ -50,7 +48,7 @@ def change(path, **changes):
 
 
 @pytest.mark.parametrize("content", ["kein json", "[1, 2]", ""])
-def test_unreadable_delivery_file_is_reported(tmp_path, content):
+def test_load_delivery_throws_delivery_error_when_file_unreadable(tmp_path, content):
     path = tmp_path / DELIVERY_FILE
     path.write_text(content, encoding="utf-8")
 
@@ -58,14 +56,14 @@ def test_unreadable_delivery_file_is_reported(tmp_path, content):
         load_delivery(path)
 
 
-def test_no_delivery_when_started_from_source(monkeypatch):
+def test_load_delivery_should_return_none_when_started_from_source(monkeypatch):
     monkeypatch.delenv(DELIVERY_ENV, raising=False)
 
     assert delivery_path() is None
     assert load_delivery() is None
 
 
-def test_exe_without_delivery_file_behaves_as_before(tmp_path, monkeypatch):
+def test_load_delivery_should_return_none_in_exe_without_delivery_file(tmp_path, monkeypatch):
     monkeypatch.delenv(DELIVERY_ENV, raising=False)
     monkeypatch.setattr(delivery_module.sys, "frozen", True, raising=False)
     monkeypatch.setattr(delivery_module.sys, "executable", str(tmp_path / "JustForYou.exe"))
@@ -74,7 +72,7 @@ def test_exe_without_delivery_file_behaves_as_before(tmp_path, monkeypatch):
     assert load_delivery() is None
 
 
-def test_exe_reads_the_delivery_file_next_to_it(written, monkeypatch):
+def test_load_delivery_should_read_file_next_to_exe(written, monkeypatch):
     monkeypatch.delenv(DELIVERY_ENV, raising=False)
     monkeypatch.setattr(delivery_module.sys, "frozen", True, raising=False)
     monkeypatch.setattr(delivery_module.sys, "executable", str(written.with_name("x.exe")))
@@ -82,13 +80,13 @@ def test_exe_reads_the_delivery_file_next_to_it(written, monkeypatch):
     assert load_delivery().modules == MODULES
 
 
-def test_environment_variable_simulates_a_delivery(written, monkeypatch):
+def test_load_delivery_should_read_file_named_in_environment(written, monkeypatch):
     monkeypatch.setenv(DELIVERY_ENV, str(written))
 
     assert load_delivery().schemes == SCHEMES
 
 
-def test_missing_file_named_in_the_environment_is_an_error(tmp_path, monkeypatch):
+def test_load_delivery_throws_delivery_error_when_environment_file_missing(tmp_path, monkeypatch):
     monkeypatch.setenv(DELIVERY_ENV, str(tmp_path / "fehlt.json"))
 
     with pytest.raises(DeliveryError, match="fehlt"):
@@ -100,7 +98,7 @@ def own_scheme():
 
 
 class PasswordHashTest:
-    def test_hash_matches_only_its_password(self):
+    def test_matches_should_accept_only_own_password(self):
         stored = fast_hash()
 
         assert stored.matches(PASSWORD)
@@ -108,30 +106,30 @@ class PasswordHashTest:
         assert not stored.matches("")
         assert PASSWORD not in stored.digest
 
-    def test_hash_uses_a_new_salt_each_time(self):
+    def test_hash_password_should_use_new_salt_each_time(self):
         first, second = fast_hash(), fast_hash()
 
         assert first.salt != second.salt
         assert first.digest != second.digest
 
-    def test_hash_with_fixed_salt_is_reproducible(self):
+    def test_hash_password_should_be_reproducible_with_fixed_salt(self):
         salt = bytes(range(16))
 
         assert hash_password(PASSWORD, salt, FAST) == hash_password(PASSWORD, salt, FAST)
 
-    def test_default_iterations_are_strong(self):
+    def test_hash_password_should_use_at_least_600000_iterations(self):
         assert delivery_module.ITERATIONS >= 600_000
 
 
 class DeliveryTest:
-    def test_delivery_survives_save_and_load(self, written):
+    def test_save_and_load_should_keep_delivery(self, written):
         loaded = load_delivery(written)
 
         assert loaded.modules == MODULES
         assert loaded.schemes == SCHEMES
         assert loaded.password.matches(PASSWORD)
 
-    def test_delivery_file_holds_no_plain_password(self, written):
+    def test_save_should_store_password_only_as_hash(self, written):
         text = written.read_text(encoding="utf-8")
         data = json.loads(text)
 
@@ -152,7 +150,7 @@ class DeliveryTest:
             (MODULES, ("lila",), "Unbekannte Farbschemata"),
         ],
     )
-    def test_invalid_selection_is_no_delivery(self, modules, schemes, message):
+    def test_init_throws_delivery_error_when_selection_invalid(self, modules, schemes, message):
         with pytest.raises(DeliveryError, match=message):
             make_delivery(modules, schemes)
 
@@ -167,16 +165,17 @@ class DeliveryTest:
             ({"password_iterations": 0}, "Iterationen"),
             ({"password_iterations": True}, "Iterationen"),
             ({"password_salt": "xyz"}, "Hex-Text"),
+            ({"password_salt": "zz"}, "Hex-Text"),
             ({"password_hash": ""}, "Hex-Text"),
         ],
     )
-    def test_broken_delivery_file_is_reported(self, written, changes, message):
+    def test_from_json_throws_delivery_error_when_file_broken(self, written, changes, message):
         change(written, **changes)
 
         with pytest.raises(DeliveryError, match=message):
             load_delivery(written)
 
-    def test_custom_scheme_survives_the_delivery_file(self, tmp_path):
+    def test_save_and_load_should_keep_custom_schemes(self, tmp_path):
         path = tmp_path / DELIVERY_FILE
         delivery = Delivery(MODULES, ("eigen_1", "blau"), fast_hash(), (own_scheme(),))
         save_delivery(delivery, path)
@@ -188,10 +187,10 @@ class DeliveryTest:
         assert loaded.custom == (own_scheme(),)
         assert [scheme.key for scheme in loaded.color_schemes()] == ["eigen_1", "blau"]
 
-    def test_delivery_without_custom_schemes_keeps_the_old_format(self, written):
+    def test_to_json_should_keep_old_format_without_custom_schemes(self, written):
         assert "custom_schemes" not in json.loads(written.read_text(encoding="utf-8"))
 
-    def test_unknown_custom_key_is_no_delivery(self):
+    def test_init_throws_delivery_error_when_custom_scheme_unknown(self):
         with pytest.raises(DeliveryError, match="Unbekannte Farbschemata: eigen_2"):
             Delivery(MODULES, ("eigen_2",), fast_hash(), (own_scheme(),))
 
@@ -205,7 +204,9 @@ class DeliveryTest:
                "light_accent": "#000000"}], "Kontrast"),
         ],
     )
-    def test_broken_custom_schemes_are_reported(self, written, custom, message):
+    def test_from_json_throws_delivery_error_when_custom_schemes_broken(
+        self, written, custom, message
+    ):
         change(written, custom_schemes=custom)
 
         with pytest.raises(DeliveryError, match=message):

@@ -145,24 +145,24 @@ def write_rows(path, rows):
         connection.close()
 
 
-def test_registry_knows_all_six_plan_modules():
+def test_known_modules_should_list_six_planned_modules_with_titles():
     assert {spec.key: spec.title for spec in known_modules()} == PLAN_MODULES
     assert [spec.key for spec in known_modules()] == list(PLAN_MODULES)
 
 
-def test_selected_modules_are_loaded_in_configured_order(fake_package):
+def test_load_branch_modules_should_load_selection_in_given_order(fake_package):
     modules = load_branch_modules(("mod_c", "mod_a"), FAKE_SPECS)
     assert list(modules) == ["mod_c", "mod_a"]
     assert all(isinstance(module, BranchModule) for module in modules.values())
     assert modules["mod_c"].key == "mod_c"
 
 
-def test_unselected_modules_are_not_loaded(fake_package):
+def test_load_branch_modules_should_skip_unselected_modules(fake_package):
     assert list(load_branch_modules(("mod_b",), FAKE_SPECS)) == ["mod_b"]
     assert load_branch_modules((), FAKE_SPECS) == {}
 
 
-def test_more_than_three_modules_are_rejected(fake_package, tmp_path):
+def test_load_branch_modules_throws_selection_error_when_more_than_three(fake_package, tmp_path):
     selection = ("mod_a", "mod_b", "mod_c", "mod_d")
     with pytest.raises(ModuleSelectionError, match="höchstens 3 Branchenmodule"):
         load_branch_modules(selection, FAKE_SPECS)
@@ -171,7 +171,7 @@ def test_more_than_three_modules_are_rejected(fake_package, tmp_path):
     assert not (tmp_path / "modules.db").exists()
 
 
-def test_three_modules_are_allowed(fake_package):
+def test_load_branch_modules_should_allow_three_modules(fake_package):
     assert list(load_branch_modules(("mod_a", "mod_b", "mod_c"), FAKE_SPECS)) == [
         "mod_a",
         "mod_b",
@@ -179,41 +179,43 @@ def test_three_modules_are_allowed(fake_package):
     ]
 
 
-def test_unknown_key_is_rejected(fake_package):
+def test_load_branch_modules_throws_selection_error_when_key_unknown(fake_package):
     with pytest.raises(ModuleSelectionError, match="Unbekannte .*: mod_gibt_es_nicht"):
         load_branch_modules(("mod_a", "mod_gibt_es_nicht"), FAKE_SPECS)
 
 
-def test_duplicate_key_is_rejected(fake_package):
+def test_load_branch_modules_throws_selection_error_when_key_twice(fake_package):
     with pytest.raises(ModuleSelectionError, match="Doppelt"):
         load_branch_modules(("mod_a", "mod_a"), FAKE_SPECS)
 
 
 @pytest.mark.parametrize("key", BROKEN_KEYS)
-def test_broken_module_is_skipped(fake_package, key):
+def test_load_branch_modules_should_skip_broken_module(fake_package, key):
     spec = next(spec for spec in FAKE_SPECS if spec.key == key)
     assert check_module(spec) == STATUS_BROKEN
     assert list(load_branch_modules(("mod_a", key), FAKE_SPECS)) == ["mod_a"]
 
 
-def test_missing_module_is_skipped(fake_package):
+def test_load_branch_modules_should_skip_missing_module(fake_package):
     spec = next(spec for spec in FAKE_SPECS if spec.key == "mod_missing")
     assert check_module(spec) == STATUS_MISSING
     assert list(load_branch_modules(("mod_missing", "mod_b"), FAKE_SPECS)) == ["mod_b"]
 
 
-def test_crashing_selftest_marks_module_broken(fake_package):
+def test_check_module_should_mark_module_broken_when_self_test_crashes(fake_package):
     assert check_module(ModuleSpec("mod_a", "A", crash)) == STATUS_BROKEN
 
 
-def test_source_start_selects_all_six_modules_without_limit(source_mode, monkeypatch):
+def test_selected_keys_should_select_all_six_modules_from_source(source_mode, monkeypatch):
     monkeypatch.delenv(MODULES_ENV, raising=False)
     assert development_mode()
     assert selected_keys() == tuple(PLAN_MODULES)
     assert selection_limit() is None
 
 
-def test_frozen_build_selects_the_delivered_module_files(fake_package, frozen_build, tmp_path):
+def test_module_keys_should_list_delivered_module_files_in_exe(
+    fake_package, frozen_build, tmp_path
+):
     folder = tmp_path / fake_package
     for path in folder.glob("mod_*.py"):
         if path.stem not in ("mod_a", "mod_c"):
@@ -226,21 +228,25 @@ def test_frozen_build_selects_the_delivered_module_files(fake_package, frozen_bu
     assert selection_limit() == MAX_BRANCH_MODULES == 3
 
 
-def test_frozen_build_without_module_folder_has_no_modules(frozen_build, monkeypatch):
+def test_module_keys_should_be_empty_in_exe_without_module_folder(frozen_build, monkeypatch):
     monkeypatch.setattr(registry, "PACKAGE", "gibt_es_nicht")
 
     assert module_keys() == ()
     assert selected_keys() == ()
 
 
-def test_environment_simulates_customer_with_limit(source_mode, monkeypatch):
+def test_selected_keys_should_simulate_customer_selection_from_environment(
+    source_mode, monkeypatch
+):
     monkeypatch.setenv(MODULES_ENV, "mod_grades,mod_it")
     assert not development_mode()
     assert selected_keys() == ("mod_grades", "mod_it")
     assert selection_limit() == 3
 
 
-def test_development_mode_loads_all_working_modules(fake_package, source_mode, tmp_path):
+def test_load_branch_modules_should_load_all_working_modules_in_development(
+    fake_package, source_mode, tmp_path
+):
     expected = ["mod_a", "mod_b", "mod_c", "mod_d"]
     assert list(load_branch_modules(specs=FAKE_SPECS)) == expected
     statuses = register_modules(tmp_path / "modules.db", specs=FAKE_SPECS)
@@ -248,25 +254,33 @@ def test_development_mode_loads_all_working_modules(fake_package, source_mode, t
     assert [key for key, status in statuses.items() if status == STATUS_ACTIVE] == expected
 
 
-def test_explicit_selection_keeps_limit_in_development_mode(fake_package, source_mode):
+def test_load_branch_modules_throws_selection_error_when_selection_over_limit(
+    fake_package, source_mode
+):
     assert development_mode()
     with pytest.raises(ModuleSelectionError, match="höchstens 3"):
         load_branch_modules(("mod_a", "mod_b", "mod_c", "mod_d"), FAKE_SPECS)
 
 
-def test_environment_replaces_selection_in_source_mode(fake_package, source_mode, monkeypatch):
+def test_selected_keys_should_take_selection_from_environment_in_source_mode(
+    fake_package, source_mode, monkeypatch
+):
     monkeypatch.setenv(MODULES_ENV, " mod_d , mod_b,")
     assert selected_keys() == ("mod_d", "mod_b")
     assert list(load_branch_modules(specs=FAKE_SPECS)) == ["mod_d", "mod_b"]
 
 
-def test_environment_is_checked_like_build_config(fake_package, source_mode, monkeypatch):
+def test_load_branch_modules_throws_selection_error_when_environment_over_limit(
+    fake_package, source_mode, monkeypatch
+):
     monkeypatch.setenv(MODULES_ENV, "mod_a,mod_b,mod_c,mod_d")
     with pytest.raises(ModuleSelectionError):
         load_branch_modules(specs=FAKE_SPECS)
 
 
-def test_environment_is_ignored_in_frozen_build(fake_package, frozen_build, monkeypatch, tmp_path):
+def test_selected_keys_should_ignore_environment_in_exe(
+    fake_package, frozen_build, monkeypatch, tmp_path
+):
     for path in (tmp_path / fake_package).glob("mod_*.py"):
         if path.stem != "mod_a":
             path.unlink()
@@ -275,11 +289,11 @@ def test_environment_is_ignored_in_frozen_build(fake_package, frozen_build, monk
     assert list(load_branch_modules()) == ["mod_a"]
 
 
-def test_registry_file_lies_next_to_exe(frozen_build, tmp_path):
+def test_registry_path_should_lie_next_to_exe(frozen_build, tmp_path):
     assert registry_path() == (tmp_path / "modules.db").resolve()
 
 
-def test_register_writes_protocol_of_selected_modules(fake_package, tmp_path):
+def test_register_modules_should_write_status_of_selected_modules(fake_package, tmp_path):
     path = tmp_path / "modules.db"
     statuses = register_modules(
         path, selection=("mod_a", "mod_wrong", "mod_missing"), specs=FAKE_SPECS
@@ -289,14 +303,16 @@ def test_register_writes_protocol_of_selected_modules(fake_package, tmp_path):
     assert read_rows(path) == expected
 
 
-def test_registering_again_replaces_old_protocol(fake_package, tmp_path):
+def test_register_modules_should_replace_old_protocol(fake_package, tmp_path):
     path = tmp_path / "modules.db"
     register_modules(path, selection=("mod_a", "mod_b"), specs=FAKE_SPECS)
     register_modules(path, selection=("mod_c",), specs=FAKE_SPECS)
     assert read_rows(path) == {"mod_c": STATUS_ACTIVE}
 
 
-def test_registry_file_does_not_unlock_modules(fake_package, frozen_build, tmp_path):
+def test_load_branch_modules_should_ignore_manipulated_registry_file(
+    fake_package, frozen_build, tmp_path
+):
     path = tmp_path / "modules.db"
     for module in (tmp_path / fake_package).glob("mod_*.py"):
         if module.stem != "mod_a":
@@ -315,14 +331,14 @@ def test_registry_file_does_not_unlock_modules(fake_package, frozen_build, tmp_p
     assert not path.exists()
 
 
-def test_registry_file_does_not_unlock_broken_module(fake_package, tmp_path):
+def test_load_branch_modules_should_not_unlock_broken_module_via_registry(fake_package, tmp_path):
     path = tmp_path / "modules.db"
     register_modules(path, selection=("mod_wrong",), specs=FAKE_SPECS)
     write_rows(path, {"mod_wrong": STATUS_ACTIVE})
     assert load_branch_modules(("mod_wrong",), FAKE_SPECS) == {}
 
 
-def test_load_modules_reports_what_was_left_out(fake_package):
+def test_load_modules_should_report_modules_left_out(fake_package):
     loaded = load_modules(("mod_a", "mod_wrong", "mod_missing"), FAKE_SPECS)
 
     assert list(loaded.modules) == ["mod_a"]
@@ -332,7 +348,7 @@ def test_load_modules_reports_what_was_left_out(fake_package):
     ]
 
 
-def test_load_modules_without_problems_reports_nothing(fake_package):
+def test_load_modules_should_report_nothing_when_all_load(fake_package):
     loaded = load_modules(("mod_b", "mod_a"), FAKE_SPECS)
 
     assert list(loaded.modules) == ["mod_b", "mod_a"]
@@ -340,7 +356,7 @@ def test_load_modules_without_problems_reports_nothing(fake_package):
 
 
 @pytest.mark.parametrize("key", BROKEN_KEYS)
-def test_load_branch_modules_matches_load_modules(fake_package, key):
+def test_load_branch_modules_should_match_modules_of_load_modules(fake_package, key):
     selection = ("mod_c", key, "mod_a")
 
     loaded = load_modules(selection, FAKE_SPECS)
@@ -349,7 +365,7 @@ def test_load_branch_modules_matches_load_modules(fake_package, key):
     assert [spec.key for spec, _status in loaded.failed] == [key]
 
 
-def test_failure_message_names_module_and_reason():
+def test_failure_message_should_name_module_and_reason():
     failed = (
         (ModuleSpec("mod_credit", "Kreditberechnung"), STATUS_BROKEN),
         (ModuleSpec("mod_it", "mod_it"), STATUS_MISSING),
@@ -366,32 +382,34 @@ def test_failure_message_names_module_and_reason():
     ]
 
 
-def test_failure_message_is_empty_when_everything_loads():
+def test_failure_message_should_be_empty_when_all_load():
     assert failure_message(()) == ""
 
 
-def test_import_all_finds_all_six_module_files():
+def test_import_all_should_find_all_six_module_files():
     assert set(import_all()) == set(PLAN_MODULES)
 
 
-def test_real_modules_pass_their_selftest():
+def test_check_module_should_mark_all_six_real_modules_active():
     assert {spec.key: check_module(spec) for spec in known_modules()} == dict.fromkeys(
         PLAN_MODULES, STATUS_ACTIVE
     )
 
 
-def test_all_branch_modules_follow_the_contract():
+def test_all_branch_modules_should_return_branch_module_per_planned_key():
     modules = all_branch_modules()
     assert set(modules) == set(PLAN_MODULES)
     assert all(isinstance(module, BranchModule) for module in modules.values())
 
 
-def test_source_start_loads_all_six_real_modules(source_mode, monkeypatch):
+def test_load_branch_modules_should_load_all_six_real_modules_from_source(source_mode, monkeypatch):
     monkeypatch.delenv(MODULES_ENV, raising=False)
     assert list(load_branch_modules()) == list(PLAN_MODULES)
 
 
-def test_chosen_but_undelivered_module_is_missing_in_exe(fake_package, frozen_build, tmp_path):
+def test_load_modules_should_report_chosen_but_undelivered_module_missing(
+    fake_package, frozen_build, tmp_path
+):
     for module in (tmp_path / fake_package).glob("mod_*.py"):
         if module.stem != "mod_a":
             module.unlink()
@@ -420,7 +438,7 @@ except ImportError:
 """
 
 
-def test_exe_loads_only_delivered_compiled_modules(tmp_path):
+def test_load_modules_should_load_only_delivered_compiled_modules_in_exe(tmp_path):
     src = Path(__file__).resolve().parents[2] / "src"
     lib = tmp_path / "lib"
     for package in ("grundrechner", "modulregister"):
@@ -461,7 +479,7 @@ def extra_package(fake_package, tmp_path):
     return fake_package
 
 
-def test_new_module_file_is_found_without_registration(extra_package):
+def test_known_modules_should_find_new_module_file_without_registration(extra_package):
     keys = [spec.key for spec in known_modules()]
     assert set(keys) == {*SOURCES, "mod_ohne", "mod_falsch"}
     assert "hilfe" not in keys
@@ -469,15 +487,15 @@ def test_new_module_file_is_found_without_registration(extra_package):
     assert list(load_branch_modules(("mod_a", "mod_b"))) == ["mod_a", "mod_b"]
 
 
-def test_module_without_example_is_broken(extra_package):
+def test_check_module_should_mark_module_without_example_broken(extra_package):
     assert check_module(ModuleSpec("mod_ohne")) == STATUS_BROKEN
 
 
-def test_module_key_must_match_file_name(extra_package):
+def test_check_module_should_mark_module_broken_when_key_not_file_name(extra_package):
     assert check_module(ModuleSpec("mod_falsch")) == STATUS_BROKEN
 
 
-def test_self_test_checks_every_example():
+def test_self_test_should_fail_when_any_example_wrong():
     modules = all_branch_modules()
     assert all(self_test(module) for module in modules.values())
     percent = modules["mod_percent"]
@@ -490,7 +508,29 @@ def test_self_test_checks_every_example():
     assert self_test(broken) is False
 
 
-def test_every_real_function_without_network_has_an_example():
+def test_all_branch_modules_should_give_every_offline_function_an_example():
     for module in all_branch_modules().values():
         for function in module.all_functions():
             assert function.example is not None or function.background, function.key
+
+
+def test_module_keys_should_be_empty_from_source_when_module_package_missing(
+    source_mode, monkeypatch
+):
+    monkeypatch.setattr(registry, "PACKAGE", "gibt_es_nicht")
+    assert module_keys() == ()
+
+
+def test_registry_path_should_lie_in_project_folder_from_source(source_mode):
+    projekt = Path(registry.__file__).resolve().parents[2]
+    assert registry_path() == projekt / registry.REGISTRY_FILE
+
+
+def test_check_module_should_mark_module_missing_when_package_missing(monkeypatch):
+    monkeypatch.setattr(registry, "PACKAGE", "gibt_es_nicht")
+    assert check_module(ModuleSpec("mod_a")) == STATUS_MISSING
+
+
+def test_import_all_should_skip_missing_module_files(fake_package):
+    gefunden = import_all((ModuleSpec("mod_a"), ModuleSpec("mod_missing")))
+    assert list(gefunden) == ["mod_a"]

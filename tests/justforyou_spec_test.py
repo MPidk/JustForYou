@@ -1,5 +1,3 @@
-"""PyInstaller-Spec der Basis (justforyou.spec): Basis ohne Branchenmodule, Module als Pool."""
-
 import json
 import sys
 from pathlib import Path
@@ -19,7 +17,7 @@ PLAN_MODULES = {
 }
 
 
-def test_exe_spec_builds_a_base_without_branch_modules(monkeypatch, tmp_path):
+def test_justforyou_spec_should_build_base_without_modules_and_module_pool(monkeypatch, tmp_path):
     monkeypatch.delattr(sys, "frozen", raising=False)
     monkeypatch.delenv(MODULES_ENV, raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))

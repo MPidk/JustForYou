@@ -49,20 +49,20 @@ def make_database(path, password=PASSWORD):
     connection.close()
 
 
-def test_data_dir_from_environment_is_created(data_folder):
+def test_data_dir_should_create_folder_named_in_environment(data_folder):
     assert not data_folder.exists()
     assert data_dir() == data_folder
     assert data_folder.is_dir()
 
 
-def test_data_dir_defaults_to_appdata(tmp_path, monkeypatch):
+def test_data_dir_should_default_to_appdata(tmp_path, monkeypatch):
     monkeypatch.delenv(storage.DATA_DIR_ENV, raising=False)
     monkeypatch.setenv("APPDATA", str(tmp_path))
     assert data_dir() == tmp_path / "JustForYou"
     assert (tmp_path / "JustForYou").is_dir()
 
 
-def test_data_dir_falls_back_to_home(tmp_path, monkeypatch):
+def test_data_dir_should_fall_back_to_home_folder(tmp_path, monkeypatch):
     monkeypatch.delenv(storage.DATA_DIR_ENV, raising=False)
     monkeypatch.delenv("APPDATA", raising=False)
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
@@ -70,18 +70,18 @@ def test_data_dir_falls_back_to_home(tmp_path, monkeypatch):
     assert data_dir() == tmp_path / ".justforyou"
 
 
-def test_file_names_in_data_dir(data_folder):
+def test_database_and_settings_path_should_lie_in_data_folder(data_folder):
     assert database_path() == data_folder / DATABASE_FILE == data_folder / "ergebnisliste.db"
     assert settings_path() == data_folder / SETTINGS_FILE == data_folder / "einstellungen.ini"
 
 
-def test_database_exists_after_create(data_folder):
+def test_database_exists_should_be_true_after_create(data_folder):
     assert not database_exists()
     make_database(database_path())
     assert database_exists()
 
 
-def test_create_builds_schema(tmp_path):
+def test_create_database_should_build_schema(tmp_path):
     connection = create_database(tmp_path / "neu.db", PASSWORD)
     try:
         assert {"REF_BRANCHES", "CALCULATIONS"} <= table_names(connection)
@@ -89,7 +89,7 @@ def test_create_builds_schema(tmp_path):
         connection.close()
 
 
-def test_open_with_correct_password_reads_data(tmp_path):
+def test_open_database_should_read_saved_list_with_correct_password(tmp_path):
     path = tmp_path / "ergebnisliste.db"
     make_database(path)
     connection = open_database(path, PASSWORD)
@@ -103,14 +103,14 @@ def test_open_with_correct_password_reads_data(tmp_path):
         connection.close()
 
 
-def test_wrong_password_returns_none(tmp_path):
+def test_open_database_should_return_none_for_wrong_password(tmp_path):
     path = tmp_path / "ergebnisliste.db"
     make_database(path)
     assert open_database(path, "falsch") is None
     assert open_database(path, "") is None
 
 
-def test_file_is_encrypted(tmp_path):
+def test_create_database_should_encrypt_file(tmp_path):
     path = tmp_path / "ergebnisliste.db"
     make_database(path)
     assert not path.read_bytes().startswith(b"SQLite format 3")
@@ -122,7 +122,7 @@ def test_file_is_encrypted(tmp_path):
         plain.close()
 
 
-def test_open_missing_file_creates_nothing(tmp_path):
+def test_open_database_should_return_none_without_creating_missing_file(tmp_path):
     path = tmp_path / "fehlt.db"
     assert open_database(path, PASSWORD) is None
     assert not path.exists()
@@ -131,7 +131,7 @@ def test_open_missing_file_creates_nothing(tmp_path):
 @pytest.mark.parametrize(
     "password", ["a'b", "x'; DROP TABLE CALCULATIONS; --", "\"'\\'", "äöü ß"]
 )
-def test_special_characters_in_password(tmp_path, password):
+def test_open_database_should_accept_special_characters_in_password(tmp_path, password):
     path = tmp_path / "ergebnisliste.db"
     make_database(path, password)
     assert open_database(path, password[:-1]) is None
@@ -143,7 +143,7 @@ def test_special_characters_in_password(tmp_path, password):
         connection.close()
 
 
-def test_null_character_is_rejected(tmp_path):
+def test_create_database_throws_value_error_when_password_contains_null(tmp_path):
     path = tmp_path / "ergebnisliste.db"
     with pytest.raises(ValueError):
         create_database(path, "ab\x00cd")
@@ -152,7 +152,7 @@ def test_null_character_is_rejected(tmp_path):
     assert open_database(path, PASSWORD + "\x00") is None
 
 
-def test_create_refuses_existing_file(tmp_path):
+def test_create_database_throws_file_exists_error_when_file_exists(tmp_path):
     path = tmp_path / "ergebnisliste.db"
     path.write_bytes(b"Nutzerdaten")
     with pytest.raises(FileExistsError):
@@ -196,7 +196,7 @@ def make_old_database(path, password=PASSWORD):
         connection.close()
 
 
-def test_schema_has_optional_items_and_inputs_columns(tmp_path):
+def test_create_database_should_add_optional_items_and_inputs_columns(tmp_path):
     connection = create_database(tmp_path / "neu.db", PASSWORD)
     try:
         assert column_names(connection)[-2:] == ["ITEMS", "INPUTS"]
@@ -209,7 +209,7 @@ def test_schema_has_optional_items_and_inputs_columns(tmp_path):
         connection.close()
 
 
-def test_open_migrates_old_encrypted_database(tmp_path):
+def test_open_database_should_migrate_old_encrypted_database(tmp_path):
     path = tmp_path / "ergebnisliste.db"
     make_old_database(path)
     assert open_database(path, "falsch") is None
@@ -242,7 +242,7 @@ def test_open_migrates_old_encrypted_database(tmp_path):
         reopened.close()
 
 
-def test_migrate_is_idempotent_and_creates_missing_tables():
+def test_migrate_should_create_missing_tables_and_be_repeatable():
     connection = sqlite3.connect(":memory:")
     try:
         migrate(connection)
@@ -254,7 +254,7 @@ def test_migrate_is_idempotent_and_creates_missing_tables():
         connection.close()
 
 
-def test_migrate_adds_column_to_old_plain_schema():
+def test_migrate_should_add_items_column_to_old_schema():
     connection = sqlite3.connect(":memory:")
     try:
         connection.executescript(OLD_SCHEMA)
@@ -267,7 +267,7 @@ def test_migrate_adds_column_to_old_plain_schema():
         connection.close()
 
 
-def test_migrate_adds_inputs_to_database_that_already_has_items():
+def test_migrate_should_add_inputs_column_when_items_exist():
     connection = sqlite3.connect(":memory:")
     try:
         connection.executescript(OLD_SCHEMA)
@@ -291,7 +291,7 @@ SAMPLE_INPUTS = CalculationInputs(
 )
 
 
-def test_inputs_round_trip_exactly():
+def test_inputs_to_json_should_be_read_back_exactly():
     text = inputs_to_json(SAMPLE_INPUTS)
     assert text is not None
     assert json.loads(text) == {
@@ -305,7 +305,7 @@ def test_inputs_round_trip_exactly():
     assert inputs_from_json(inputs_to_json(with_mode)) == with_mode
 
 
-def test_inputs_keep_large_codes_exact():
+def test_inputs_to_json_should_keep_large_codes_exact():
     code = Decimal("12345678901234567890123456")
     inputs = CalculationInputs("mod_finance", "aktie", None, (code,))
     restored = inputs_from_json(inputs_to_json(inputs))
@@ -313,7 +313,7 @@ def test_inputs_keep_large_codes_exact():
     assert restored.values == (code,)
 
 
-def test_inputs_with_infinite_value_are_not_stored():
+def test_inputs_to_json_should_return_none_for_infinite_value():
     inputs = CalculationInputs("mod_percent", "prozent_dazu", None, (Decimal("Infinity"),))
     assert inputs_to_json(inputs) is None
 
@@ -333,11 +333,11 @@ def test_inputs_with_infinite_value_are_not_stored():
         '{"module": "mod_percent", "function": "prozent_dazu", "values": "1"}',
     ],
 )
-def test_unreadable_inputs_are_none(text):
+def test_inputs_from_json_should_return_none_for_unreadable_text(text):
     assert inputs_from_json(text) is None
 
 
-def test_migration_error_is_not_reported_as_wrong_password(tmp_path, monkeypatch):
+def test_open_database_throws_error_of_failed_migration(tmp_path, monkeypatch):
     path = tmp_path / "ergebnisliste.db"
     make_old_database(path)
 
@@ -350,7 +350,7 @@ def test_migration_error_is_not_reported_as_wrong_password(tmp_path, monkeypatch
     assert path.exists()
 
 
-def test_items_json_round_trip():
+def test_items_to_json_should_be_read_back_by_items_from_json():
     text = items_to_json(SAMPLE_ITEMS)
     assert json.loads(text) == [
         ["Binär", "1010₂", "10"],
@@ -363,14 +363,14 @@ def test_items_json_round_trip():
     assert items_from_json("[]") == ()
 
 
-def test_items_to_json_stores_non_finite_values_as_null():
+def test_items_to_json_should_store_non_finite_values_as_null():
     text = items_to_json(
         [ResultItem("a", "x", Decimal("NaN")), ResultItem("b", "y", Decimal("Infinity"))]
     )
     assert json.loads(text) == [["a", "x", None], ["b", "y", None]]
 
 
-def test_items_to_json_stores_exact_decimal_text():
+def test_items_to_json_should_store_exact_decimal_text():
     text = items_to_json([ResultItem("Rate", "1054,99 €", Decimal("1054.99"))])
     assert json.loads(text) == [["Rate", "1054,99 €", "1054.99"]]
     assert items_from_json(text)[0].value == Decimal("1054.99")
@@ -380,11 +380,11 @@ def test_items_to_json_stores_exact_decimal_text():
     "text",
     [None, "", "kaputt", "{}", '"Text"', "42", "[1, 2]", '[["a"]]', "[" * 100_000, "\x00"],
 )
-def test_items_from_json_tolerates_broken_values(text):
+def test_items_from_json_should_tolerate_broken_values(text):
     assert items_from_json(text) == ()
 
 
-def test_items_from_json_skips_invalid_entries():
+def test_items_from_json_should_skip_invalid_entries():
     text = (
         '[["Rate", "1,00 €", 1], ["nur zwei", "x"], [1, "x", 1], ["a", 2, 1], '
         '["Wahr", "x", true], ["Text", "x", "1.5"], ["Kaputt", "x", "abc"], '
@@ -403,3 +403,24 @@ def test_items_from_json_skips_invalid_entries():
     assert all(
         item.value is None or isinstance(item.value, Decimal) for item in items_from_json(text)
     )
+
+
+def test_create_database_should_remove_file_when_schema_fails(tmp_path, monkeypatch):
+    def kaputt(_connection):
+        raise RuntimeError("Schema kaputt")
+
+    monkeypatch.setattr(storage, "migrate", kaputt)
+    path = tmp_path / "ergebnisliste.db"
+    with pytest.raises(RuntimeError, match="Schema kaputt"):
+        create_database(path, PASSWORD)
+    assert not path.exists()
+
+
+def test_open_database_should_return_none_when_file_holds_no_result_list(tmp_path):
+    path = tmp_path / "fremd.db"
+    connection = sqlcipher.connect(str(path))
+    connection.execute(storage.key_pragma(PASSWORD))
+    connection.execute("CREATE TABLE ANDERES (WERT);")
+    connection.commit()
+    connection.close()
+    assert open_database(path, PASSWORD) is None

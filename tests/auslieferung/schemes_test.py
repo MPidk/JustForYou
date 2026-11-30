@@ -1,5 +1,3 @@
-"""Farbschemata ohne Qt: Katalog, Ableitung der Akzentfamilie, Lesbarkeit, Auswahl."""
-
 import pytest
 
 from auslieferung.schemes import (
@@ -46,7 +44,7 @@ def channel_distance(first, second):
     return max(abs(int(first[i : i + 2], 16) - int(second[i : i + 2], 16)) for i in (1, 3, 5))
 
 
-def test_catalog_has_more_schemes_than_a_customer_may_choose():
+def test_schemes_should_offer_more_than_customer_may_choose():
     assert len(SCHEMES) > MAX_SCHEMES
     assert len(set(scheme_keys())) == len(SCHEMES)
     assert len({scheme.title for scheme in SCHEMES}) == len(SCHEMES)
@@ -54,7 +52,7 @@ def test_catalog_has_more_schemes_than_a_customer_may_choose():
 
 
 @pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
-def test_every_color_is_a_valid_hex_color(scheme):
+def test_schemes_should_use_valid_hex_colors_only(scheme):
     for color in (
         scheme.dark_background,
         scheme.dark_accent,
@@ -65,14 +63,14 @@ def test_every_color_is_a_valid_hex_color(scheme):
 
 
 @pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
-def test_dark_accent_is_readable_on_window_and_keys(scheme):
+def test_schemes_should_keep_dark_accent_readable_on_window_and_keys(scheme):
     assert contrast_ratio(scheme.dark_accent, scheme.dark_background) >= MIN_TEXT_CONTRAST
     assert contrast_ratio(scheme.dark_accent, DARK_KEY_SURFACE) >= 3
 
 
 @pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
 @pytest.mark.parametrize("theme", [DARK, LIGHT])
-def test_key_label_is_readable_on_its_key(scheme, theme):
+def test_key_colors_should_keep_key_label_readable(scheme, theme):
     colors = key_colors(scheme.accent(theme))
 
     assert contrast_ratio(colors.label, colors.base) >= 3
@@ -80,14 +78,14 @@ def test_key_label_is_readable_on_its_key(scheme, theme):
 
 
 @pytest.mark.parametrize("scheme", SCHEMES, ids=lambda scheme: scheme.key)
-def test_light_text_accent_is_readable_on_light_surfaces(scheme):
+def test_key_colors_should_keep_light_text_accent_readable(scheme):
     readable = key_colors(scheme.light_accent).readable
 
     assert contrast_ratio(readable, LIGHT_TEXT_SURFACE) >= MIN_TEXT_CONTRAST
     assert contrast_ratio(readable, scheme.light_background) >= MIN_TEXT_CONTRAST
 
 
-def test_orange_family_is_derived_close_to_the_original_design():
+def test_key_colors_should_derive_orange_close_to_original_design():
     dark = key_colors("#FF9F0A")
     light = key_colors("#FF9500")
 
@@ -97,20 +95,20 @@ def test_orange_family_is_derived_close_to_the_original_design():
         assert channel_distance(getattr(light, name), original) <= CHANNEL_TOLERANCE, name
 
 
-def test_scheme_gives_background_and_accent_per_theme():
+def test_schemes_should_give_background_and_accent_per_theme():
     orange = SCHEMES[0]
 
     assert (orange.background(DARK), orange.accent(DARK)) == ("#000000", "#FF9F0A")
     assert (orange.background(LIGHT), orange.accent(LIGHT)) == ("#F2F2F2", "#FF9500")
 
 
-def test_mix_takes_the_share_of_the_first_color():
+def test_mix_should_take_share_of_first_color():
     assert mix("#FFFFFF", "#000000", 1) == "#FFFFFF"
     assert mix("#FFFFFF", "#000000", 0) == "#000000"
     assert mix("#FF0000", "#0000FF", 0.5) == "#800080"
 
 
-def test_darkened_for_keeps_readable_colors_and_darkens_others():
+def test_darkened_for_should_keep_readable_colors_and_darken_others():
     assert darkened_for("#000000", "#FFFFFF") == "#000000"
     darker = darkened_for("#FFCC00", "#FFFFFF")
 
@@ -118,11 +116,11 @@ def test_darkened_for_keeps_readable_colors_and_darkens_others():
     assert contrast_ratio(darker, "#FFFFFF") >= MIN_TEXT_CONTRAST
 
 
-def test_schemes_for_none_means_all():
+def test_schemes_for_should_return_all_schemes_for_none():
     assert schemes_for(None) == SCHEMES
 
 
-def test_schemes_for_keeps_the_given_order():
+def test_schemes_for_should_keep_given_order():
     assert [scheme.key for scheme in schemes_for(["rot", "orange"])] == ["rot", "orange"]
 
 
@@ -135,29 +133,29 @@ def test_schemes_for_keeps_the_given_order():
         (["orange", "blau", "gruen", "rot", "violett"], "1 bis 4"),
     ],
 )
-def test_schemes_for_rejects_invalid_selections(keys, message):
+def test_schemes_for_throws_value_error_when_selection_invalid(keys, message):
     with pytest.raises(ValueError, match=message):
         schemes_for(keys)
 
 
-def test_scheme_or_default_keeps_an_allowed_scheme():
+def test_scheme_or_default_should_keep_allowed_scheme():
     allowed = schemes_for(["blau", "rot"])
 
     assert scheme_or_default("rot", allowed).key == "rot"
 
 
-def test_scheme_or_default_takes_the_first_choice_of_the_customer():
+def test_scheme_or_default_should_take_first_choice_of_customer():
     allowed = schemes_for(["blau", "orange"])
 
     assert scheme_or_default("gruen", allowed).key == "blau"
     assert scheme_or_default("", allowed).key == "blau"
 
 
-def test_without_delivery_the_default_scheme_comes_first():
+def test_scheme_or_default_should_prefer_default_scheme_without_delivery():
     assert scheme_or_default("", schemes_for(None)).key == DEFAULT_SCHEME
 
 
-def test_scheme_or_default_falls_back_to_the_first_allowed():
+def test_scheme_or_default_should_fall_back_to_first_allowed_scheme():
     allowed = schemes_for(["blau", "rot"])
 
     assert scheme_or_default("orange", allowed).key == "blau"
@@ -168,7 +166,7 @@ def firm(key="eigen_1", title="Firmenfarben", dark_accent="#00C2A8"):
     return custom_scheme(key, title, "#101820", dark_accent, "#FAFAFA", "#007A6C")
 
 
-def test_custom_scheme_takes_any_rgb_colors():
+def test_custom_scheme_should_accept_any_rgb_colors():
     scheme = firm()
 
     assert (scheme.key, scheme.title) == ("eigen_1", "Firmenfarben")
@@ -187,12 +185,12 @@ def test_custom_scheme_takes_any_rgb_colors():
         ({"dark_accent": "grün"}, "#RRGGBB"),
     ],
 )
-def test_custom_scheme_rejects_bad_values(changes, message):
+def test_custom_scheme_throws_value_error_when_values_invalid(changes, message):
     with pytest.raises(ValueError, match=message):
         firm(**changes)
 
 
-def test_resolve_schemes_mixes_templates_and_custom():
+def test_resolve_schemes_should_mix_templates_and_custom_schemes():
     own = firm()
 
     assert [scheme.key for scheme in resolve_schemes(["blau", own])] == ["blau", "eigen_1"]
@@ -215,18 +213,18 @@ def test_resolve_schemes_mixes_templates_and_custom():
         ("#808080", "#000000"),
     ],
 )
-def test_text_color_for_picks_higher_contrast(background, expected):
+def test_text_color_for_should_pick_color_with_higher_contrast(background, expected):
     assert text_color_for(background) == expected
 
 
-def test_text_color_for_rejects_invalid_color():
+def test_text_color_for_throws_value_error_when_color_invalid():
     with pytest.raises(ValueError):
         text_color_for("rot")
     with pytest.raises(ValueError):
         text_color_for("#12345")
 
 
-def test_contrast_ratio_black_on_white():
+def test_contrast_ratio_should_be_21_for_black_on_white():
     assert contrast_ratio("#000000", "#FFFFFF") == pytest.approx(21)
     assert contrast_ratio("#FFFFFF", "#FFFFFF") == pytest.approx(1)
 

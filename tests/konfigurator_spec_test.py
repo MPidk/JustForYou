@@ -1,5 +1,3 @@
-"""PyInstaller-Spec des Konfigurators (konfigurator.spec): Basis, Pool und NSIS in einer .exe."""
-
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,7 +38,7 @@ def run_spec(tmp_path, monkeypatch, nsis):
     return dist, calls
 
 
-def test_konfigurator_spec_bundles_base_pool_and_nsis(tmp_path, monkeypatch):
+def test_konfigurator_spec_should_bundle_base_module_pool_and_nsis(tmp_path, monkeypatch):
     nsis = tmp_path / "nsis"
     (nsis / "Stubs").mkdir(parents=True)
     (nsis / "Docs").mkdir()
@@ -57,6 +55,6 @@ def test_konfigurator_spec_bundles_base_pool_and_nsis(tmp_path, monkeypatch):
     assert calls["EXE"][1]["console"] is False
 
 
-def test_konfigurator_spec_needs_nsis(tmp_path, monkeypatch):
+def test_konfigurator_spec_throws_system_exit_when_nsis_missing(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="NSIS fehlt"):
         run_spec(tmp_path, monkeypatch, None)

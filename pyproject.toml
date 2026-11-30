@@ -48,6 +48,24 @@ ignore-decorators = ["typing.override", "PyQt6.QtCore.pyqtSlot"]
 "tests/*" = ["D"]
 "!src/{grundrechner,branchenmodule,database,modulregister,auslieferung}/*" = ["TID251"]
 
+[tool.coverage.run]
+branch = true
+include = [
+    "src/grundrechner/*",
+    "src/branchenmodule/*",
+    "src/database/*",
+    "src/auslieferung/*",
+    "src/modulregister/*",
+    "src/konfigurator/build.py",
+    "src/eingabemodul/input_values.py",
+]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+exclude_also = ["^    return approximation$"]
+
 [tool.mypy]
 python_version = "3.13"
 files = ["src"]
