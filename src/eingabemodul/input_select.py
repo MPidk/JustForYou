@@ -319,8 +319,12 @@ class InputSelectMixin(PanelBase):
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        # Reihenfolge wichtig: Beim Aufbau gibt es die Auswahlliste noch nicht, und
-        # eine Ausnahme in eventFilter beendet unter PyQt6 das ganze Programm.
+        """
+        Tasten im Textfeld der Auswahlliste abfangen.
+
+        Die Reihenfolge der Bedingungen ist wichtig: Beim Aufbau gibt es die Auswahlliste
+        noch nicht, und eine Ausnahme in ``eventFilter`` beendet unter PyQt6 das Programm.
+        """
         if (
             event.type() == QtCore.QEvent.Type.KeyPress
             and isinstance(event, QtGui.QKeyEvent)

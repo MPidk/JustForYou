@@ -125,8 +125,6 @@ def texts(panel):
     return [panel.cmb_choice.itemText(row) for row in range(panel.cmb_choice.count())]
 
 
-# Feste Liste (z. B. Währungen)
-
 
 def test_typing_happens_in_the_dropdown_itself(make_panel):
     panel = make_panel(currency_function())
@@ -176,8 +174,6 @@ def test_back_shows_the_former_choice(make_panel):
     panel.btn_choice_ok.click()
     assert panel.values() == [3]
 
-
-# Online-Suche (z. B. Aktien)
 
 
 def test_search_runs_in_background_after_a_pause(make_panel):

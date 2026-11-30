@@ -43,8 +43,6 @@ def stock(symbol, show=EURO):
     return [encode_code(symbol), show]
 
 
-# Währungen
-
 
 def test_all_30_ecb_currencies_with_names():
     assert len(mod_finance.CURRENCIES) == 30
@@ -101,8 +99,6 @@ def test_l100_currency_errors(monkeypatch, payload):
         run("waehrung", [currency("EUR"), currency("USD"), 100])
 
 
-# Kürzel im Modulvertrag
-
 
 @pytest.mark.parametrize(
     "code", ["AAPL", "SAP.DE", "BRK-B", "^GDAXI", "EURUSD=X", "0700.HK", "Z" * CODE_MAX_LENGTH]
@@ -146,8 +142,6 @@ def test_stock_function_rejects_values_that_are_no_code():
         run("aktienkurs", [Decimal("0.5"), EURO])
 
 
-# Aktiensuche
-
 SEARCH = {
     "quotes": [
         {"symbol": "AAPL", "longname": "Apple Inc.", "exchDisp": "NASDAQ", "quoteType": "EQUITY"},
@@ -189,8 +183,6 @@ def test_search_errors(monkeypatch, payload):
     with pytest.raises(CalculationError, match="Aktiensuche"):
         mod_finance.search_stocks("Apple")
 
-
-# Aktienkurs
 
 
 def test_stock_quote_in_euro_with_history(monkeypatch):
