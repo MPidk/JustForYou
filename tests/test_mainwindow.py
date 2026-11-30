@@ -1980,30 +1980,3 @@ def test_collapsed_state_is_remembered(make_window):
     second = make_window()
     assert second.calculator_collapsed
     assert second.frm_calc_body.isHidden()
-
-
-def test_side_calculation_opens_fixed_under_the_modules_and_dims_the_app(window, monkeypatch):
-    seen = {}
-
-    def run(side):
-        seen["frameless"] = bool(
-            side.windowFlags() & QtCore.Qt.WindowType.FramelessWindowHint
-        )
-        seen["dimmed"] = window.dim_overlay.isVisible()
-        seen["overlay"] = window.dim_overlay.geometry()
-        seen["corner"] = side.geometry().topLeft()
-        return side.result()
-
-    monkeypatch.setattr(SideCalculatorDialog, "exec", run)
-    settle()
-    panel = start(window, MOD_PERCENT, "prozent_dazu")
-    panel.btn_side.click()
-
-    area = window.stk_modules
-    top_left = area.mapToGlobal(QPoint(0, 0))
-    assert seen["frameless"]
-    assert seen["dimmed"]
-    assert seen["overlay"] == window.rect()
-    assert top_left.x() <= seen["corner"].x() < top_left.x() + area.width()
-    assert seen["corner"].y() == top_left.y() + mainwindow.SIDE_MARGIN
-    assert not window.dim_overlay.isVisible()

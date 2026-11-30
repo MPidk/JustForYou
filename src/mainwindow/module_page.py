@@ -228,6 +228,7 @@ class ModulePage(QtWidgets.QWidget):
         self.mode_buttons: dict[str, QtWidgets.QPushButton] = {}
         self._functions: tuple[BranchFunction, ...] = ()
         self._fit_list = False
+        self.wdg_extra: QtWidgets.QWidget | None = None
         self.setObjectName(f"page_{module.key}")
 
         self.lay_page = QtWidgets.QVBoxLayout(self)
@@ -308,9 +309,27 @@ class ModulePage(QtWidgets.QWidget):
         Schaltflächen, den Rest erhält der Zusatzbereich.
         """
         self._fit_list = True
+        self.wdg_extra = widget
         self.lay_page.addWidget(make_label(title, "section"))
         self.lay_page.addWidget(widget, 1)
         self._fit_function_list()
+
+    def free_top(self) -> int:
+        """
+        Oberkante des freien Teils der Seite (y in Seitenkoordinaten), z. B. für die Nebenrechnung.
+
+        Das ist die Stelle unter der letzten Funktionsschaltfläche, höchstens das
+        untere Ende der Funktionsliste. Mit Zusatzbereich ist nichts frei; dann
+        gilt die Oberkante des Zusatzbereichs (beim Finanzrechner das Kursdiagramm).
+        """
+        if self.wdg_extra is not None:
+            return self.wdg_extra.mapTo(self, QtCore.QPoint(0, 0)).y()
+        viewport = self.scr_functions.viewport()
+        ends = (button.geometry().bottom() + 1 for button in self.buttons.values())
+        bottom = max(ends, default=0)
+        end = self.wdg_function_list.mapTo(self, QtCore.QPoint(0, bottom)).y()
+        limit = viewport.mapTo(self, QtCore.QPoint(0, viewport.height())).y()
+        return min(end, limit) + PAGE_SPACING
 
     def _fit_function_list(self) -> None:
         """Mit Zusatzbereich ist die Funktionsliste nur so hoch wie ihre Schaltflächen."""
