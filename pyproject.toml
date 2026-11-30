@@ -15,6 +15,7 @@ packages = ["src/branchenmodule"]
 testpaths = ["tests"]
 pythonpath = [".", "src"]
 addopts = ["--import-mode=importlib"]
+python_classes = ["*Test"]
 
 # Statische Codeanalyse + Typprüfung
 [project.optional-dependencies]
@@ -27,11 +28,17 @@ target-version = "py312"
 src = ["src"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "D"]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "D", "TID251"]
 ignore = ["N818", "D107", "D212"]
 
-[tool.ruff.lint.isort]
-known-first-party = ["tests"]
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"math".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"cmath".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"statistics".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"fractions".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"numpy".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"scipy".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"PyQt6".msg = "Kernpakete bleiben ohne Oberfläche (docs/architektur.md)"
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -39,6 +46,7 @@ ignore-decorators = ["typing.override", "PyQt6.QtCore.pyqtSlot"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
+"!src/{grundrechner,branchenmodule,database,modulregister,auslieferung}/*" = ["TID251"]
 
 [tool.mypy]
 python_version = "3.13"

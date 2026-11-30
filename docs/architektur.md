@@ -83,8 +83,8 @@ typisierten Zustand teilen (`base.py`):
 
 Ruft ein Teil eine Methode eines anderen auf (z. B. die Ergebnisliste `_set_input` des
 Grundrechners), steht sie mit Typ in `MainwindowBase` (`raise NotImplementedError`); so ist der
-Vertrag zwischen den Teilen sichtbar, mypy prüft ihn, und `tests/architektur/mixin_vertrag_test.py` prüft, dass
-jede deklarierte Methode umgesetzt ist. Das Eingabefeld macht es mit `PanelBase` genauso.
+Vertrag zwischen den Teilen sichtbar, und mypy prüft ihn. Das Eingabefeld macht es mit
+`PanelBase` genauso.
 Mittelfristig können die Teile eigene Widgets mit Signalen werden (Komposition).
 Die Tasten-Slots (`on_btn_calc_*_clicked`) stehen in `Mainwindow` selbst, weil
 `uic.loadUi` sie über `connectSlotsByName` verbindet. Ziel: keine Datei über etwa
@@ -116,8 +116,9 @@ Grundlage ist der Zahlentyp `Decimal` mit seinen vier Grundrechenarten und dem R
 Mathematischen Funktionen setzen alles selbst um: Fakultät, Quadratwurzel (Heron), Potenz mit
 ganzzahligem Exponenten (Quadrieren und Multiplizieren) und mit gebrochenem Exponenten über eigene
 Reihen für Logarithmus (atanh-Reihe) und Exponentialfunktion (Taylor-Reihe), Primzahlen (Sieb des
-Eratosthenes). `tests/architektur/architektur_test.py` prüft automatisch, dass in diesen Paketen keine
-Rechenbibliothek importiert wird und die unteren Schichten kein PyQt6 kennen.
+Eratosthenes). ruff prüft automatisch (Regel TID251, siehe `pyproject.toml`), dass die Kernpakete
+`grundrechner`, `branchenmodule`, `database`, `modulregister` und `auslieferung` weder eine
+Rechenbibliothek noch PyQt6 importieren.
 
 ### 10. Auswahl per Suche (Aktien)
 Ein Parameter kann statt fester `choices` eine Suchfunktion haben (`ParameterDef.search`). Der

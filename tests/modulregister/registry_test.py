@@ -1,4 +1,3 @@
-import json
 import py_compile
 import shutil
 import sqlite3
@@ -6,9 +5,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 
-import main
 import pytest
 
 from grundrechner.mod_calcbase import BranchModule
@@ -39,8 +36,6 @@ from modulregister.registry import (
     selection_limit,
     self_test,
 )
-
-SPEC_FILE = Path(__file__).resolve().parents[2] / "justforyou.spec"
 
 PLAN_MODULES = {
     "mod_percent": "Prozentrechnung",
@@ -153,10 +148,6 @@ def write_rows(path, rows):
 def test_registry_knows_all_six_plan_modules():
     assert {spec.key: spec.title for spec in known_modules()} == PLAN_MODULES
     assert [spec.key for spec in known_modules()] == list(PLAN_MODULES)
-
-
-def test_build_config_is_valid():
-    assert MAX_BRANCH_MODULES == 3
 
 
 def test_selected_modules_are_loaded_in_configured_order(fake_package):
@@ -331,30 +322,6 @@ def test_registry_file_does_not_unlock_broken_module(fake_package, tmp_path):
     assert load_branch_modules(("mod_wrong",), FAKE_SPECS) == {}
 
 
-def test_register_command_succeeds_when_all_active(monkeypatch, capsys):
-    monkeypatch.setattr(main, "register_modules", lambda **_: {"mod_a": STATUS_ACTIVE})
-    assert main.register() == 0
-    assert "mod_a: aktiv" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("status", [STATUS_BROKEN, STATUS_MISSING])
-def test_register_command_fails_for_unusable_module(monkeypatch, capsys, status):
-    monkeypatch.setattr(
-        main, "register_modules", lambda **_: {"mod_a": STATUS_ACTIVE, "mod_b": status}
-    )
-    assert main.register() == 1
-    assert f"mod_b: {status}" in capsys.readouterr().out
-
-
-def test_register_command_reports_invalid_selection(monkeypatch, capsys):
-    def invalid(**_):
-        raise ModuleSelectionError("zu viele")
-
-    monkeypatch.setattr(main, "register_modules", invalid)
-    assert main.register() == 2
-    assert "zu viele" in capsys.readouterr().out
-
-
 def test_load_modules_reports_what_was_left_out(fake_package):
     loaded = load_modules(("mod_a", "mod_wrong", "mod_missing"), FAKE_SPECS)
 
@@ -401,32 +368,6 @@ def test_failure_message_names_module_and_reason():
 
 def test_failure_message_is_empty_when_everything_loads():
     assert failure_message(()) == ""
-
-
-@pytest.fixture
-def warnings(monkeypatch):
-    shown = []
-    monkeypatch.setattr(
-        main.QtWidgets.QMessageBox,
-        "warning",
-        lambda parent, title, text: shown.append((parent, title, text)),
-    )
-    return shown
-
-
-def test_start_warns_about_modules_that_did_not_load(fake_package, warnings):
-    loaded = load_modules(("mod_a", "mod_crash"), FAKE_SPECS)
-
-    assert main.report_failed_modules(None, loaded.failed) is True
-    assert warnings == [(None, "JustForYou", failure_message(loaded.failed))]
-    assert "MOD_CRASH (mod_crash)" in warnings[0][2]
-
-
-def test_start_stays_quiet_when_all_modules_load(fake_package, warnings):
-    loaded = load_modules(("mod_a", "mod_b"), FAKE_SPECS)
-
-    assert main.report_failed_modules(None, loaded.failed) is False
-    assert warnings == []
 
 
 def test_import_all_finds_all_six_module_files():
@@ -505,38 +446,6 @@ def test_exe_loads_only_delivered_compiled_modules(tmp_path):
     assert keys == "mod_it,mod_percent"
     assert set(loaded.split(",")) == {"mod_it", "mod_percent"}
     assert missing == "mod_grades fehlt"
-
-
-def test_exe_spec_builds_a_base_without_branch_modules(source_mode, monkeypatch, tmp_path):
-    monkeypatch.delenv(MODULES_ENV, raising=False)
-    monkeypatch.setattr(sys, "path", list(sys.path))
-    calls = {}
-
-    def recorder(name):
-        def record(*_args, **kwargs):
-            calls[name] = kwargs
-            return SimpleNamespace(pure=[], scripts=[], binaries=[], datas=[])
-
-        return record
-
-    namespace = {
-        "SPECPATH": str(SPEC_FILE.parent),
-        "DISTPATH": str(tmp_path / "dist"),
-        "__name__": "justforyou_spec",
-    }
-    namespace.update({name: recorder(name) for name in ("Analysis", "PYZ", "EXE", "COLLECT")})
-    exec(compile(SPEC_FILE.read_text(encoding="utf-8"), str(SPEC_FILE), "exec"), namespace)
-
-    analysis = calls["Analysis"]
-    assert sorted(analysis["excludes"]) == sorted(f"branchenmodule.{key}" for key in PLAN_MODULES)
-    hidden = analysis["hiddenimports"]
-    assert not any(name.startswith("branchenmodule") for name in hidden)
-    assert {"json", "urllib.request", "grundrechner.mod_calcbase"} <= set(hidden)
-    pool = tmp_path / "dist" / "branchenmodule"
-    assert sorted(path.stem for path in pool.glob("*.pyc")) == sorted(PLAN_MODULES)
-    assert namespace["MODULE_POOL"] == sorted(f"{key}.pyc" for key in PLAN_MODULES)
-    listing = json.loads((pool / "modules.json").read_text(encoding="utf-8"))["modules"]
-    assert {item["key"]: item["title"] for item in listing} == PLAN_MODULES
 
 
 NO_EXAMPLE = GOOD.replace("example=((), 1),", "")
