@@ -3,6 +3,16 @@ import os
 import pytest
 from PyQt6 import QtGui, QtWidgets
 
+from auslieferung.schemes import (
+    DARK,
+    DEFAULT_SCHEME,
+    LIGHT,
+    SCHEMES,
+    contrast_ratio,
+    key_colors,
+    schemes_for,
+    text_color_for,
+)
 from mainwindow.appearance_dialog import (
     MAX_FONT_SIZE,
     MIN_FONT_SIZE,
@@ -10,15 +20,14 @@ from mainwindow.appearance_dialog import (
     AppearanceDialog,
     checked_appearance,
     clamp_font_size,
-    contrast_ratio,
     preview_stylesheet,
-    text_color_for,
 )
 
 ACCEPTED = QtWidgets.QDialog.DialogCode.Accepted
 REJECTED = QtWidgets.QDialog.DialogCode.Rejected
-START = Appearance("Arial", 14, "#1c1c1c")
-DEFAULTS = Appearance("Verdana", 10, "#000000")
+START = Appearance("Arial", 14, "blau")
+DEFAULTS = Appearance("Verdana", 10, DEFAULT_SCHEME)
+ORANGE = SCHEMES[0]
 
 
 @pytest.fixture(scope="module")
@@ -71,16 +80,23 @@ def test_clamp_font_size():
     assert clamp_font_size(18) == 18
 
 
-def test_checked_appearance_repairs_size_and_color(qt_app):
+def test_checked_appearance_repairs_size_and_scheme(qt_app):
     assert checked_appearance(Appearance("Arial", 50, "kaputt")) == Appearance(
-        "Arial", MAX_FONT_SIZE, "#000000"
+        "Arial", MAX_FONT_SIZE, DEFAULT_SCHEME
     )
-    assert checked_appearance(Appearance(" ", 12, "#abcdef")).family
+    assert checked_appearance(Appearance(" ", 12, "blau")).family
+
+
+def test_checked_appearance_keeps_only_released_schemes(qt_app):
+    released = schemes_for(["rot", "blau"])
+
+    assert checked_appearance(Appearance("Arial", 12, "blau"), released).scheme == "blau"
+    assert checked_appearance(Appearance("Arial", 12, "orange"), released).scheme == "rot"
 
 
 def test_preview_stylesheet_scales_with_the_font_size():
-    small = preview_stylesheet(Appearance("Arial", 10, "#FFFFFF"))
-    large = preview_stylesheet(Appearance("Arial", 20, "#FFFFFF"))
+    small = preview_stylesheet(Appearance("Arial", 10), ORANGE, LIGHT)
+    large = preview_stylesheet(Appearance("Arial", 20), ORANGE, LIGHT)
     assert "font-size: 10pt" in small
     assert "font-size: 20pt" in large
     assert "font-size: 28px" in small
@@ -88,34 +104,75 @@ def test_preview_stylesheet_scales_with_the_font_size():
     assert "color: #000000" in small
 
 
+@pytest.mark.parametrize("theme", [DARK, LIGHT])
+def test_preview_stylesheet_shows_background_and_accent_of_the_scheme(theme):
+    scheme = schemes_for(["nachtblau"])[0]
+    sheet = preview_stylesheet(Appearance("Arial", 10, scheme.key), scheme, theme)
+    accent = key_colors(scheme.accent(theme))
+
+    assert f"background: {scheme.background(theme)};" in sheet
+    assert f'[role="op"] {{ color: {accent.label}; background: {accent.base}; }}' in sheet
+    assert "#FF9F0A" not in sheet
+
+
 def test_dialog_shows_current_appearance(dialog):
     assert dialog.windowTitle() == "Darstellung"
-    assert dialog.appearance() == Appearance("Arial", 14, "#1C1C1C")
-    assert dialog.defaults() == Appearance("Verdana", 10, "#000000")
+    assert dialog.appearance() == Appearance("Arial", 14, "blau")
+    assert dialog.defaults() == Appearance("Verdana", 10, DEFAULT_SCHEME)
     assert dialog.spn_size.minimum() == MIN_FONT_SIZE
     assert dialog.spn_size.maximum() == MAX_FONT_SIZE
-    assert dialog.lbl_background.text() == "#1C1C1C"
+    assert dialog.cmb_scheme.currentText() == "Blau"
     assert "font-size: 14pt" in dialog.frm_preview.styleSheet()
     assert "Übernehmen" in dialog.lbl_preview_hint.text()
 
 
-def test_choices_change_only_the_preview(dialog, monkeypatch):
-    monkeypatch.setattr(
-        QtWidgets.QColorDialog, "getColor", lambda *args: QtGui.QColor("#336699")
-    )
+def test_dialog_offers_all_schemes_without_a_color_picker(dialog):
+    titles = [dialog.cmb_scheme.itemText(i) for i in range(dialog.cmb_scheme.count())]
+
+    assert titles == [scheme.title for scheme in SCHEMES]
+    assert all(not dialog.cmb_scheme.itemIcon(i).isNull() for i in range(len(titles)))
+    assert dialog.findChildren(QtWidgets.QColorDialog) == []
+    assert not hasattr(dialog, "btn_background")
+
+
+def test_dialog_offers_only_released_schemes(qt_app):
+    released = schemes_for(["gruen", "rot"])
+    created = AppearanceDialog(Appearance("Arial", 12, "blau"), DEFAULTS, schemes=released)
+    try:
+        titles = [created.cmb_scheme.itemText(i) for i in range(created.cmb_scheme.count())]
+        assert titles == ["Grün", "Rot"]
+        assert created.appearance().scheme == "gruen"
+        assert created.defaults().scheme == "gruen"
+        with pytest.raises(ValueError, match="nicht freigegeben"):
+            created.set_scheme("blau")
+    finally:
+        created.deleteLater()
+
+
+def test_choices_change_only_the_preview(dialog):
     app_font = QtWidgets.QApplication.font()
     dialog_sheet = dialog.styleSheet()
     dialog.spn_size.setValue(20)
     dialog.cmb_font.currentFontChanged.emit(QtGui.QFont("Verdana"))
-    dialog.btn_background.click()
+    dialog.cmb_scheme.setCurrentIndex(dialog.cmb_scheme.findData("gruen"))
 
-    assert dialog.appearance() == Appearance("Verdana", 20, "#336699")
+    assert dialog.appearance() == Appearance("Verdana", 20, "gruen")
     preview = dialog.frm_preview.styleSheet()
     assert "font-size: 20pt" in preview
-    assert "background: #336699" in preview
-    assert "color: #FFFFFF" in preview
+    assert key_colors(schemes_for(["gruen"])[0].dark_accent).base in preview
     assert QtWidgets.QApplication.font() == app_font
     assert dialog.styleSheet() == dialog_sheet
+
+
+def test_light_theme_previews_the_light_half(qt_app):
+    created = AppearanceDialog(Appearance("Arial", 12, DEFAULT_SCHEME), DEFAULTS, theme=LIGHT)
+    try:
+        preview = created.frm_preview.styleSheet()
+        assert f"background: {ORANGE.light_background};" in preview
+        assert ORANGE.light_accent in preview
+        assert "color: #000000" in preview
+    finally:
+        created.deleteLater()
 
 
 def test_apply_accepts(dialog):
@@ -133,13 +190,15 @@ def test_cancel_rejects(dialog):
 
 def test_reset_puts_defaults_into_the_preview(dialog):
     dialog.spn_size.setValue(30)
-    dialog.set_background("#FFFFFF")
+    dialog.set_scheme("rot")
     dialog.btn_reset.click()
 
-    assert dialog.appearance() == Appearance(DEFAULTS.family, 10, "#000000")
+    assert dialog.appearance() == Appearance(DEFAULTS.family, 10, DEFAULT_SCHEME)
     assert dialog.spn_size.value() == 10
-    assert dialog.lbl_background.text() == "#000000"
-    assert "font-size: 10pt" in dialog.frm_preview.styleSheet()
+    assert dialog.cmb_scheme.currentText() == "Orange"
+    preview = dialog.frm_preview.styleSheet()
+    assert "font-size: 10pt" in preview
+    assert ORANGE.dark_accent in preview
     assert dialog.isVisible()
 
 
@@ -150,31 +209,17 @@ def test_size_is_limited_to_range(dialog):
     assert dialog.appearance().size == MIN_FONT_SIZE
 
 
-def test_cancelled_color_dialog_keeps_background(dialog, monkeypatch):
-    monkeypatch.setattr(QtWidgets.QColorDialog, "getColor", lambda *args: QtGui.QColor())
-    dialog.btn_background.click()
-
-    assert dialog.appearance().background == "#1C1C1C"
-
-
-def test_light_background_gets_dark_text(dialog):
-    dialog.set_background("#ffffff")
-
-    assert dialog.appearance().background == "#FFFFFF"
-    assert "color: #000000" in dialog.frm_preview.styleSheet()
-
-
-def test_invalid_start_color_falls_back_to_black(qt_app):
+def test_invalid_start_scheme_falls_back_to_the_default(qt_app):
     created = AppearanceDialog(Appearance("Arial", 50, "kaputt"), DEFAULTS)
     try:
-        assert created.appearance() == Appearance("Arial", MAX_FONT_SIZE, "#000000")
+        assert created.appearance() == Appearance("Arial", MAX_FONT_SIZE, DEFAULT_SCHEME)
     finally:
         created.deleteLater()
 
 
 @pytest.mark.parametrize("points", [24, 32])
 def test_buttons_are_not_cut_with_large_font(qt_app, points):
-    created = AppearanceDialog(Appearance("Arial", points, "#000000"), DEFAULTS)
+    created = AppearanceDialog(Appearance("Arial", points), DEFAULTS)
     created.setStyleSheet(f"QWidget {{ font-size: {points}pt; }}")
     created.show()
     try:

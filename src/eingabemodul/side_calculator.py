@@ -19,7 +19,6 @@ from grundrechner.mod_calcbase import CalculatorError, format_number, format_pla
 NR_PREFIX = "NR: "
 TAKE_TIP = "Ergebnis in das Eingabefeld übernehmen"
 SIDE_STYLE = (
-    "\nQDialog#dlg_side_calculator { border: 2px solid #FF9F0A; }"
     "\nQPushButton#btn_discard, QPushButton#btn_take { border-radius: 14px; padding: 0px 16px; }"
 )
 DIGITS = "0123456789"
@@ -75,7 +74,8 @@ class SideCalculatorDialog(QtWidgets.QDialog):
     Nebenrechnung mit dem Grundrechner in einem rahmenlosen Fenster.
 
     Ohne Titelleiste lässt es sich nicht verschieben; der Titel steht im
-    Fenster selbst. Esc oder „Verwerfen“ schließt es.
+    Fenster selbst. Esc oder „Verwerfen“ schließt es. Den Rahmen in der
+    Akzentfarbe des Farbschemas setzt ``ui/retro.qss`` des Hauptfensters.
 
     Jede gültige Berechnung meldet ``on_calculation(NR_PREFIX + ausdruck, ergebnis)``,
     damit sie in der Ergebnisliste erscheint, auch wenn danach verworfen wird.

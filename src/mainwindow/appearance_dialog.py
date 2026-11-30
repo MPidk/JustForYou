@@ -1,19 +1,25 @@
-"""Darstellungsdialog: Schriftart, Schriftgröße und Hintergrundfarbe (Kap. 7.2)."""
+"""Darstellungsdialog: Schriftart, Schriftgröße und Farbschema (Kap. 7.2)."""
 
-import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from PyQt6 import QtCore, QtGui, QtWidgets, uic
 
+from auslieferung.schemes import (
+    DARK,
+    DEFAULT_SCHEME,
+    SCHEMES,
+    ColorScheme,
+    key_colors,
+    scheme_or_default,
+    text_color_for,
+)
 from eingabemodul.widgets import SOFT_HYPHEN, ButtonGrid, make_button, make_key
 
 MIN_FONT_SIZE = 10
 MAX_FONT_SIZE = 32
 BASE_FONT_SIZE = 10
-BLACK = "#000000"
-WHITE = "#FFFFFF"
-HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 PREVIEW_TEXT = "Zinssatz 10 % · Rate 1054,99 € · 0123456789"
 PREVIEW_DISPLAY = "1054,99"
 PREVIEW_KEYS = (
@@ -27,16 +33,18 @@ DISPLAY_FONT = "DSEG7 Classic"
 DISPLAY_PIXELS = 28
 KEY_PIXELS = 26
 BUTTON_PIXELS = 17
+SWATCH_PIXELS = 20
+SWATCH_FRAME = "#808080"
 UI_FILE = Path(__file__).resolve().parent / "ui" / "appearance_dialog.ui"
 
 
 @dataclass(frozen=True)
 class Appearance:
-    """Darstellung aller Fenster: Schriftfamilie, Schriftgröße in pt, Hintergrund als #RRGGBB."""
+    """Darstellung aller Fenster: Schriftfamilie, Schriftgröße in pt, Schlüssel des Farbschemas."""
 
     family: str
     size: int
-    background: str
+    scheme: str = DEFAULT_SCHEME
 
 
 def clamp_font_size(size: int) -> int:
@@ -44,46 +52,19 @@ def clamp_font_size(size: int) -> int:
     return max(MIN_FONT_SIZE, min(MAX_FONT_SIZE, int(size)))
 
 
-def normalize_color(color: str) -> str:
-    """Prüft eine Farbe im Format #RRGGBB und gibt sie in Großbuchstaben zurück."""
-    if HEX_COLOR.fullmatch(color.strip()) is None:
-        raise ValueError(f"Farbe muss als #RRGGBB angegeben werden, nicht {color!r}.")
-    return color.strip().upper()
+def checked_appearance(
+    appearance: Appearance, schemes: Sequence[ColorScheme] = SCHEMES
+) -> Appearance:
+    """
+    Darstellung mit gültiger Größe und freigegebenem Farbschema.
 
-
-def relative_luminance(color: str) -> float:
-    """Relative Leuchtdichte nach WCAG 2 (0 = Schwarz, 1 = Weiß)."""
-    value = normalize_color(color)
-
-    def linear(channel: str) -> float:
-        share = int(channel, 16) / 255
-        return share / 12.92 if share <= 0.04045 else ((share + 0.055) / 1.055) ** 2.4
-
-    red, green, blue = linear(value[1:3]), linear(value[3:5]), linear(value[5:7])
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-
-
-def contrast_ratio(first: str, second: str) -> float:
-    """Kontrastverhältnis zweier Farben nach WCAG 2 (1 bis 21)."""
-    light, dark = sorted((relative_luminance(first), relative_luminance(second)), reverse=True)
-    return (light + 0.05) / (dark + 0.05)
-
-
-def text_color_for(background: str) -> str:
-    """Schwarz oder Weiß, je nachdem, was auf ``background`` besser lesbar ist."""
-    if contrast_ratio(background, BLACK) >= contrast_ratio(background, WHITE):
-        return BLACK
-    return WHITE
-
-
-def checked_appearance(appearance: Appearance) -> Appearance:
-    """Darstellung mit gültiger Größe und Farbe; leere Schriftart wird die aktuelle Schrift."""
+    Eine leere Schriftart wird die aktuelle Schrift; ein nicht freigegebenes
+    Schema wird das Standardschema bzw. das erste freigegebene
+    (``scheme_or_default``).
+    """
     family = appearance.family.strip() or QtWidgets.QApplication.font().family()
-    try:
-        background = normalize_color(appearance.background)
-    except ValueError:
-        background = BLACK
-    return Appearance(family, clamp_font_size(appearance.size), background)
+    scheme = scheme_or_default(appearance.scheme, schemes).key
+    return Appearance(family, clamp_font_size(appearance.size), scheme)
 
 
 def _pixels(base: int, size: int) -> int:
@@ -95,16 +76,18 @@ def _family(family: str) -> str:
     return family.replace('"', "").replace("\\", "").replace(";", "").strip() or "sans-serif"
 
 
-def preview_stylesheet(appearance: Appearance) -> str:
+def preview_stylesheet(appearance: Appearance, scheme: ColorScheme, theme: str = DARK) -> str:
     """
     Stylesheet nur für den Vorschaubereich des Dialogs.
 
-    Hintergrund, Schriftart und Schriftgröße wirken hier so, wie sie nach
-    „Übernehmen“ im Programm wirken; Größen in px wachsen im selben Verhältnis
-    mit wie im Hauptfenster (10 pt = 100 %).
+    Hintergrund und Akzent des Farbschemas (für ``theme``), Schriftart und
+    Schriftgröße wirken hier so, wie sie nach „Übernehmen“ im Programm wirken;
+    Größen in px wachsen im selben Verhältnis mit wie im Hauptfenster
+    (10 pt = 100 %).
     """
-    background = normalize_color(appearance.background)
+    background = scheme.background(theme)
     text = text_color_for(background)
+    accent = key_colors(scheme.accent(theme))
     family = _family(appearance.family)
     display_family = DISPLAY_FONT if DISPLAY_FONT in QtGui.QFontDatabase.families() else family
     size = clamp_font_size(appearance.size)
@@ -114,34 +97,52 @@ def preview_stylesheet(appearance: Appearance) -> str:
         f'QFrame#frm_preview QLabel {{ font-family: "{family}"; font-size: {size}pt;'
         f" color: {text}; background: transparent; border: none; }}\n"
         f'QFrame#frm_preview QLabel#lbl_preview_display {{ font-family: "{display_family}";'
-        f" font-size: {_pixels(DISPLAY_PIXELS, size)}px; color: #FF9F0A; background: #000000;"
-        " border: 3px solid #000000; border-bottom-color: #3D3D3D; border-radius: 12px;"
-        " padding: 6px 12px; }\n"
+        f" font-size: {_pixels(DISPLAY_PIXELS, size)}px; color: {accent.base};"
+        " background: #000000; border: 3px solid #000000; border-bottom-color: #3D3D3D;"
+        " border-radius: 12px; padding: 6px 12px; }\n"
         f'QFrame#frm_preview QPushButton {{ font-family: "{family}";'
         f" font-size: {_pixels(KEY_PIXELS, size)}px; font-weight: 500; color: #FFFFFF;"
         " background: #333333; border: 2px solid #0A0A0A; border-radius: 12px;"
         " padding: 0px 6px; }\n"
-        'QFrame#frm_preview QPushButton[role="op"] { color: #1C1C1C; background: #FF9F0A; }\n'
+        f'QFrame#frm_preview QPushButton[role="op"] {{ color: {accent.label};'
+        f" background: {accent.base}; }}\n"
         "QFrame#frm_preview QPushButton#btn_preview_tool"
-        f" {{ font-size: {_pixels(BUTTON_PIXELS, size)}px; color: #FF9F0A; font-weight: 600; }}"
+        f" {{ font-size: {_pixels(BUTTON_PIXELS, size)}px; color: {accent.base};"
+        " font-weight: 600; }"
     )
+
+
+def scheme_icon(scheme: ColorScheme, theme: str) -> QtGui.QIcon:
+    """Farbfeld für die Auswahlliste: Fensterhintergrund mit Punkt in der Akzentfarbe."""
+    pixmap = QtGui.QPixmap(SWATCH_PIXELS, SWATCH_PIXELS)
+    pixmap.fill(QtGui.QColor(scheme.background(theme)))
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.setPen(QtGui.QColor(SWATCH_FRAME))
+    painter.drawRect(0, 0, SWATCH_PIXELS - 1, SWATCH_PIXELS - 1)
+    painter.setBrush(QtGui.QColor(scheme.accent(theme)))
+    painter.drawEllipse(4, 4, SWATCH_PIXELS - 8, SWATCH_PIXELS - 8)
+    painter.end()
+    return QtGui.QIcon(pixmap)
 
 
 class AppearanceDialog(QtWidgets.QDialog):
     """
-    Dialog für Schriftart, Schriftgröße (10–32 pt) und Hintergrundfarbe.
+    Dialog für Schriftart, Schriftgröße (10–32 pt) und Farbschema.
 
-    Jede Auswahl ändert nur den Vorschaubereich im Dialog. „Zurücksetzen“ setzt
-    die Felder auf ``defaults`` (ebenfalls nur in der Vorschau), „Übernehmen“
-    schließt mit Accepted, „Abbrechen“ mit Rejected. Das Hauptfenster wendet
+    Zur Wahl stehen nur die freigegebenen Farbschemata ``schemes`` (bei der
+    Auslieferung höchstens vier); ``theme`` (Hell/Dunkel) bestimmt, welche
+    Hälfte der Schemata Auswahlliste und Vorschau zeigen. Jede Auswahl ändert
+    nur den Vorschaubereich im Dialog. „Zurücksetzen“ setzt die Felder auf
+    ``defaults`` (ebenfalls nur in der Vorschau), „Übernehmen“ schließt mit
+    Accepted, „Abbrechen“ mit Rejected. Das Hauptfenster wendet
     ``appearance()`` erst nach Accepted an.
     """
 
     lay_dialog: QtWidgets.QVBoxLayout
     cmb_font: QtWidgets.QFontComboBox
     spn_size: QtWidgets.QSpinBox
-    lbl_background: QtWidgets.QLabel
-    lay_color_row: QtWidgets.QHBoxLayout
+    cmb_scheme: QtWidgets.QComboBox
     frm_preview: QtWidgets.QFrame
     lay_preview: QtWidgets.QVBoxLayout
     lbl_preview: QtWidgets.QLabel
@@ -153,37 +154,38 @@ class AppearanceDialog(QtWidgets.QDialog):
         appearance: Appearance,
         defaults: Appearance,
         parent: QtWidgets.QWidget | None = None,
+        *,
+        schemes: Sequence[ColorScheme] = SCHEMES,
+        theme: str = DARK,
     ) -> None:
         super().__init__(parent)
-        self._defaults = checked_appearance(defaults)
-        start = checked_appearance(appearance)
+        self._schemes = tuple(schemes)
+        self._theme = theme
+        self._defaults = checked_appearance(defaults, self._schemes)
+        start = checked_appearance(appearance, self._schemes)
         self._family = start.family
-        self._background = start.background
         self._build(start)
         self._update_preview()
         self.cmb_font.currentFontChanged.connect(self._font_changed)
-        self.spn_size.valueChanged.connect(self._size_changed)
+        self.spn_size.valueChanged.connect(self._update_preview)
+        self.cmb_scheme.currentIndexChanged.connect(self._update_preview)
 
     def _build(self, appearance: Appearance) -> None:
         """
         Aufbau aus ``ui/appearance_dialog.ui``.
 
-        Die Vorschautasten und die Schaltflächen-Raster (``ButtonGrid``) entstehen
-        hier im Code und kommen in die dafür vorgesehenen Layouts der .ui-Datei.
+        Die Einträge der Schema-Auswahl, die Vorschautasten und die
+        Schaltflächen-Raster (``ButtonGrid``) entstehen hier im Code und kommen
+        in die dafür vorgesehenen Widgets und Layouts der .ui-Datei.
         """
         uic.loadUi(str(UI_FILE), self)
         self.cmb_font.setCurrentFont(QtGui.QFont(appearance.family))
         self.spn_size.setRange(MIN_FONT_SIZE, MAX_FONT_SIZE)
         self.spn_size.setValue(appearance.size)
-
-        self.grd_background = ButtonGrid("grd_background", 1)
-        self.btn_background = make_button("btn_background", "Farbe wählen …")
-        self.btn_background.setAutoDefault(False)
-        self.btn_background.clicked.connect(self.choose_background)
-        self.grd_background.add_button(self.btn_background)
-        self.lay_color_row.addWidget(self.grd_background)
-        self.lay_color_row.setStretch(0, 1)
-        self.lay_color_row.setStretch(1, 1)
+        self.cmb_scheme.setIconSize(QtCore.QSize(SWATCH_PIXELS, SWATCH_PIXELS))
+        for scheme in self._schemes:
+            self.cmb_scheme.addItem(scheme_icon(scheme, self._theme), scheme.title, scheme.key)
+        self.cmb_scheme.setCurrentIndex(self.cmb_scheme.findData(appearance.scheme))
         self._build_preview()
 
         self.grd_buttons = ButtonGrid("grd_buttons", 3)
@@ -228,7 +230,11 @@ class AppearanceDialog(QtWidgets.QDialog):
 
     def appearance(self) -> Appearance:
         """Die gewählte Darstellung (gilt erst nach „Übernehmen“ für das Programm)."""
-        return Appearance(self._family, self.spn_size.value(), self._background)
+        return Appearance(self._family, self.spn_size.value(), self.scheme().key)
+
+    def scheme(self) -> ColorScheme:
+        """Das gewählte Farbschema."""
+        return self._schemes[max(0, self.cmb_scheme.currentIndex())]
 
     def defaults(self) -> Appearance:
         """Die Standarddarstellung (für „Zurücksetzen“)."""
@@ -242,41 +248,29 @@ class AppearanceDialog(QtWidgets.QDialog):
         self._family = family
         self._update_preview()
 
-    def set_background(self, color: str) -> None:
-        """Hintergrundfarbe setzen und die Vorschau aktualisieren."""
-        self._background = normalize_color(color)
-        self._update_preview()
+    def set_scheme(self, key: str) -> None:
+        """Freigegebenes Farbschema auswählen; die Vorschau folgt über das Signal."""
+        index = self.cmb_scheme.findData(key)
+        if index < 0:
+            raise ValueError(f"Farbschema {key!r} ist nicht freigegeben.")
+        self.cmb_scheme.setCurrentIndex(index)
 
     def reset(self) -> None:
         """Felder auf die Standarddarstellung setzen; wirkt nur auf die Vorschau."""
         defaults = self._defaults
-        self.spn_size.blockSignals(True)
+        for widget in (self.spn_size, self.cmb_scheme):
+            widget.blockSignals(True)
         self.spn_size.setValue(defaults.size)
-        self.spn_size.blockSignals(False)
-        self._background = defaults.background
+        self.cmb_scheme.setCurrentIndex(self.cmb_scheme.findData(defaults.scheme))
+        for widget in (self.spn_size, self.cmb_scheme):
+            widget.blockSignals(False)
         self.set_family(defaults.family)
-
-    def choose_background(self) -> None:
-        """Hintergrundfarbe mit dem Farbdialog wählen."""
-        color = QtWidgets.QColorDialog.getColor(
-            QtGui.QColor(self._background), self, "Hintergrundfarbe wählen"
-        )
-        if color.isValid():
-            self.set_background(color.name())
 
     def _font_changed(self, font: QtGui.QFont) -> None:
         self._family = font.family()
         self._update_preview()
 
-    def _size_changed(self) -> None:
-        self._update_preview()
-
     def _update_preview(self) -> None:
-        current = self.appearance()
-        text = text_color_for(current.background)
-        self.lbl_background.setText(current.background)
-        self.lbl_background.setStyleSheet(
-            f"QLabel {{ background: {current.background}; color: {text};"
-            f" border: 1px solid #808080; border-radius: 8px; }}"
+        self.frm_preview.setStyleSheet(
+            preview_stylesheet(self.appearance(), self.scheme(), self._theme)
         )
-        self.frm_preview.setStyleSheet(preview_stylesheet(current))

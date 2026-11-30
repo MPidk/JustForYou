@@ -41,7 +41,7 @@ def make_window(app, tmp_path, monkeypatch):
     monkeypatch.setattr(mainwindow, "QSettings", isolated_settings)
     created = []
 
-    def make(modules=None, locked=False):
+    def make(modules=None, locked=False, schemes=None):
         connection = None
         if not locked:
             connection = sqlite3.connect(":memory:")
@@ -49,7 +49,7 @@ def make_window(app, tmp_path, monkeypatch):
             connection.executemany(
                 "INSERT INTO REF_BRANCHES (ID, BRANCH) VALUES (?, ?);", EXISTING_BRANCHES
             )
-        created.append(Mainwindow(connection, modules))
+        created.append(Mainwindow(connection, modules, schemes))
         return created[-1]
 
     yield make

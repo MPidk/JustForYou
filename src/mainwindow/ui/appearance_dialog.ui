@@ -88,28 +88,27 @@
       </widget>
      </item>
      <item row="2" column="0">
-      <widget class="QLabel" name="lbl_background_title">
+      <widget class="QLabel" name="lbl_scheme">
        <property name="text">
-        <string>Hintergrundfarbe:</string>
+        <string>Farbschema:</string>
+       </property>
+       <property name="buddy">
+        <cstring>cmb_scheme</cstring>
        </property>
       </widget>
      </item>
      <item row="2" column="1">
-      <layout class="QHBoxLayout" name="lay_color_row">
-       <item>
-        <widget class="QLabel" name="lbl_background">
-         <property name="minimumSize">
-          <size>
-           <width>0</width>
-           <height>40</height>
-          </size>
-         </property>
-         <property name="alignment">
-          <set>Qt::AlignCenter</set>
-         </property>
-        </widget>
-       </item>
-      </layout>
+      <widget class="QComboBox" name="cmb_scheme">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>40</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string>Hintergrund und Akzentfarbe für Hell und Dunkel</string>
+       </property>
+      </widget>
      </item>
     </layout>
    </item>

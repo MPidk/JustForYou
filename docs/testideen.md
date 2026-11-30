@@ -51,10 +51,11 @@ neu dazukommen. Jede Zeile: Was wird gemacht → was wird erwartet.
 - Ergebnis mit einem Wert → wie bisher groß in der Anzeige.
 
 ## Darstellung
-- Schriftart/Größe/Farbe im Dialog ändern → nur die Vorschau ändert sich, die App erst nach „Übernehmen“.
+- Schriftart/Größe/Farbschema im Dialog ändern → nur die Vorschau ändert sich, die App erst nach „Übernehmen“.
 - Abbrechen → App unverändert; Zurücksetzen → Standardwerte in der Vorschau.
 - 24 pt übernehmen → alle offenen Fenster sofort in 24 pt (/T90/), nach Neustart erhalten.
-- Sehr helle und sehr dunkle Hintergrundfarbe → Text bleibt lesbar (Kontrast).
+- Jedes Farbschema in Hell und Dunkel → Text, Akzentschrift und Tastenbeschriftung lesbar (Kontrast).
+- Nur freigegebene Farbschemata (höchstens 4) in der Auswahl; Hell/Dunkel behält das gewählte Schema.
 
 ## Fenster und Layout
 - Spaltenbreiten (Module, Rechner, Ergebnisliste) mit der Maus ändern → bleibt nach Neustart erhalten.

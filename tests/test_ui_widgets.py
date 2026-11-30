@@ -29,7 +29,7 @@ CASES = {
     "history_lock": (HistoryLock, history_lock.UI_FILE),
     "side_calculator": (SideCalculatorDialog, side_calculator.UI_FILE),
 }
-APPEARANCE = Appearance("Arial", 12, "#000000")
+APPEARANCE = Appearance("Arial", 12, "orange")
 
 
 def ui_objects(ui_file):

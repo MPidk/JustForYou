@@ -9,13 +9,14 @@ vom Pflichtenheft (v0.2, Kap. 9) abweichen. Es ergänzt das Pflichtenheft v0.3.
 mainwindow/        Startfenster (Qt)            ─┐
 eingabemodul/      Eingabefeld, Nebenrechnung (Qt) │  Oberfläche
 db_encryption/     Schloss vor der Ergebnisliste (Qt)─┘
-modulregister/     welche Module geladen werden   ─┐
+auslieferung/      Farbschemata der Auslieferung  ─┐
+modulregister/     welche Module geladen werden    │
 database/          Ablage, Ergebnisliste (SQL)     │  ohne Qt
 branchenmodule/    die sechs Fachmodule            │
 grundrechner/      Modulvertrag, Grundrechner      ─┘
 ```
 
-Regel: Die unteren vier Pakete importieren kein PyQt6. Rechnen, Prüfen und Speichern
+Regel: Die unteren fünf Pakete importieren kein PyQt6. Rechnen, Prüfen und Speichern
 lassen sich so ohne Oberfläche testen; die Oberfläche zeigt nur an und reicht Eingaben weiter.
 
 ## Entscheidungen
@@ -129,3 +130,15 @@ Bei festen Listen (30 Währungen) zeigt sie sofort die passenden Einträge, bei 
 sie nach einer kurzen Tipp-Pause im Thread-Pool an. Antworten auf veraltete Suchtexte werden
 verworfen, Treffer zwischengespeichert, und die Liste hat höchstens 50 Einträge, damit das
 Aufklappen schnell bleibt und die Oberfläche nie auf das Netz wartet.
+
+### 11. Farbschemata statt freier Hintergrundfarbe
+*Abweichung von Kap. 7.2 (Hintergrundfarbe frei wählbar).*
+Für die Auslieferung legt unser Kunde fest, welche Farbschemata seine Endkunden wählen dürfen
+(1 bis 4). Ein Farbschema (`auslieferung/schemes.py`, ohne Qt, damit es auch der Konfigurator
+nutzt) bestimmt für Dunkel und Hell je Fensterhintergrund und Akzentfarbe. Alle Abstufungen des
+Akzents (Verlauf und Hover der Tasten, Rand, lesbare Schrift auf Hell) leitet `key_colors` nach den
+Anteilen des ursprünglichen Orange ab; `ui/retro.qss` enthält dafür nur Platzhalter (`@KEY@`,
+`@LIGHT_KEY@` …), die `theme.stylesheet` füllt. Der Darstellungsdialog bietet eine Auswahlliste der
+freigegebenen Schemata statt des Farbdialogs; Hell/Dunkel wechselt nur die Hälfte des Schemas. Das
+Hauptfenster bekommt die freigegebenen Schlüssel über `Mainwindow(..., schemes=...)`; ohne Angabe
+(Entwicklung) stehen alle zur Wahl. Standard ist „Orange“, das wie bisher aussieht.
