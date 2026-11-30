@@ -413,3 +413,54 @@ def test_konfigurator_spec_bundles_base_pool_and_nsis(tmp_path, monkeypatch):
 def test_konfigurator_spec_needs_nsis(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="NSIS fehlt"):
         run_spec(tmp_path, monkeypatch, None)
+
+
+def add_custom(window, name="Firmenfarben", dark_accent="#00C2A8"):
+    window.tab_schemes.setCurrentIndex(1)
+    window.le_custom_name.setText(name)
+    for color_name, color in (("dark_background", "#101820"), ("dark_accent", dark_accent),
+                              ("light_background", "#fafafa"), ("light_accent", "#007A6C")):
+        window.set_custom_color(color_name, color)
+    return window.add_custom_scheme()
+
+
+def test_custom_tab_offers_free_rgb_colors(window):
+    assert window.tab_schemes.tabText(1) == "Benutzerdefiniert"
+    assert window.btn_dark_accent.text() == "#FF9F0A"
+    window.set_custom_color("light_background", "#fafafa")
+    assert window.btn_light_background.text() == "#FAFAFA"
+
+
+def test_custom_scheme_is_added_ticked_and_delivered(window):
+    assert add_custom(window) is True
+
+    box = window.scheme_boxes["eigen_1"]
+    assert box.isChecked() and box.isVisible()
+    fill(window, schemes=("blau",))
+    assert window.chosen_schemes() == ("eigen_1", "blau")
+    delivered = window.delivery()
+    assert delivered.custom[0].dark_accent == "#00C2A8"
+    assert [scheme.key for scheme in delivered.color_schemes()] == ["eigen_1", "blau"]
+
+
+def test_custom_scheme_counts_toward_the_limit(window):
+    for key in ("orange", "blau", "rot", "gruen"):
+        window.scheme_boxes[key].setChecked(True)
+
+    assert add_custom(window) is True
+    assert window.scheme_boxes["eigen_1"].isChecked() is False
+    assert window.scheme_boxes["eigen_1"].isEnabled() is False
+
+
+@pytest.mark.parametrize(
+    ("name", "dark_accent", "message"),
+    [
+        ("Blau", "#00C2A8", "gibt es schon"),
+        ("Dunkel", "#151F28", "Kontrast"),
+        ("", "#00C2A8", "Name"),
+    ],
+)
+def test_bad_custom_schemes_are_refused(window, name, dark_accent, message):
+    assert add_custom(window, name, dark_accent) is False
+    assert message in window.lbl_status.text()
+    assert "eigen_1" not in window.scheme_boxes

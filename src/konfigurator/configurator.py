@@ -12,7 +12,7 @@ mit; dann sind die Felder für Build-Ordner und NSIS ausgeblendet.
 import sys
 from pathlib import Path
 
-from PyQt6 import QtCore, QtWidgets, uic
+from PyQt6 import QtCore, QtGui, QtWidgets, uic
 
 from auslieferung.delivery import (
     Delivery,
@@ -21,7 +21,15 @@ from auslieferung.delivery import (
     checked_schemes,
     hash_password,
 )
-from auslieferung.schemes import DARK, MAX_SCHEMES, SCHEMES
+from auslieferung.schemes import (
+    CUSTOM_PREFIX,
+    DARK,
+    MAX_SCHEMES,
+    SCHEMES,
+    ColorScheme,
+    custom_scheme,
+    text_color_for,
+)
 from db_encryption.history_lock import password_problem
 from eingabemodul.widgets import set_state
 from konfigurator.build import (
@@ -41,12 +49,27 @@ from modulregister.build_config import MAX_BRANCH_MODULES
 UI_FILE = Path(__file__).resolve().parent / "ui" / "configurator.ui"
 WINDOW_FONT_SIZE = 10
 SCHEME_COLUMNS = 2
+CUSTOM_COLORS = (
+    ("dark_background", "Hintergrund im Dunkel-Modus"),
+    ("dark_accent", "Akzent im Dunkel-Modus"),
+    ("light_background", "Hintergrund im Hell-Modus"),
+    ("light_accent", "Akzent im Hell-Modus"),
+)
 BUILDING = "Installer wird erstellt … Das kann eine Minute dauern."
 NO_MODULES = "Im Build-Ordner liegen keine Branchenmodule (dist\\branchenmodule)."
 PROGRESS_STYLE = (
     "QProgressBar {{ background: #000000; color: #FFFFFF; border: 2px solid #333333;"
     " border-radius: 12px; text-align: center; font-weight: 600; }}\n"
     "QProgressBar::chunk {{ background: {accent}; border-radius: 10px; }}"
+)
+TAB_STYLE = (
+    "QTabWidget::pane {{ background: #000000; border: 1px solid #333333;"
+    " border-radius: 10px; top: -1px; }}\n"
+    "QWidget#page_templates, QWidget#page_custom {{ background: #000000; }}\n"
+    "QTabBar::tab {{ background: #1C1C1C; color: #A5A5A5; padding: 6px 16px;"
+    " border: 1px solid #333333; border-bottom: none;"
+    " border-top-left-radius: 8px; border-top-right-radius: 8px; }}\n"
+    "QTabBar::tab:selected {{ background: #000000; color: {accent}; font-weight: 600; }}"
 )
 
 
@@ -81,6 +104,14 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
     btn_build: QtWidgets.QPushButton
     lbl_dist: QtWidgets.QLabel
     lbl_makensis: QtWidgets.QLabel
+    tab_schemes: QtWidgets.QTabWidget
+    le_custom_name: QtWidgets.QLineEdit
+    btn_dark_background: QtWidgets.QPushButton
+    btn_dark_accent: QtWidgets.QPushButton
+    btn_light_background: QtWidgets.QPushButton
+    btn_light_accent: QtWidgets.QPushButton
+    btn_custom_add: QtWidgets.QPushButton
+    lay_custom_list: QtWidgets.QVBoxLayout
 
     def __init__(self, dist: Path | None = None, makensis: Path | None = None) -> None:
         super().__init__()
@@ -96,6 +127,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         self.progress = ProgressSignals(self)
         self.progress.changed.connect(self.show_progress)
         self.pgb_build.setStyleSheet(PROGRESS_STYLE.format(accent=SCHEMES[0].dark_accent))
+        self.tab_schemes.setStyleSheet(TAB_STYLE.format(accent=SCHEMES[0].dark_accent))
         self.pgb_build.hide()
         found = makensis if makensis is not None else default_makensis()
         self.le_dist.setText(str(dist or default_dist()))
@@ -105,6 +137,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         )
         self.le_output.setText(str(Path(desktop or Path.home()) / DEFAULT_OUTPUT))
         self._build_schemes()
+        self._build_custom()
         self.load_modules()
         self.le_dist.editingFinished.connect(self.load_modules)
         self.btn_dist.clicked.connect(self.choose_dist)
@@ -150,6 +183,72 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
     def _limit_modules(self) -> None:
         self._limit(self.module_boxes, MAX_BRANCH_MODULES)
 
+    def _build_custom(self) -> None:
+        """Reiter „Benutzerdefiniert“: vier freie Farben, Start mit den Farben von Orange."""
+        self.custom_schemes: dict[str, ColorScheme] = {}
+        start = SCHEMES[0]
+        self.custom_colors = {name: getattr(start, name) for name, _ in CUSTOM_COLORS}
+        for name, title in CUSTOM_COLORS:
+            button: QtWidgets.QPushButton = getattr(self, f"btn_{name}")
+            button.clicked.connect(lambda _on=False, n=name, t=title: self.choose_color(n, t))
+            self._show_color(name)
+        self.btn_custom_add.clicked.connect(self.add_custom_scheme)
+
+    def _show_color(self, name: str) -> None:
+        color = self.custom_colors[name]
+        button: QtWidgets.QPushButton = getattr(self, f"btn_{name}")
+        button.setText(color)
+        button.setStyleSheet(
+            f"QPushButton {{ background: {color}; color: {text_color_for(color)};"
+            " border: 2px solid #808080; border-radius: 10px; }"
+        )
+
+    def set_custom_color(self, name: str, color: str) -> None:
+        """Eine der vier Farben des eigenen Schemas setzen (#RRGGBB)."""
+        self.custom_colors[name] = QtGui.QColor(color).name().upper()
+        self._show_color(name)
+
+    def choose_color(self, name: str, title: str) -> None:
+        """Farbe mit dem Farbdialog wählen (beliebige RGB-Farbe)."""
+        color = QtWidgets.QColorDialog.getColor(
+            QtGui.QColor(self.custom_colors[name]), self, title
+        )
+        if color.isValid():
+            self.set_custom_color(name, color.name())
+
+    def add_custom_scheme(self) -> bool:
+        """
+        Eigenes Schema aus Name und vier Farben anlegen und gleich auswählen.
+
+        Es erscheint mit Farbfeld in der Liste unter dem Formular und zählt wie
+        eine Vorlage zu den höchstens ``MAX_SCHEMES`` Schemata.
+        """
+        titles = {scheme.title.lower() for scheme in (*SCHEMES, *self.custom_schemes.values())}
+        name = self.le_custom_name.text().strip()
+        if name.lower() in titles:
+            self.show_status(f"Ein Farbschema „{name}“ gibt es schon.", "error")
+            return False
+        key = f"{CUSTOM_PREFIX}{len(self.custom_schemes) + 1}"
+        try:
+            scheme = custom_scheme(key, name, *(self.custom_colors[n] for n, _ in CUSTOM_COLORS))
+        except ValueError as error:
+            self.show_status(str(error), "error")
+            return False
+        self.custom_schemes[key] = scheme
+        box = QtWidgets.QCheckBox(scheme.title)
+        box.setObjectName(f"cb_scheme_{key}")
+        box.setIcon(scheme_icon(scheme, DARK))
+        box.toggled.connect(lambda on, k=key: self._scheme_toggled(k, on))
+        self.scheme_boxes[key] = box
+        self.lay_custom_list.addWidget(box)
+        box.show()
+        full = len(self.scheme_order) >= MAX_SCHEMES
+        box.setChecked(not full)
+        self._limit(self.scheme_boxes, MAX_SCHEMES)
+        self.le_custom_name.clear()
+        self.show_status(f"Farbschema „{scheme.title}“ hinzugefügt.", "ok")
+        return True
+
     def _scheme_toggled(self, key: str, on: bool) -> None:
         if on and key not in self.scheme_order:
             self.scheme_order.append(key)
@@ -175,7 +274,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         """Was dem Bauen noch im Weg steht, oder None."""
         try:
             checked_modules(self.chosen_modules())
-            checked_schemes(self.chosen_schemes())
+            checked_schemes(self.chosen_schemes(), tuple(self.custom_schemes.values()))
         except DeliveryError as error:
             return str(error)
         password = password_problem(self.le_password.text(), self.le_password_confirm.text())
@@ -186,9 +285,13 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         return None
 
     def delivery(self) -> Delivery:
-        """Lieferung aus der Auswahl; das Passwort nur als Hash."""
+        """Lieferung aus der Auswahl (eigene Schemata mit ihren Farben); Passwort nur als Hash."""
+        chosen = self.chosen_schemes()
         return Delivery(
-            self.chosen_modules(), self.chosen_schemes(), hash_password(self.le_password.text())
+            self.chosen_modules(),
+            chosen,
+            hash_password(self.le_password.text()),
+            tuple(self.custom_schemes[key] for key in chosen if key in self.custom_schemes),
         )
 
     def start_build(self) -> bool:

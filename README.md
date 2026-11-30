@@ -110,6 +110,10 @@ Eine fehlerhafte Datei meldet der Start und beendet das Programm.
                    "salt": "<hex>", "hash": "<hex>"}
     }
 
+Eigene Farbschemata aus dem Konfigurator (Reiter „Benutzerdefiniert“, vier freie
+RGB-Farben) stehen zusätzlich mit allen Farben unter `custom_schemes`; ihre Schlüssel
+beginnen mit `eigen_` und zählen in `color_schemes` wie Vorlagen.
+
 Aus dem Quellcode lässt sich eine Lieferung mit `JFY_LIEFERUNG` nachstellen
 (Pfad zur Datei). Eine solche Datei erzeugt z. B.:
 
@@ -183,7 +187,8 @@ Ausgeliefert wird der Konfigurator als **eine** Datei
 `JustForYou-Konfigurator.exe`. Sie bringt Basis, Modulpool und NSIS mit; unser
 Kunde braucht weder Python noch NSIS. Beim Erstellen zeigt ein Balken den
 Fortschritt (Zusammenstellen, Packen, Komprimieren, etwa eine Minute); beim
-Endkunden zeigt die Installationsseite einen Balken und den aktuellen Schritt.
+Endkunden zeigt die Installationsseite einen Balken und den aktuellen Schritt. Läuft
+JustForYou noch, bitten Installer und Deinstaller zuerst, das Programm zu schließen.
 
     pyinstaller justforyou.spec
     $env:JFY_NSIS_DIR = "<Ordner mit makensis.exe>"

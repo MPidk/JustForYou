@@ -102,7 +102,9 @@ def main():
     if delivery is None:
         window = Mainwindow(None, loaded.modules)
     else:
-        window = Mainwindow(None, loaded.modules, delivery.schemes, delivery.password)
+        window = Mainwindow(
+            None, loaded.modules, delivery.color_schemes(), delivery.password
+        )
     window.show()
     report_failed_modules(window, loaded.failed)
 

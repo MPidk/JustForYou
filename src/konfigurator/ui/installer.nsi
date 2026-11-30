@@ -13,11 +13,16 @@ SetCompressor lzma
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 
-!define APP_NAME "JustForYou"
+;  APP_NAME lässt sich mit makensis /DAPP_NAME=... ändern (Tests installieren so getrennt
+;  von einer echten Installation: eigene Registry-Schlüssel, Verknüpfungen, Ordner).
+!ifndef APP_NAME
+  !define APP_NAME "JustForYou"
+!endif
 !define APP_EXE "JustForYou.exe"
 !define UNINSTALLER "Deinstallieren.exe"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\JustForYou"
-!define SETTINGS_KEY "Software\JustForYou"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
+!define SETTINGS_KEY "Software\${APP_NAME}"
+!define RUNNING_TEXT "JustForYou läuft noch. Bitte schließen Sie das Programm und klicken Sie auf „Wiederholen“."
 
 Name "${APP_NAME}"
 OutFile "@OUTPUT@"
@@ -35,7 +40,28 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "German"
 
+; Läuft JustForYou noch, lässt sich JustForYou.exe nicht zum Schreiben öffnen.
+; Dann klar auffordern, das Programm zu schließen, statt NSIS' Überschreib-Fehler.
+!macro DEFINE_ENSURE_CLOSED PREFIX
+Function ${PREFIX}EnsureClosed
+  check:
+    IfFileExists "$INSTDIR\${APP_EXE}" 0 done
+    ClearErrors
+    FileOpen $1 "$INSTDIR\${APP_EXE}" a
+    IfErrors running
+    FileClose $1
+    Goto done
+  running:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${RUNNING_TEXT}" /SD IDCANCEL IDRETRY check
+    Abort
+  done:
+FunctionEnd
+!macroend
+!insertmacro DEFINE_ENSURE_CLOSED ""
+!insertmacro DEFINE_ENSURE_CLOSED "un."
+
 Section "JustForYou"
+  Call EnsureClosed
   SetOutPath "$INSTDIR"
   SetDetailsPrint both
   DetailPrint "Programmdateien werden kopiert …"
@@ -63,6 +89,7 @@ Section "JustForYou"
 SectionEnd
 
 Section "Uninstall"
+  Call un.EnsureClosed
   Delete "$DESKTOP\${APP_NAME}.lnk"
   RMDir /r "$SMPROGRAMS\${APP_NAME}"
   RMDir /r "$INSTDIR\_internal"

@@ -27,8 +27,8 @@ from auslieferung.schemes import (
     DARK,
     LIGHT,
     ColorScheme,
+    resolve_schemes,
     scheme_or_default,
-    schemes_for,
     text_color_for,
 )
 from database.result_list import ResultList
@@ -107,10 +107,11 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
     ``BranchModule``, Reihenfolge = Reihenfolge der Seiten). Ohne Angabe
     werden alle vorhandenen Module gezeigt. Jedes Modul bringt seinen Namen für
     die Ergebnisliste selbst mit (``branch_name``); das Hauptfenster kennt
-    keine einzelnen Module. ``schemes`` sind die Schlüssel der freigegebenen
-    Farbschemata (bei der Auslieferung höchstens vier); ohne Angabe stehen alle
-    zur Wahl. ``password`` ist der Passwort-Hash aus der Lieferung; dann legt
-    der Endkunde kein eigenes Passwort fest (siehe ``HistoryLock``).
+    keine einzelnen Module. ``schemes`` sind die freigegebenen Farbschemata
+    (Schlüssel der Vorlagen oder eigene Schemata, bei der Auslieferung höchstens
+    vier); ohne Angabe stehen alle Vorlagen zur Wahl. ``password`` ist der
+    Passwort-Hash aus der Lieferung; dann legt der Endkunde kein eigenes
+    Passwort fest (siehe ``HistoryLock``).
     """
 
 
@@ -118,7 +119,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self,
         connection: sqlite.Connection | None,
         modules: dict[str, BranchModule] | None = None,
-        schemes: Sequence[str] | None = None,
+        schemes: Sequence[str | ColorScheme] | None = None,
         password: PasswordHash | None = None,
     ) -> None:
         super().__init__()
@@ -134,7 +135,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self.closed = False
         loaded = all_branch_modules() if modules is None else modules
         self.modules = dict(loaded)
-        self.schemes: tuple[ColorScheme, ...] = schemes_for(schemes)
+        self.schemes: tuple[ColorScheme, ...] = resolve_schemes(schemes)
         self.charts: dict[str, SeriesChart] = {}
         self.showMaximized()
 
