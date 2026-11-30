@@ -27,7 +27,7 @@ lassen sich so ohne Oberfläche testen; die Oberfläche zeigt nur an und reicht 
 `justforyou.spec` baut eine Basis-.exe **ohne** Branchenmodule und legt alle Module als
 `.pyc` in einen Modulpool (`dist/branchenmodule`). Ein Kunde erhält nur die gewählten
 Moduldateien (höchstens drei, /A10/) im Ordner `branchenmodule` neben der .exe; die
-Auswahl steht in `lieferung.json` (Entscheidung 11). In der .exe gilt als vorhanden, was
+Auswahl steht in `lieferung.json` (Entscheidung 12). In der .exe gilt als vorhanden, was
 in diesem Ordner liegt, und nur die gewählten davon werden geladen. **Grund:** Entry-Points
 brauchen Paket-Metadaten, die in einer PyInstaller-.exe nicht zuverlässig vorhanden sind.
 Mit einer Basis für alle Kunden muss nicht je Kunde gebaut werden (beim Kunden gibt es
