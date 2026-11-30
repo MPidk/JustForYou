@@ -160,7 +160,7 @@ Wartezeiten nach Fehlversuchen gelten weiter. `main.py` liest die Datei und reic
 Schemata und Hash weiter; ohne Datei (Quellcode, ältere .exe) bleibt alles wie bisher.
 `JFY_LIEFERUNG` stellt eine Lieferung im Quellcode nach.
 
-### 12. Konfigurator baut Installer mit NSIS
+### 13. Konfigurator baut Installer mit NSIS
 Unser Kunde bekommt ein Klickprogramm (`src/konfigurator`, Oberfläche aus `ui/configurator.ui`)
 statt fertiger Installer je Endkunde. Es kopiert die Basis aus `dist/JustForYou`, nur die gewählten
 `.pyc` aus dem Modulpool und `lieferung.json` in einen temporären Arbeitsordner und baut daraus
