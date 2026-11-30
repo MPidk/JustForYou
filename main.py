@@ -1,10 +1,17 @@
-"""Startpunkt von JustForYou: Module laden, Hauptfenster öffnen, --register-modules."""
+"""
+Startpunkt von JustForYou: Lieferung lesen, Module laden, Hauptfenster öffnen.
+
+Mit ``--register-modules`` werden nur die Module geprüft und protokolliert.
+Gibt es eine Lieferkonfiguration (``lieferung.json``), bestimmt sie Module,
+Farbschemata und das Passwort; sonst gilt die bisherige Auswahl.
+"""
 
 import sys
 from collections.abc import Sequence
 
 from PyQt6 import QtCore, QtWidgets
 
+from auslieferung.delivery import Delivery, DeliveryError, load_delivery
 from modulregister.registry import (
     STATUS_ACTIVE,
     ModuleSelectionError,
@@ -18,10 +25,19 @@ REGISTER_FLAG = "--register-modules"
 QT_TRANSLATION = "qtbase_de"
 
 
+def delivered_modules(delivery: Delivery | None) -> tuple[str, ...] | None:
+    """Module der Lieferung; None ohne Lieferung (dann gilt die bisherige Auswahl)."""
+    return None if delivery is None else delivery.modules
+
+
 def register() -> int:
     """Prüft die gewählten Module und protokolliert sie; 0 nur, wenn alle aktiv sind."""
     try:
-        statuses = register_modules()
+        delivery = load_delivery()
+        statuses = register_modules(selection=delivered_modules(delivery))
+    except DeliveryError as error:
+        print(f"Ungültige Lieferkonfiguration: {error}")
+        return 2
     except ModuleSelectionError as error:
         print(f"Ungültige Modulauswahl: {error}")
         return 2
@@ -69,14 +85,24 @@ def main():
     install_german(app)
 
     try:
-        loaded = load_modules()
+        delivery = load_delivery()
+    except DeliveryError as error:
+        QtWidgets.QMessageBox.critical(
+            None, "JustForYou", f"Ungültige Lieferkonfiguration:\n{error}"
+        )
+        sys.exit(2)
+    try:
+        loaded = load_modules(delivered_modules(delivery))
     except ModuleSelectionError as error:
         QtWidgets.QMessageBox.critical(None, "JustForYou", f"Ungültige Modulauswahl:\n{error}")
         sys.exit(2)
 
     from mainwindow.mainwindow import Mainwindow
 
-    window = Mainwindow(None, loaded.modules)
+    if delivery is None:
+        window = Mainwindow(None, loaded.modules)
+    else:
+        window = Mainwindow(None, loaded.modules, delivery.schemes, delivery.password)
     window.show()
     report_failed_modules(window, loaded.failed)
 

@@ -9,7 +9,7 @@ vom Pflichtenheft (v0.2, Kap. 9) abweichen. Es ergänzt das Pflichtenheft v0.3.
 mainwindow/        Startfenster (Qt)            ─┐
 eingabemodul/      Eingabefeld, Nebenrechnung (Qt) │  Oberfläche
 db_encryption/     Schloss vor der Ergebnisliste (Qt)─┘
-auslieferung/      Farbschemata der Auslieferung  ─┐
+auslieferung/      Farbschemata, Lieferkonfig.    ─┐
 modulregister/     welche Module geladen werden    │
 database/          Ablage, Ergebnisliste (SQL)     │  ohne Qt
 branchenmodule/    die sechs Fachmodule            │
@@ -127,4 +127,17 @@ Anteilen des ursprünglichen Orange ab; `ui/retro.qss` enthält dafür nur Platz
 `@LIGHT_KEY@` …), die `theme.stylesheet` füllt. Der Darstellungsdialog bietet eine Auswahlliste der
 freigegebenen Schemata statt des Farbdialogs; Hell/Dunkel wechselt nur die Hälfte des Schemas. Das
 Hauptfenster bekommt die freigegebenen Schlüssel über `Mainwindow(..., schemes=...)`; ohne Angabe
-(Entwicklung) stehen alle zur Wahl. Standard ist „Orange“, das wie bisher aussieht.
+(Entwicklung) stehen alle zur Wahl. Standard ist das erste freigegebene Schema, ohne Lieferung
+„Orange“, das wie bisher aussieht.
+
+### 11. Lieferkonfiguration und vorgegebenes Passwort
+*Abweichung von Kap. 7.2 (Passwort legt der Endnutzer beim ersten Start fest).*
+Was ein Endkunde erhält, steht in `lieferung.json` neben der .exe (`auslieferung/delivery.py`,
+ohne Qt): Branchenmodule (1 bis 3), Farbschemata (1 bis 4) und das Passwort der Ergebnisliste.
+Das Passwort setzt unser Kunde im Konfigurator; in der Datei steht nur ein PBKDF2-SHA256-Hash
+(600 000 Iterationen, 16 Byte Zufallssalz), verglichen wird in konstanter Zeit. Das Schloss
+(`HistoryLock(password=...)`) prüft die Eingabe gegen den Hash und legt beim ersten passenden
+Passwort die verschlüsselte Ergebnisliste damit an; eigene Passwörter sind nicht möglich, die
+Wartezeiten nach Fehlversuchen gelten weiter. `main.py` liest die Datei und reicht Module,
+Schemata und Hash weiter; ohne Datei (Quellcode, ältere .exe) bleibt alles wie bisher.
+`JFY_LIEFERUNG` stellt eine Lieferung im Quellcode nach.

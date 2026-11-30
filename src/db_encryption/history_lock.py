@@ -6,6 +6,11 @@ ein Schloss mit Passwortfeld darunter, bis sie entsperrt ist. Beim ersten Start
 (noch keine Datenbank) wird an derselben Stelle das Passwort festgelegt. Ändern
 lässt sich das Passwort danach nicht mehr.
 
+Bei einer Auslieferung hat unser Kunde das Passwort im Konfigurator gesetzt
+(``lieferung.json``, nur als Hash). Dann wird nichts festgelegt: Das
+eingegebene Passwort muss zum Hash passen, und beim ersten Mal legt es die
+Ergebnisliste an. Die Wartezeiten gelten dabei ebenso.
+
 Nach ``MAX_DECRYPT_TRYS`` falschen Passwörtern folgt vor jedem weiteren Versuch
 eine Wartezeit (``DECRYPT_WAIT_SECONDS``: 30 s, 1 min, danach je 5 min). Gelöscht
 wird nichts. Fehlversuche und Sperrzeit stehen in der Einstellungsdatei neben der
@@ -26,6 +31,7 @@ from config import (
 from PyQt6 import QtCore, QtGui, QtWidgets, uic
 from sqlcipher3 import dbapi2 as sqlite
 
+from auslieferung.delivery import PasswordHash
 from database.storage import SETTINGS_FILE, create_database, database_path, open_database
 from eingabemodul.widgets import set_state
 
@@ -39,6 +45,11 @@ SETUP_HINT = (
     "Die Ergebnisliste wird verschlüsselt gespeichert. Bitte ein Passwort festlegen "
     "(mindestens {length} Zeichen). Es lässt sich später nicht ändern, und ohne das "
     "Passwort lässt sich die Ergebnisliste nicht mehr öffnen."
+)
+PRESET_HINT = (
+    "Zum Einrichten bitte das Passwort eingeben, das Sie von Ihrem Anbieter erhalten haben. "
+    "Rechnen geht auch ohne; neue Berechnungen landen in der Ergebnisliste, sobald sie "
+    "entsperrt ist."
 )
 WAIT_MESSAGE = "Das Passwort wurde zu oft falsch eingegeben. Nächster Versuch in {time}."
 LOCK_WIDTH = 64
@@ -138,7 +149,9 @@ class HistoryLock(QtWidgets.QFrame):
 
     Mit dem richtigen Passwort meldet ``unlocked`` die geöffnete Verbindung.
     Gibt es noch keine Datenbank, legt das Feld sie mit einem neuen Passwort
-    an (zweimal eingeben). Fehler erscheinen direkt unter dem Feld. Ab
+    an (zweimal eingeben). Mit ``password`` (Hash aus der Lieferung) entfällt
+    das: Nur ein dazu passendes Passwort entsperrt bzw. legt die Datenbank beim
+    ersten Mal an. Fehler erscheinen direkt unter dem Feld. Ab
     ``MAX_DECRYPT_TRYS`` falschen Passwörtern sind Feld und Knopf für die
     Wartezeit gesperrt, darunter läuft die Restzeit; ab ``NOTIFY_MAX_DECRYPT_TRY``
     kündigt die Fehlermeldung die Wartezeit vorher an.
@@ -155,10 +168,17 @@ class HistoryLock(QtWidgets.QFrame):
     btn_unlock: QtWidgets.QPushButton
     lbl_lock_error: QtWidgets.QLabel
 
-    def __init__(self, path: Path | None = None, parent: QtWidgets.QWidget | None = None) -> None:
+    def __init__(
+        self,
+        path: Path | None = None,
+        parent: QtWidgets.QWidget | None = None,
+        *,
+        password: PasswordHash | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("frm_history_lock")
         self.db_path = path or database_path()
+        self.preset_password = password
         self.settings = QtCore.QSettings(
             str(self.db_path.with_name(SETTINGS_FILE)), QtCore.QSettings.Format.IniFormat
         )
@@ -182,15 +202,19 @@ class HistoryLock(QtWidgets.QFrame):
 
     def setup_mode(self) -> bool:
         """True, solange es noch keine Ergebnisliste gibt und ein Passwort festzulegen ist."""
-        return not self.db_path.is_file()
+        return self.preset_password is None and not self.db_path.is_file()
 
     def refresh_mode(self) -> None:
         """Texte und Felder passend zu „entsperren“ oder „Passwort festlegen“."""
         setup = self.setup_mode()
         self.lbl_lock_title.setText(SETUP_TITLE if setup else LOCKED_TITLE)
-        self.lbl_lock_hint.setText(
-            SETUP_HINT.format(length=MIN_PASSWORD_LENGTH) if setup else LOCKED_HINT
-        )
+        if setup:
+            hint = SETUP_HINT.format(length=MIN_PASSWORD_LENGTH)
+        elif self.preset_password is not None and not self.db_path.is_file():
+            hint = PRESET_HINT
+        else:
+            hint = LOCKED_HINT
+        self.lbl_lock_hint.setText(hint)
         self.le_password_confirm.setVisible(setup)
         self.btn_unlock.setText("Passwort festlegen" if setup else "Entsperren")
         self.le_password.clear()
@@ -265,8 +289,8 @@ class HistoryLock(QtWidgets.QFrame):
             self._show_error("Bitte das Passwort eingeben.", self.le_password)
             return False
         try:
-            connection = open_database(self.db_path, password)
-        except (sqlite.Error, OSError) as error:
+            connection = self._connect(password)
+        except (sqlite.Error, OSError, ValueError) as error:
             self._show_error(
                 f"Die Ergebnisliste konnte nicht geöffnet werden (kein Passwortfehler): {error}"
             )
@@ -289,6 +313,22 @@ class HistoryLock(QtWidgets.QFrame):
             message += f" Bei der nächsten falschen Eingabe folgt eine Wartezeit von {following}."
         self._show_error(message, self.le_password)
         return False
+
+    def _connect(self, password: str) -> sqlite.Connection | None:
+        """
+        Verbindung mit ``password``; None, wenn es falsch ist.
+
+        Mit vorgegebenem Passwort zählt zuerst der Hash. Passt er und gibt es
+        noch keine Ergebnisliste, wird sie mit diesem Passwort angelegt.
+        """
+        preset = self.preset_password
+        if preset is None:
+            return open_database(self.db_path, password)
+        if not preset.matches(password):
+            return None
+        if not self.db_path.is_file():
+            return create_database(self.db_path, password)
+        return open_database(self.db_path, password)
 
     def _open(self, connection: sqlite.Connection) -> None:
         self.tries = 0
