@@ -11,10 +11,12 @@ angemeldeten Benutzer, ohne Administratorrechte.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +31,19 @@ MAKENSIS_ENV = "JFY_MAKENSIS"
 MAKENSIS_NAME = "makensis.exe"
 TEMPLATE = Path(__file__).resolve().parent / "ui" / "installer.nsi"
 DEFAULT_OUTPUT = "JustForYou-Setup.exe"
+STAGE_SHARE = 20
+PACK_SHARE = 90
+ERROR_LINES = 20
+NSIS_FILE_LINE = 'File: "'
+NSIS_WRITE_LINE = "Processed "
+NSIS_SIZE = re.compile(r"(\d+) bytes\s*$")
+STAGE_TEXT = "Dateien werden zusammengestellt …"
+PACK_TEXT = "Dateien werden in den Installer gepackt …"
+WRITE_TEXT = "Installer wird komprimiert und gespeichert …"
+DONE_TEXT = "Fertig."
+
+Progress = Callable[[int, str], None]
+"""Fortschritt in Prozent (0–100) mit kurzem Text zur aktuellen Phase."""
 
 
 class BuildError(RuntimeError):
@@ -43,10 +58,20 @@ class ModuleChoice:
     title: str
 
 
+def is_bundled() -> bool:
+    """True in der Konfigurator-.exe, die Basis, Modulpool und NSIS selbst mitbringt."""
+    return bool(getattr(sys, "frozen", False))
+
+
 def default_dist() -> Path:
-    """Build-Ordner: neben der Konfigurator-.exe, im Quellcode ``dist`` im Projektordner."""
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+    """
+    Build-Ordner mit Basis und Modulpool.
+
+    In der Konfigurator-.exe ist das ihr entpackter Inhalt (``sys._MEIPASS``),
+    im Quellcode der Ordner ``dist`` im Projektordner.
+    """
+    if is_bundled():
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
     return Path(__file__).resolve().parents[2] / "dist"
 
 
@@ -54,7 +79,7 @@ def default_makensis() -> Path | None:
     """
     ``makensis.exe``: ``JFY_MAKENSIS``, sonst mitgeliefert, sonst aus dem Suchpfad.
 
-    Mitgeliefert heißt im Ordner ``nsis`` neben der Konfigurator-.exe.
+    Mitgeliefert heißt im Ordner ``nsis`` des Build-Ordners (in der .exe enthalten).
     """
     configured = os.environ.get(MAKENSIS_ENV)
     if configured:
@@ -95,19 +120,32 @@ def check_dist(dist: Path) -> None:
         raise BuildError(f"Im Build-Ordner {dist} fehlt der Modulpool {POOL_NAME}.")
 
 
-def stage(dist: Path, delivery: Delivery, target: Path) -> Path:
+def stage(
+    dist: Path, delivery: Delivery, target: Path, progress: Progress | None = None
+) -> Path:
     """
     Arbeitsordner für einen Endkunden anlegen und zurückgeben.
 
     Inhalt: die Basis, nur die gewählten Moduldateien im Ordner
-    ``branchenmodule`` und ``lieferung.json``.
+    ``branchenmodule`` und ``lieferung.json``. ``progress`` erhält beim
+    Kopieren 0 bis ``STAGE_SHARE`` Prozent.
     """
     check_dist(dist)
     missing = [key for key in delivery.modules if not module_file(dist, key).is_file()]
     if missing:
         raise BuildError(f"Im Modulpool fehlen: {', '.join(missing)}.")
+    report = progress or _quiet
+    total = max(1, sum(1 for path in (dist / BASE_NAME).rglob("*") if path.is_file()))
+    copied = 0
+
+    def copy(source: str, destination: str) -> object:
+        nonlocal copied
+        copied += 1
+        report(copied * STAGE_SHARE // total, STAGE_TEXT)
+        return shutil.copy2(source, destination)
+
     app = target / BASE_NAME
-    shutil.copytree(dist / BASE_NAME, app)
+    shutil.copytree(dist / BASE_NAME, app, copy_function=copy)
     modules = app / POOL_NAME
     if modules.exists():
         shutil.rmtree(modules)
@@ -115,7 +153,12 @@ def stage(dist: Path, delivery: Delivery, target: Path) -> Path:
     for key in delivery.modules:
         shutil.copy2(module_file(dist, key), modules / f"{key}{MODULE_SUFFIX}")
     save_delivery(delivery, app / DELIVERY_FILE)
+    report(STAGE_SHARE, STAGE_TEXT)
     return app
+
+
+def _quiet(_percent: int, _text: str) -> None:
+    """Fortschritt ohne Anzeige."""
 
 
 def module_file(dist: Path, key: str) -> Path:
@@ -123,43 +166,97 @@ def module_file(dist: Path, key: str) -> Path:
     return dist / POOL_NAME / f"{key}{MODULE_SUFFIX}"
 
 
-def nsis_text(value: Path) -> str:
-    """Pfad für ein NSIS-Skript in Anführungszeichen (``$`` verdoppelt)."""
-    return str(value).replace("$", "$$")
-
-
 def nsis_script(app: Path, output: Path) -> str:
-    """Installer-Skript aus der Vorlage für den Arbeitsordner ``app``."""
+    """
+    Installer-Skript aus der Vorlage für den Arbeitsordner ``app``.
+
+    Die Pfade stehen unverändert darin: ``OutFile`` und ``File`` nehmen ein
+    ``$`` wörtlich (z. B. Netzwerkfreigaben wie ``d23name$``), ein verdoppeltes
+    ``$$`` dagegen nicht.
+    """
     script = TEMPLATE.read_text(encoding="utf-8")
-    return script.replace("@APP_DIR@", nsis_text(app)).replace("@OUTPUT@", nsis_text(output))
+    return script.replace("@APP_DIR@", str(app)).replace("@OUTPUT@", str(output))
+
+
+def nsis_file_size(line: str) -> int:
+    """
+    Größe der Datei aus einer Zeile ``File: "name" [gepackt/]größe bytes`` von makensis.
+
+    Der Fortschritt richtet sich nach den Bytes, weil große Dateien (Qt) die
+    meiste Zeit zum Komprimieren brauchen; ohne Zahl zählt die Zeile nicht.
+    """
+    match = NSIS_SIZE.search(line)
+    return int(match.group(1)) if match else 0
+
+
+def run_makensis(command: list[str], on_line: Callable[[str], None]) -> tuple[int, str]:
+    """``makensis`` ausführen, jede Ausgabezeile an ``on_line``; Rückgabe: Code und Ausgabe."""
+    lines: list[str] = []
+    with subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            lines.append(line.rstrip())
+            on_line(line)
+    return process.returncode, "\n".join(lines)
 
 
 def build_installer(
-    dist: Path, delivery: Delivery, output: Path, makensis: Path | None
+    dist: Path,
+    delivery: Delivery,
+    output: Path,
+    makensis: Path | None,
+    progress: Progress | None = None,
 ) -> Path:
     """
     Installer ``output`` für ``delivery`` bauen und den Pfad zurückgeben.
 
-    Arbeitsordner und Skript liegen in einem temporären Ordner, der danach
-    gelöscht wird. Fehler von NSIS kommen mit dessen Ausgabe als ``BuildError``.
+    Arbeitsordner, Skript und der Installer selbst entstehen in einem lokalen
+    temporären Ordner; erst der fertige Installer wird nach ``output`` kopiert
+    (auch auf Netzlaufwerke). Fehler von NSIS kommen mit dem Ende seiner
+    Ausgabe, ein nicht beschreibbares Ziel mit Pfad als ``BuildError``.
+    ``progress(prozent, text)`` meldet den Fortschritt: Kopieren, Dateien in
+    NSIS (je Zeile ``File: "…"``), Komprimieren, fertig.
     """
+    report = progress or _quiet
     if makensis is None or not makensis.is_file():
         raise BuildError("NSIS (makensis.exe) wurde nicht gefunden.")
-    output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="jfy-installer-") as folder:
-        app = stage(dist, delivery, Path(folder))
+        app = stage(dist, delivery, Path(folder), report)
+        total = max(1, sum(path.stat().st_size for path in app.rglob("*") if path.is_file()))
+        built = Path(folder) / DEFAULT_OUTPUT
         script = Path(folder) / "installer.nsi"
-        script.write_text(nsis_script(app, output), encoding="utf-8-sig")
-        result = subprocess.run(
-            [str(makensis), "/V2", "/INPUTCHARSET", "UTF8", str(script)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
+        script.write_text(nsis_script(app, built), encoding="utf-8-sig")
+        added = 0
+
+        def follow(line: str) -> None:
+            nonlocal added
+            if line.startswith(NSIS_FILE_LINE):
+                added += nsis_file_size(line)
+                share = min(added, total) * (PACK_SHARE - STAGE_SHARE) // total
+                report(STAGE_SHARE + share, PACK_TEXT)
+            elif line.startswith(NSIS_WRITE_LINE):
+                report(PACK_SHARE, WRITE_TEXT)
+
+        code, text = run_makensis(
+            [str(makensis), "/V4", "/INPUTCHARSET", "UTF8", str(script)], follow
         )
-    if result.returncode != 0 or not output.is_file():
-        details = (result.stdout + result.stderr).strip()
-        raise BuildError(f"NSIS meldet einen Fehler (Code {result.returncode}):\n{details}")
+        if code != 0 or not built.is_file():
+            details = "\n".join(text.strip().splitlines()[-ERROR_LINES:])
+            raise BuildError(f"NSIS meldet einen Fehler (Code {code}):\n{details}")
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(built, output)
+        except OSError as error:
+            raise BuildError(
+                f"Der Installer lässt sich nicht nach {output} schreiben: {error}"
+            ) from error
+    report(100, DONE_TEXT)
     return output

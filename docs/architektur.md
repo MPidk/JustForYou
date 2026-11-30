@@ -169,4 +169,7 @@ mit `makensis` und der Vorlage `ui/installer.nsi` den Installer (`konfigurator/b
 und baut einen Installer in etwa einer Minute. Der Installer arbeitet nur für den angemeldeten
 Benutzer (`RequestExecutionLevel user`, `%LOCALAPPDATA%\Programs`), prüft nach dem Kopieren die
 Module mit `--register-modules` und löscht beim Deinstallieren nur die eigenen Dateien, nicht den
-ganzen Zielordner und nicht die Ergebnisliste.
+ganzen Zielordner und nicht die Ergebnisliste. Ausgeliefert wird der Konfigurator als eine
+Datei (`konfigurator.spec`, PyInstaller-onefile), die Basis, Modulpool und NSIS enthält; NSIS
+erzeugt den Installer immer in einem lokalen Temp-Ordner, erst danach wird er an das Ziel
+kopiert (Pfade mit `$`, z. B. Netzwerkfreigaben, gehen unverändert ins Skript).
