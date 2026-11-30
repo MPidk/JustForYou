@@ -112,6 +112,7 @@ class LockIcon(QtWidgets.QWidget):
     """Gezeichnetes Vorhängeschloss in der Textfarbe des Stils."""
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        """Schlosssymbol in fester Größe anlegen."""
         super().__init__(parent)
         self.setObjectName("wdg_lock_icon")
         self.setFixedSize(LOCK_WIDTH, LOCK_HEIGHT)
@@ -119,6 +120,7 @@ class LockIcon(QtWidgets.QWidget):
 
     @override
     def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+        """Schloss aus Bügel und Körper in der Textfarbe zeichnen."""
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         color = self.palette().color(QtGui.QPalette.ColorRole.WindowText)
@@ -175,6 +177,7 @@ class HistoryLock(QtWidgets.QFrame):
         *,
         password: PasswordHash | None = None,
     ) -> None:
+        """Sperrseite aufbauen, Fehlversuche und Sperrzeit aus den Einstellungen laden."""
         super().__init__(parent)
         self.setObjectName("frm_history_lock")
         self.db_path = path or database_path()
@@ -222,6 +225,7 @@ class HistoryLock(QtWidgets.QFrame):
         self._hide_error()
 
     def _toggle_password_visibility(self, visible: bool) -> None:
+        """Passwortfelder im Klartext oder verdeckt zeigen."""
         mode = (
             QtWidgets.QLineEdit.EchoMode.Normal
             if visible
@@ -237,6 +241,7 @@ class HistoryLock(QtWidgets.QFrame):
         return self._unlock()
 
     def _create(self) -> bool:
+        """Neue verschlüsselte Ergebnisliste mit dem eingegebenen Passwort anlegen."""
         password = self.le_password.text()
         problem = password_problem(password, self.le_password_confirm.text())
         if problem is not None:
@@ -273,6 +278,7 @@ class HistoryLock(QtWidgets.QFrame):
             self.le_password.setFocus()
 
     def _save_state(self) -> None:
+        """Fehlversuche und Sperrzeit speichern bzw. nach Erfolg löschen."""
         if self.tries == 0:
             self.settings.remove("schloss")
         else:
@@ -281,6 +287,7 @@ class HistoryLock(QtWidgets.QFrame):
         self.settings.sync()
 
     def _unlock(self) -> bool:
+        """Ergebnisliste mit dem Passwort öffnen; Fehlversuche zählen und ggf. sperren."""
         if self.remaining() > 0:
             self.tick()
             return False
@@ -331,6 +338,7 @@ class HistoryLock(QtWidgets.QFrame):
         return open_database(self.db_path, password)
 
     def _open(self, connection: sqlite.Connection) -> None:
+        """Zähler zurücksetzen, Felder leeren und die geöffnete Verbindung melden."""
         self.tries = 0
         self.locked_until = 0.0
         self._save_state()
@@ -341,6 +349,7 @@ class HistoryLock(QtWidgets.QFrame):
         self.unlocked.emit(connection)
 
     def _show_error(self, message: str, field: QtWidgets.QLineEdit | None = None) -> None:
+        """Fehlermeldung zeigen, Feld ggf. als fehlerhaft markieren und fokussieren."""
         self.lbl_lock_error.setText(message)
         self.lbl_lock_error.show()
         if field is not None:
@@ -348,6 +357,7 @@ class HistoryLock(QtWidgets.QFrame):
             field.setFocus()
 
     def _hide_error(self) -> None:
+        """Fehlermeldung und Fehlermarkierung der Passwortfelder entfernen."""
         self.lbl_lock_error.clear()
         self.lbl_lock_error.hide()
         set_state(self.le_password, "")

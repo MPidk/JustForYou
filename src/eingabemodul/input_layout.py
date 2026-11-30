@@ -61,6 +61,7 @@ class InputLayoutMixin(PanelBase):
     """Aufbau und Größe des Eingabefelds: Tastenfeld, Auswahl, Schaltflächen, Platz."""
 
     def _build(self) -> None:
+        """Eingabebereich mit Bildlauf, Feldern, Tastenfeld und Aktionstasten aufbauen."""
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -159,6 +160,7 @@ class InputLayoutMixin(PanelBase):
         return self.frm_values
 
     def _restyled(self) -> None:
+        """Nach Schrift- oder Stiländerung Werteliste und Aktionstasten einpassen."""
         self._fit_values_list()
         self._place_actions()
 
@@ -208,6 +210,7 @@ class InputLayoutMixin(PanelBase):
         self.updateGeometry()
 
     def _build_keypad(self) -> QtWidgets.QWidget:
+        """Tastenfeld mit Ziffern, Komma und Vorzeichen aufbauen und verbinden."""
         self.frm_keypad = QtWidgets.QWidget()
         self.frm_keypad.setObjectName("frm_keypad")
         grid = QtWidgets.QGridLayout(self.frm_keypad)
@@ -275,6 +278,7 @@ class InputLayoutMixin(PanelBase):
         return self.frm_select
 
     def _build_actions(self) -> QtWidgets.QWidget:
+        """Aktionstasten Zurück, Nebenrechnung, Hilfe und Fertig anlegen."""
         self.grd_actions = ButtonGrid("grd_actions", ACTION_COLUMNS)
         self.btn_back = make_button(
             "btn_back", "Zurück", "tool", "Zur vorherigen Eingabe zurückgehen und sie ändern"
@@ -319,6 +323,7 @@ class InputLayoutMixin(PanelBase):
 
     @override
     def changeEvent(self, event: QtCore.QEvent) -> None:
+        """Bei Schrift- oder Stiländerung das Neueinpassen anstoßen."""
         if event.type() in (QtCore.QEvent.Type.FontChange, QtCore.QEvent.Type.StyleChange):
             self._restyle_timer.start()
         super().changeEvent(event)
@@ -340,5 +345,6 @@ class InputLayoutMixin(PanelBase):
 
     @override
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        """Aktionstasten nach einer Größenänderung neu anordnen."""
         super().resizeEvent(event)
         self._place_actions()

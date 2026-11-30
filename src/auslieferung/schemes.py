@@ -43,6 +43,7 @@ def normalize_color(color: str) -> str:
 
 
 def _channels(color: str) -> tuple[int, int, int]:
+    """Farbe in Rot-, Grün- und Blauanteil (0 bis 255) zerlegen."""
     value = normalize_color(color)
     return int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16)
 
@@ -51,6 +52,7 @@ def relative_luminance(color: str) -> float:
     """Relative Leuchtdichte nach WCAG 2 (0 = Schwarz, 1 = Weiß)."""
 
     def linear(channel: int) -> float:
+        """Farbkanal von sRGB in einen linearen Anteil (0 bis 1) umrechnen."""
         share = channel / 255
         return share / 12.92 if share <= 0.04045 else ((share + 0.055) / 1.055) ** 2.4
 

@@ -75,15 +75,18 @@ class KeyButton(QtWidgets.QPushButton):
 
     @override
     def sizeHint(self) -> QtCore.QSize:
+        """Bevorzugte Größe, mindestens die Mindestgröße der Taste."""
         floor = QtCore.QSize(self.minimum_width, self.minimum_height)
         return super().sizeHint().expandedTo(floor)
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
+        """Mindestgröße gleich der bevorzugten Größe."""
         return self.sizeHint()
 
     @override
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        """Eckenradius nach einer Größenänderung anpassen."""
         super().resizeEvent(event)
         self.fit_radius()
 
@@ -219,6 +222,7 @@ def _pieces(label: str) -> list[tuple[str, str]]:
 
 
 def _line(pieces: list[tuple[str, str]]) -> str:
+    """Wortteile zu einer Zeile verbinden, am Ende ggf. mit Trennstrich."""
     text = ""
     for index, (piece, joiner) in enumerate(pieces):
         text += piece
@@ -299,6 +303,7 @@ class ButtonGrid(QtWidgets.QWidget):
     def __init__(
         self, name: str, max_columns: int, parent: QtWidgets.QWidget | None = None
     ) -> None:
+        """Tastenraster mit höchstens max_columns Spalten anlegen."""
         super().__init__(parent)
         self.setObjectName(name)
         self.max_columns = max(1, max_columns)
@@ -360,6 +365,7 @@ class ButtonGrid(QtWidgets.QWidget):
         return self._plans[width]
 
     def _visible(self) -> list[tuple[QtWidgets.QPushButton, str]]:
+        """Sichtbare Tasten mit ihren Beschriftungen."""
         return [
             (button, label)
             for button, label in zip(self._buttons, self._labels, strict=True)
@@ -367,6 +373,7 @@ class ButtonGrid(QtWidgets.QWidget):
         ]
 
     def _make_plan(self, width: int) -> GridPlan:
+        """Spaltenzahl und Umbruch mit der geringsten Höhe für die Breite finden."""
         entries = self._visible()
         if not entries:
             return GridPlan(1, (), ())
@@ -394,6 +401,7 @@ class ButtonGrid(QtWidgets.QWidget):
     def _finish(
         self, entries: list[tuple[QtWidgets.QPushButton, str]], columns: int, texts: list[str]
     ) -> GridPlan:
+        """Plan mit Zeilenhöhen für Spaltenzahl und Beschriftungen erstellen."""
         rows = []
         for start in range(0, len(entries), columns):
             row = range(start, min(start + columns, len(entries)))
@@ -401,6 +409,7 @@ class ButtonGrid(QtWidgets.QWidget):
         return GridPlan(columns, tuple(texts), tuple(rows))
 
     def _arrange(self) -> None:
+        """Tasten nach dem Plan für die aktuelle Breite platzieren."""
         entries = self._visible()
         width = self.width()
         plan = self.plan(width)
@@ -421,42 +430,50 @@ class ButtonGrid(QtWidgets.QWidget):
             self.updateGeometry()
 
     def _changed(self) -> None:
+        """Gespeicherte Pläne verwerfen und Neuanordnung anstoßen."""
         self._plans.clear()
         self.updateGeometry()
         self._timer.start()
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Bei Änderungen an einer Taste neu anordnen."""
         if event.type() in REFIT_EVENTS:
             self._changed()
         return bool(super().eventFilter(watched, event))
 
     @override
     def changeEvent(self, event: QtCore.QEvent) -> None:
+        """Bei Schrift- oder Stiländerung neu anordnen."""
         if event.type() in REFIT_EVENTS:
             self._changed()
         super().changeEvent(event)
 
     @override
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        """Tasten nach einer Größenänderung neu anordnen."""
         super().resizeEvent(event)
         self._arrange()
 
     @override
     def showEvent(self, event: QtGui.QShowEvent) -> None:
+        """Tasten beim Anzeigen anordnen."""
         super().showEvent(event)
         self._arrange()
 
     @override
     def hasHeightForWidth(self) -> bool:
+        """Höhe hängt von der Breite ab."""
         return True
 
     @override
     def heightForWidth(self, width: int) -> int:
+        """Nötige Höhe für die Breite."""
         return self.plan(width).height
 
     @override
     def sizeHint(self) -> QtCore.QSize:
+        """Bevorzugte Größe mit möglichst vielen Spalten nebeneinander."""
         entries = self._visible()
         if not entries:
             return QtCore.QSize(0, 0)
@@ -482,6 +499,7 @@ class ButtonGrid(QtWidgets.QWidget):
 
 
 def _fits_in(button: QtWidgets.QPushButton, width: int) -> Callable[[str], bool]:
+    """Prüffunktion, ob ein Text in die Breite der Taste passt."""
     return lambda text: needed_size(button, text).width() <= width
 
 

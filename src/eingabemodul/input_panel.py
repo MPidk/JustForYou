@@ -82,6 +82,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
 
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        """Eingabebereich ohne laufende Eingabe anlegen und aufbauen."""
         super().__init__(parent)
         self.show_description = False
         self.function: BranchFunction | None = None
@@ -196,17 +197,21 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         )
 
     def _back_clicked(self) -> None:
+        """Zur vorherigen Eingabe zurückgehen."""
         self.go_back()
 
     def _entry_clicked(self, item: QtWidgets.QListWidgetItem) -> None:
+        """Zur angeklickten Eingabe in der Werteliste zurückgehen."""
         self.go_back(self.lst_values.row(item))
 
     def _set_idle(self) -> None:
+        """Eingabe beenden und Felder sowie Aktionstasten sperren."""
         self._active = False
         self.wdg_input.setEnabled(False)
         self.grd_actions.setEnabled(False)
 
     def _require_function(self) -> BranchFunction:
+        """Laufende Funktion; Fehler, wenn keine Eingabe gestartet ist."""
         if self.function is None:
             raise RuntimeError("Keine Eingabe gestartet.")
         return self.function
@@ -225,6 +230,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         )
 
     def _progress_text(self, index: int, parameter: ParameterDef) -> str:
+        """Fortschrittstext, z. B. „Parameter 2 von 3“."""
         function = self._require_function()
         count = len(function.parameters)
         if not function.repeat_last:
@@ -235,6 +241,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         return f"{parameter.name} {number} · beliebig viele, abschließen mit „Fertig“"
 
     def _entry_text(self, index: int, parameter: ParameterDef, value: Decimal) -> str:
+        """Text eines eingegebenen Werts für die Werteliste."""
         function = self._require_function()
         name = parameter.name
         count = len(function.parameters)
@@ -244,6 +251,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         return f"{name}: {shown or format_value(parameter, value)}"
 
     def _show_parameter(self) -> None:
+        """Nächsten Parameter mit Titel, Hinweis und passendem Eingabeweg zeigen."""
         function = self._require_function()
         index = len(self._values)
         parameter = function.parameter(index, self._values)
@@ -363,6 +371,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         self.btn_key_sign.setEnabled(parameter.allows_negative)
 
     def _build_choices(self, choices: tuple[str, ...]) -> None:
+        """Auswahltasten für die Möglichkeiten des Parameters anlegen."""
         self.grd_choices.clear()
         for index, text in enumerate(choices):
             button = make_button(f"btn_choice_{index}", text, "choice")
@@ -371,6 +380,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
             self.grd_choices.add_button(button)
 
     def _refresh_values(self) -> None:
+        """Werteliste mit den bisherigen Eingaben füllen und ein- oder ausblenden."""
         self.lst_values.clear()
         self.lst_values.addItems(self._entries)
         self.lst_values.scrollToBottom()
@@ -382,6 +392,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         self._fit_values_list()
 
     def _update_done(self) -> None:
+        """„Fertig“ freigeben, sobald bei Listen genug Werte eingegeben sind."""
         function = self.function
         if function is None or not function.repeat_last:
             return
@@ -457,6 +468,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         self.cancelled.emit()
 
     def _complete(self) -> None:
+        """Eingabe abschließen und die Werte melden."""
         values = list(self._values)
         self._set_idle()
         self.finished.emit(values)
@@ -479,6 +491,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         return ""
 
     def _commit(self, value: Decimal) -> bool:
+        """Wert prüfen, übernehmen und zum nächsten Parameter oder Abschluss gehen."""
         function = self._require_function()
         parameter = self.current_parameter()
         if parameter is None:
@@ -522,6 +535,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         return True
 
     def _add_value(self, value: Decimal) -> None:
+        """Wert und seinen Text für die Werteliste speichern."""
         function = self._require_function()
         index = len(self._values)
         parameter = function.parameter(index, self._values)
@@ -604,6 +618,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         self.le_value.setFocus()
 
     def _show_error(self, message: str, selection: tuple[int, int] | None = None) -> None:
+        """Fehlermeldung zeigen und den fehlerhaften Teil im Feld markieren."""
         self.lbl_error.setText(message)
         self.lbl_error.show()
         if self.accepts_numbers():
@@ -615,15 +630,18 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
             self.le_value.setFocus()
 
     def _show_hint(self, message: str) -> None:
+        """Hinweis in der Meldungszeile zeigen."""
         self.lbl_error.setText(message)
         self.lbl_error.show()
 
     def _hide_error(self) -> None:
+        """Meldung ausblenden und Fehlermarkierung entfernen."""
         self.lbl_error.clear()
         self.lbl_error.hide()
         set_state(self.le_value, "")
 
     def _blocked(self, what: str) -> None:
+        """Hinweis zeigen, dass die Eingabe hier nicht geht, mit erlaubtem Bereich."""
         parameter = self.current_parameter()
         allowed = "" if parameter is None else f" Erlaubt: {parameter.range_text()}."
         self._show_hint(f"{what} ist hier nicht möglich.{allowed}")

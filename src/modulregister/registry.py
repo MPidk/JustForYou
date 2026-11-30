@@ -141,6 +141,7 @@ def known_modules() -> tuple[ModuleSpec, ...]:
 
 
 def _specs(specs: Sequence[ModuleSpec] | None) -> Sequence[ModuleSpec]:
+    """Übergebene Modulliste, sonst alle bekannten Module."""
     return known_modules() if specs is None else specs
 
 
@@ -266,6 +267,7 @@ def _chosen(
 
 
 def _import(key: str) -> ModuleType | None:
+    """Modul aus dem Modulordner laden; None, wenn es fehlt."""
     use_module_folder()
     name = f"{PACKAGE}.{key}"
     try:
@@ -278,6 +280,7 @@ def _import(key: str) -> ModuleType | None:
 
 
 def _instantiate(spec: ModuleSpec) -> tuple[str, BranchModule | None]:
+    """Modul laden, erzeugen und prüfen; liefert Status und Instanz."""
     try:
         module = _import(spec.key)
     except Exception:

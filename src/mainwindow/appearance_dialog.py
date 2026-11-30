@@ -73,6 +73,7 @@ def _pixels(base: int, size: int) -> int:
 
 
 def _family(family: str) -> str:
+    """Schriftname ohne Zeichen, die das Stylesheet stören; sonst „sans-serif“."""
     return family.replace('"', "").replace("\\", "").replace(";", "").strip() or "sans-serif"
 
 
@@ -158,6 +159,7 @@ class AppearanceDialog(QtWidgets.QDialog):
         schemes: Sequence[ColorScheme] = SCHEMES,
         theme: str = DARK,
     ) -> None:
+        """Dialog mit der aktuellen Darstellung und Vorschau aufbauen."""
         super().__init__(parent)
         self._schemes = tuple(schemes)
         self._theme = theme
@@ -267,10 +269,12 @@ class AppearanceDialog(QtWidgets.QDialog):
         self.set_family(defaults.family)
 
     def _font_changed(self, font: QtGui.QFont) -> None:
+        """Neue Schriftart merken und die Vorschau aktualisieren."""
         self._family = font.family()
         self._update_preview()
 
     def _update_preview(self) -> None:
+        """Vorschau mit der gewählten Darstellung neu einfärben."""
         self.frm_preview.setStyleSheet(
             preview_stylesheet(self.appearance(), self.scheme(), self._theme)
         )

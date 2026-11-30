@@ -32,12 +32,14 @@ def _evaluate(values: Sequence[Decimal]) -> tuple[Decimal, int]:
 
 
 def _list_text(values: Sequence[Decimal]) -> str:
+    """Eingegebene Werte als Text, getrennt durch Semikolon."""
     return "; ".join(str(int(value)) for value in values)
 
 
 def _summary_items(
     values: Sequence[Decimal], average: Decimal, recommendation: str, recommended: int
 ) -> tuple[ResultItem, ...]:
+    """Ergebniszeilen Anzahl, Durchschnitt und Empfehlung."""
     return (
         ResultItem("Anzahl", str(len(values)), Decimal(len(values))),
         ResultItem("Durchschnitt", format_cents(average), average),
@@ -46,6 +48,7 @@ def _summary_items(
 
 
 def _grades(values: Sequence[Decimal]) -> FunctionResult:
+    """Noten auswerten: Anzahl, Durchschnitt und empfohlene Note."""
     average, recommendation = _evaluate(values)
     return FunctionResult(
         f"Notenauswertung (Noten): {_list_text(values)}",
@@ -57,6 +60,7 @@ def _grades(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _points(values: Sequence[Decimal]) -> FunctionResult:
+    """Punkte auswerten: Anzahl, Durchschnitt, empfohlene Punktzahl und Note."""
     average, recommendation = _evaluate(values)
     grade = GRADE_FOR_POINTS[recommendation]
     return FunctionResult(

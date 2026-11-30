@@ -209,6 +209,7 @@ def whole_limits(lower: Decimal, upper: Decimal) -> tuple[int, int]:
 
 
 def _check_power(values: Sequence[Decimal]) -> None:
+    """Potenz vorab prüfen: 0 hoch negativ und negative Basis hoch Bruch ablehnen."""
     if len(values) < 2:
         return
     base, exponent = values[0], values[1]
@@ -221,32 +222,38 @@ def _check_power(values: Sequence[Decimal]) -> None:
 
 
 def _check_primes(values: Sequence[Decimal]) -> None:
+    """Prüfen, dass die Untergrenze nicht über der Obergrenze liegt."""
     if len(values) >= 2 and values[0] > values[1]:
         raise ValidationError("Die Untergrenze darf nicht über der Obergrenze liegen.")
 
 
 def _single(task: str, result: Decimal) -> FunctionResult:
+    """Ergebnis mit genau einer Ergebniszeile."""
     text = format_number(result)
     return FunctionResult(task, text, result, items=(ResultItem("Ergebnis", text, result),))
 
 
 def _fakultaet(values: Sequence[Decimal]) -> FunctionResult:
+    """Fakultät der Zahl berechnen."""
     number = int(values[0])
     return _single(f"Fakultät: {number}!", round_significant(factorial(number)))
 
 
 def _quadratwurzel(values: Sequence[Decimal]) -> FunctionResult:
+    """Quadratwurzel der Zahl berechnen."""
     result = round_significant(square_root(values[0]))
     return _single(f"Quadratwurzel: √{format_number(values[0])}", result)
 
 
 def _potenz(values: Sequence[Decimal]) -> FunctionResult:
+    """Basis hoch Exponent berechnen."""
     base, exponent = values
     result = round_significant(power_value(base, exponent))
     return _single(f"Potenz: {format_number(base)} hoch {format_number(exponent)}", result)
 
 
 def _primzahlen(values: Sequence[Decimal]) -> FunctionResult:
+    """Alle Primzahlen zwischen Unter- und Obergrenze suchen."""
     found = primes_between(*whole_limits(values[0], values[1]))
     entries = tuple(map(str, found))
     text = ", ".join(entries) if found else "keine Primzahl"

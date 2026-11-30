@@ -35,6 +35,7 @@ class InputKeysMixin(PanelBase):
                 self._type(char)
 
     def _type(self, char: str) -> None:
+        """Getipptes Zeichen an die passende Eingabeaktion weitergeben."""
         if char in DECIMAL_DIGITS:
             self._digit(char)
         elif char in LIST_SEPARATORS and self._list_mode():
@@ -56,6 +57,7 @@ class InputKeysMixin(PanelBase):
         return max(before.rfind(separator) for separator in LIST_SEPARATORS) + 1
 
     def _digit(self, digit: str) -> None:
+        """Erlaubte Ziffer einfügen, bei führendem Minus dahinter."""
         parameter = self.current_parameter()
         if parameter is None or digit not in parameter.digits:
             self._blocked(f"Die Ziffer {digit}")
@@ -68,6 +70,7 @@ class InputKeysMixin(PanelBase):
         field.insert(digit)
 
     def _comma_key(self) -> None:
+        """Kommataste: in Listen Trennzeichen, sonst Dezimalkomma."""
         if self._list_mode():
             self._separator()
         else:
@@ -84,6 +87,7 @@ class InputKeysMixin(PanelBase):
         field.insert(", ")
 
     def _comma(self) -> None:
+        """Dezimalkomma einfügen, wenn erlaubt und noch keins vorhanden ist."""
         parameter = self.current_parameter()
         if parameter is None or not parameter.allows_decimal:
             self._blocked("Ein Dezimaltrennzeichen" if self._list_mode() else "Ein Komma")
@@ -97,6 +101,7 @@ class InputKeysMixin(PanelBase):
         field.insert("0," if before in ("", "-") else ",")
 
     def _toggle_sign(self) -> None:
+        """Minus vor dem aktuellen Wert setzen oder entfernen."""
         parameter = self.current_parameter()
         if parameter is None or not parameter.allows_negative:
             self._blocked("Ein negatives Vorzeichen")
@@ -113,16 +118,19 @@ class InputKeysMixin(PanelBase):
             field.setCursorPosition(position + 1)
 
     def _make_positive(self) -> None:
+        """Vorhandenes Minus vor dem aktuellen Wert entfernen."""
         start = self._entry_start()
         if self.le_value.text()[start:].startswith("-"):
             self._toggle_sign()
 
     def _paste(self) -> None:
+        """Text aus der Zwischenablage eintippen."""
         clipboard = QtWidgets.QApplication.clipboard()
         if clipboard is not None:
             self.type_text(clipboard.text().strip())
 
     def _press_enter(self) -> None:
+        """Enter: Wert bestätigen, Auswahl übernehmen oder fokussierte Taste klicken."""
         if self.accepts_numbers():
             self.confirm()
         elif not self.frm_select.isHidden():
@@ -133,6 +141,7 @@ class InputKeysMixin(PanelBase):
                 focus.click()
 
     def _handle_key(self, event: QtGui.QKeyEvent) -> bool:
+        """Taste verarbeiten (Enter, Einfügen, Zeichen); True, wenn behandelt."""
         if event.key() in ENTER_KEYS:
             self.confirm()
             return True
@@ -147,6 +156,7 @@ class InputKeysMixin(PanelBase):
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Tasten im Eingabefeld abfangen: Esc bricht ab, sonst eigene Behandlung."""
         if (
             watched is self.le_value
             and event.type() == QtCore.QEvent.Type.KeyPress
@@ -169,6 +179,7 @@ class InputKeysMixin(PanelBase):
 
     @override
     def event(self, event: QtCore.QEvent) -> bool:
+        """Eigene Tastenkürzel vor den Kürzeln des Fensters beanspruchen."""
         if (
             event.type() == QtCore.QEvent.Type.ShortcutOverride
             and isinstance(event, QtGui.QKeyEvent)
@@ -211,5 +222,6 @@ class InputKeysMixin(PanelBase):
 
     @override
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        """Tasten außerhalb des Eingabefelds ebenfalls auswerten."""
         if not self.handle_key(event):
             super().keyPressEvent(event)

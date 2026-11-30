@@ -69,6 +69,7 @@ EINHEIT = ParameterDef("Einheit", choices=DATA_UNITS)
 
 
 def _whole(value: Decimal) -> bool:
+    """True bei einer ganzen Zahl innerhalb der erlaubten Größe."""
     return value == value.to_integral_value() and abs(value) <= MAX_NUMBER
 
 
@@ -95,6 +96,7 @@ def shown_value(value: Decimal) -> Decimal:
 
 
 def _scale(value: Decimal, factor: int, units: tuple[str, ...]) -> tuple[Decimal, str]:
+    """Wert durch den Faktor teilen, bis die passende Einheit erreicht ist."""
     index = 0
     while value >= factor and index < len(units) - 1:
         value /= factor
@@ -103,11 +105,13 @@ def _scale(value: Decimal, factor: int, units: tuple[str, ...]) -> tuple[Decimal
 
 
 def _scaled(value: Decimal, factor: int, units: tuple[str, ...]) -> str:
+    """Wert in der passenden Einheit als Text."""
     scaled, unit = _scale(value, factor, units)
     return f"{format_grouped(scaled)} {unit}"
 
 
 def _amount(label: str, value: Decimal, unit: str) -> ResultItem:
+    """Ergebniszeile mit gruppierter Zahl und Einheit."""
     return ResultItem(label, f"{format_grouped(value)} {unit}", shown_value(value))
 
 
@@ -163,11 +167,13 @@ def read_in_base(typed: int, base: int) -> int:
 
 
 def _in_base(number: int, base: int) -> str:
+    """Zahl als Ziffern der Basis mit tiefgestellter Basis."""
     digits = "".join(DECIMAL_DIGITS[digit] for digit in digits_in_base(number, base))
     return digits + str(base).translate(SUBSCRIPTS)
 
 
 def _image_size(values: Sequence[Decimal]) -> Decimal:
+    """Größe in Byte: Produkt aller Werte geteilt durch 8 Bit."""
     size = Decimal(1)
     for value in values:
         size *= value
@@ -175,6 +181,7 @@ def _image_size(values: Sequence[Decimal]) -> Decimal:
 
 
 def _bilddateigroesse(values: Sequence[Decimal]) -> FunctionResult:
+    """Dateigröße eines unkomprimierten Bilds aus Farbtiefe und Auflösung berechnen."""
     depth, width, height = (int(value) for value in values)
     size = _image_size(values)
     return FunctionResult(
@@ -186,6 +193,7 @@ def _bilddateigroesse(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _videodateigroesse(values: Sequence[Decimal]) -> FunctionResult:
+    """Dateigröße eines unkomprimierten Videos aus Bild, Bildrate und Dauer berechnen."""
     depth, width, height = (int(value) for value in values[:3])
     fps, seconds = values[3], values[4]
     size = _image_size(values)
@@ -201,6 +209,7 @@ def _videodateigroesse(values: Sequence[Decimal]) -> FunctionResult:
 def _adjust_number(
     index: int, values: Sequence[Decimal], parameter: ParameterDef
 ) -> ParameterDef:
+    """Zahlenfeld an das gewählte Zahlensystem anpassen (Name, erlaubte Ziffern)."""
     if index != 1 or not values:
         return parameter
     choice = int(values[0])
@@ -211,6 +220,7 @@ def _adjust_number(
 
 
 def _zahlensysteme(values: Sequence[Decimal]) -> FunctionResult:
+    """Zahl aus dem gewählten System in alle Zahlensysteme umrechnen."""
     base = NUMBER_SYSTEMS[int(values[0])][1]
     typed = int(values[1])
     number = read_in_base(typed, base)
@@ -227,6 +237,7 @@ def _zahlensysteme(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _datenmengen(values: Sequence[Decimal]) -> FunctionResult:
+    """Datenmenge in Byte umrechnen und in allen Einheiten zeigen."""
     amount, unit = values[0], DATA_UNITS[int(values[1])]
     size = amount * UNIT_FACTORS[unit]
     return FunctionResult(

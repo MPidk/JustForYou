@@ -114,6 +114,7 @@ def key_pragma(password: str) -> str:
 
 
 def _columns(connection: sqlite.Connection, table: str) -> set[str]:
+    """Spaltennamen einer Tabelle in Großbuchstaben."""
     rows = connection.execute(f"PRAGMA table_info({table});").fetchall()
     return {str(row[1]).upper() for row in rows}
 
@@ -158,6 +159,7 @@ def _stored_number(value: str | int | float | None) -> Decimal | None:
 
 
 def _item_from_row(row: object) -> ResultItem | None:
+    """Gespeicherte Ergebniszeile einlesen; None bei ungültigem Format."""
     if not isinstance(row, list) or len(row) != 3:
         return None
     label, text, value = row
@@ -263,6 +265,7 @@ def create_database(path: Path, password: str) -> sqlite.Connection:
 
 
 def _open_with(path: Path, pragmas: tuple[str, ...]) -> sqlite.Connection | None:
+    """Datenbank mit den PRAGMAs öffnen; None, wenn sie so nicht lesbar ist."""
     connection = sqlite.connect(str(path))
     try:
         for pragma in pragmas:

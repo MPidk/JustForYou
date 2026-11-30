@@ -94,6 +94,7 @@ class StockQuote:
 
 
 def _fetch_json(request: Request | str, timeout: float, failure: str) -> Any:
+    """JSON von einer Web-Adresse laden; Fehler als CalculationError melden."""
     if timeout <= 0:
         raise CalculationError(f"{failure} (Zeitüberschreitung nach {TIMEOUT:g} s).")
     try:
@@ -123,6 +124,7 @@ def exchange_rate(source: str, target: str, timeout: float = TIMEOUT) -> Decimal
 
 
 def _yahoo(url: str) -> Request:
+    """Anfrage an Yahoo mit eigenem User-Agent bauen."""
     return Request(url, headers={"User-Agent": USER_AGENT})
 
 
@@ -162,6 +164,7 @@ def search_stocks(text: str, timeout: float = TIMEOUT) -> tuple[SearchHit, ...]:
 
 
 def _stock_chart(symbol: str, period: str, timeout: float) -> Any:
+    """Kursdaten einer Aktie für den Zeitraum bei Yahoo abrufen."""
     url = f"{STOCK_API_URL}{quote(symbol, safe='.-')}?range={period}&interval=1d"
     failure = "Der aktuelle Aktienkurs konnte nicht abgerufen werden"
     data = _fetch_json(_yahoo(url), timeout, failure)
@@ -226,6 +229,7 @@ def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, Dec
 def _adjust_amount(
     index: int, values: Sequence[Decimal], parameter: ParameterDef
 ) -> ParameterDef:
+    """Einheit des Betragsfelds an die gewählte Ausgangswährung anpassen."""
     if index != 2 or not values:
         return parameter
     choice = int(values[0])
@@ -235,6 +239,7 @@ def _adjust_amount(
 
 
 def _waehrung(values: Sequence[Decimal]) -> FunctionResult:
+    """Betrag mit dem aktuellen EZB-Kurs in die Zielwährung umrechnen."""
     source, target = CURRENCIES[int(values[0])], CURRENCIES[int(values[1])]
     amount = values[2]
     rate = exchange_rate(source, target)
@@ -254,6 +259,7 @@ def _waehrung(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _unit(currency: str) -> str:
+    """Währungscode als Einheit, Euro als „€“."""
     return "€" if currency == "EUR" else currency
 
 
@@ -268,6 +274,7 @@ def _euro_rate(currency: str, timeout: float) -> Decimal:
 
 
 def _aktienkurs(values: Sequence[Decimal]) -> FunctionResult:
+    """Aktuellen Kurs, Tagesänderung und Kursverlauf einer Aktie abrufen, wahlweise in Euro."""
     symbol = decode_code(values[0])
     deadline = monotonic() + TIMEOUT
     stock = stock_quote(symbol, deadline - monotonic())

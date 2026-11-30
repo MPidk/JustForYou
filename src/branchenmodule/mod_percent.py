@@ -30,16 +30,19 @@ MWST_SATZ = ParameterDef("MwSt-Satz", unit="%", minimum=0)
 
 
 def _finite(value: Decimal) -> Decimal:
+    """Wert zurückgeben; Fehler, wenn er zu groß zum Darstellen ist."""
     if not is_representable(value):
         raise CalculationError("Das Ergebnis ist zu groß und kann nicht dargestellt werden.")
     return value
 
 
 def _rounded(value: Decimal) -> Decimal:
+    """Auf gültige Stellen runden und die Größe prüfen."""
     return round_significant(_finite(value))
 
 
 def _base_task(title: str, values: Sequence[Decimal]) -> str:
+    """Aufgabentext mit Grundwert und Prozentsatz."""
     return (
         f"{title}: Grundwert {format_number(values[0])}, "
         f"Prozentsatz {format_number(values[1])} %"
@@ -47,12 +50,14 @@ def _base_task(title: str, values: Sequence[Decimal]) -> str:
 
 
 def _number(label: str, value: Decimal, unit: str = "") -> ResultItem:
+    """Ergebniszeile mit Zahl und optionaler Einheit."""
     return ResultItem(label, format_number(value) + (f" {unit}" if unit else ""), value)
 
 
 def _changed_base(
     title: str, label: str, values: Sequence[Decimal], sign: int
 ) -> FunctionResult:
+    """Grundwert um den Prozentsatz vermehren oder vermindern."""
     base, rate = values
     part = _rounded(base * rate / HUNDRED)
     result = _rounded(base + sign * base * rate / HUNDRED)
@@ -65,14 +70,17 @@ def _changed_base(
 
 
 def _prozent_dazu(values: Sequence[Decimal]) -> FunctionResult:
+    """Grundwert um den Prozentsatz erhöhen."""
     return _changed_base("% dazu", "Vermehrter Grundwert", values, 1)
 
 
 def _prozent_weg(values: Sequence[Decimal]) -> FunctionResult:
+    """Grundwert um den Prozentsatz verringern."""
     return _changed_base("% weg", "Verminderter Grundwert", values, -1)
 
 
 def _prozent_davon(values: Sequence[Decimal]) -> FunctionResult:
+    """Prozentwert aus Grundwert und Prozentsatz berechnen."""
     base, rate = values
     result = _rounded(base * rate / HUNDRED)
     return FunctionResult(
@@ -84,6 +92,7 @@ def _prozent_davon(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _prozent_satz(values: Sequence[Decimal]) -> FunctionResult:
+    """Prozentsatz aus Grundwert und Prozentwert berechnen."""
     base, part = values
     result = _rounded(part / base * HUNDRED)
     task = f"% Satz: Grundwert {format_number(base)}, Prozentwert {format_number(part)}"
@@ -100,6 +109,7 @@ def _vat_result(
     price: Decimal,
     tax: Decimal,
 ) -> FunctionResult:
+    """Ergebnis mit gesuchtem Preis und Mehrwertsteuer zusammenstellen."""
     return FunctionResult(
         f"{title}: {given} {format_number(values[0])} €, MwSt-Satz {format_number(values[1])} %",
         f"{format_euro(price)}; MwSt {format_euro(tax)}",
@@ -112,6 +122,7 @@ def _vat_result(
 
 
 def _brutto_aus_netto(values: Sequence[Decimal]) -> FunctionResult:
+    """Bruttopreis und Mehrwertsteuer aus dem Nettopreis berechnen."""
     net, rate = values
     tax = round_cents(_finite(net * rate / HUNDRED))
     gross = round_cents(_finite(net + tax))
@@ -119,6 +130,7 @@ def _brutto_aus_netto(values: Sequence[Decimal]) -> FunctionResult:
 
 
 def _netto_aus_brutto(values: Sequence[Decimal]) -> FunctionResult:
+    """Nettopreis und Mehrwertsteuer aus dem Bruttopreis berechnen."""
     gross, rate = values
     net = round_cents(_finite(gross / (1 + rate / HUNDRED)))
     tax = round_cents(gross - net)

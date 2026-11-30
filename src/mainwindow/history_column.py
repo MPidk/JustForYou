@@ -58,6 +58,7 @@ class HistoryMixin(MainwindowBase):
     """Ergebnisliste (rechte Spalte): Anzeige, Speichern, Übernehmen von Werten."""
 
     def _show_history_lock(self, locked: bool) -> None:
+        """Sperrseite oder Ergebnisliste zeigen."""
         self.history_lock.setVisible(locked)
         self.tv_calc_history.setVisible(not locked)
 
@@ -87,9 +88,11 @@ class HistoryMixin(MainwindowBase):
         self.refresh_list()
 
     def _is_last_entry(self, calculation: str, result: str) -> bool:
+        """True, wenn der neueste Eintrag genau diese Rechnung ist."""
         return self.results.last() == (calculation, result)
 
     def _clear_history(self) -> None:
+        """Ergebnisliste nach Rückfrage löschen und neu anzeigen."""
         if self.connection is None:
             return
         if not confirm(
@@ -147,6 +150,7 @@ class HistoryMixin(MainwindowBase):
         self._update_calculation_count()
 
     def _update_calculation_count(self) -> None:
+        """Statuszeile mit Anzahl der Berechnungen bzw. Sperrhinweis aktualisieren."""
         if self.results.locked:
             waiting = self.results.count()
             text = "Ergebnisliste gesperrt"
@@ -159,6 +163,7 @@ class HistoryMixin(MainwindowBase):
         )
 
     def _add_history_entry(self, entry: Entry) -> None:
+        """Eintrag oben unter seinem Tag einfügen, Tagesüberschrift ggf. anlegen."""
         day = entry.created_on[:10]
         header = self.history_model.item(0)
         if header is None or header.data(DAY_ROLE) != day:
@@ -178,6 +183,7 @@ class HistoryMixin(MainwindowBase):
 
     @staticmethod
     def _history_entry(entry: Entry) -> QStandardItem:
+        """Listeneintrag mit Rechnung, Ergebnis, Uhrzeit und Zusatzdaten bauen."""
         result = entry.result
         shortened = result
         if len(result) > MAX_DISPLAY_LENGTH:
@@ -195,6 +201,7 @@ class HistoryMixin(MainwindowBase):
 
     @staticmethod
     def _day_label(day: str) -> str:
+        """Tagesüberschrift wie „Heute, 30.11.2026“ oder Wochentag mit Datum."""
         value = date.fromisoformat(day)
         difference = (date.today() - value).days
         if difference == 0:
@@ -206,6 +213,7 @@ class HistoryMixin(MainwindowBase):
         return f"{name}, {value.strftime('%d.%m.%Y')}"
 
     def _history_clicked(self, index: QtCore.QModelIndex) -> None:
+        """Klick auf Eintrag auswerten bzw. Tag auf- oder zuklappen."""
         if index.parent().isValid():
             self._load_history_entry(index)
         else:
@@ -270,6 +278,7 @@ class HistoryMixin(MainwindowBase):
                 self._insert_value(picked.value)
 
     def _offer_history_value(self, index: QtCore.QModelIndex) -> None:
+        """Wert des Eintrags dem aktiven Eingabefeld anbieten."""
         panel = self.input_panel
         if not panel.accepts_numbers():
             panel.show_choice_hint()
@@ -361,11 +370,13 @@ class HistoryMixin(MainwindowBase):
         return -value if sign else value
 
     def _toggle_day(self, index: QtCore.QModelIndex) -> None:
+        """Tag auf- oder zuklappen und den Zustand merken."""
         expanded = not self.tv_calc_history.isExpanded(index)
         self.day_states[index.data(DAY_ROLE)] = expanded
         self.tv_calc_history.setExpanded(index, expanded)
 
     def _setup_history(self) -> None:
+        """Baumansicht der Ergebnisliste mit Modell und Zeichner einrichten."""
         self.history_model = QStandardItemModel(self)
         self.day_states: dict[str, bool] = {}
         self.tv_calc_history.setModel(self.history_model)
@@ -382,6 +393,7 @@ class HistoryMixin(MainwindowBase):
         self.tv_calc_history.clicked.connect(self._history_clicked)
 
     def _close_db(self) -> None:
+        """Datenbankverbindung der Ergebnisliste schließen."""
         self.results.close()
 
     def get_calculation_count(self) -> int:

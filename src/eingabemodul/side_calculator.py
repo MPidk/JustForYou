@@ -115,6 +115,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         calculator: BasicCalculator | None = None,
         validate: Callable[[Decimal], str] | None = None,
     ) -> None:
+        """Nebenrechner-Dialog mit Grundrechner und optionaler Wertprüfung anlegen."""
         super().__init__(parent)
         self._built = False
         self._error_message = ""
@@ -158,6 +159,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self.btn_take.clicked.connect(self.take)
 
     def _key_action(self, name: str, text: str) -> Callable[[], None]:
+        """Aktion einer Taste: Löschen, Rücktaste oder Zeichen eintippen."""
         if name == "btn_key_clear":
             return self.clear
         if name == "btn_key_backspace":
@@ -184,6 +186,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
             self._type(char)
 
     def _type(self, char: str) -> None:
+        """Zeichen eintippen; „=“ rechnet, Operatoren setzen am letzten Ergebnis an."""
         if char == "=":
             self.calculate()
             return
@@ -252,6 +255,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self._fit_error_text()
 
     def _fit_error_text(self) -> None:
+        """Fehlertext so kürzen, dass er in die Meldungszeile passt."""
         label = self.lbl_error
         label.setText(self._error_message)
         if not self.isVisible():
@@ -273,18 +277,21 @@ class SideCalculatorDialog(QtWidgets.QDialog):
 
     @override
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        """Fehlertext nach einer Größenänderung neu einpassen."""
         super().resizeEvent(event)
         if self._error_message:
             self._fit_error_text()
 
     @override
     def showEvent(self, event: QtGui.QShowEvent) -> None:
+        """Fehlertext beim Anzeigen einpassen."""
         super().showEvent(event)
         if self._error_message:
             self._fit_error_text()
 
     @override
     def event(self, event: QtCore.QEvent) -> bool:
+        """Bei Meldungsereignissen Platz für die Meldungszeilen reservieren."""
         handled = bool(super().event(event))
         if self._built and event.type() in MESSAGE_EVENTS:
             self._reserve_message_rows()
@@ -297,10 +304,12 @@ class SideCalculatorDialog(QtWidgets.QDialog):
 
     @override
     def reject(self) -> None:
+        """Dialog ohne Ergebnis schließen."""
         self.result_value = None
         super().reject()
 
     def _expression_changed(self) -> None:
+        """Altes Ergebnis verwerfen, sobald sich der Ausdruck ändert."""
         self._just_calculated = False
         self.result_value = None
         self.result_text = ""
@@ -310,11 +319,13 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         self.btn_take.setToolTip(TAKE_TIP)
 
     def _show_error(self, message: str) -> None:
+        """Fehlermeldung zeigen und den Ausdruck als fehlerhaft markieren."""
         self._set_error_text(message)
         self.lbl_error.show()
         set_state(self.le_expression, "error")
 
     def _hide_error(self) -> None:
+        """Fehlermeldung ausblenden und Markierung entfernen."""
         self._error_message = ""
         self.lbl_error.clear()
         self.lbl_error.setToolTip("")
@@ -322,11 +333,13 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         set_state(self.le_expression, "")
 
     def _paste(self) -> None:
+        """Zwischenablage ohne Gleichheitszeichen eintippen."""
         clipboard = QtWidgets.QApplication.clipboard()
         if clipboard is not None:
             self.type_text(clipboard.text().replace("=", ""))
 
     def _handle_key(self, event: QtGui.QKeyEvent) -> bool:
+        """Taste verarbeiten (Enter, Einfügen, Zeichen); True, wenn behandelt."""
         if event.key() in ENTER_KEYS:
             self.calculate()
             return True
@@ -341,6 +354,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Tasten im Ausdrucksfeld abfangen: Esc schließt, sonst eigene Behandlung."""
         if watched is self.le_expression and event.type() == QtCore.QEvent.Type.KeyPress:
             if event.key() == QtCore.Qt.Key.Key_Escape:
                 self.reject()
@@ -351,6 +365,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
 
     @override
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        """Getippte Zeichen ins Ausdrucksfeld leiten."""
         text = event.text()
         if text and text.isprintable():
             self.le_expression.setFocus()

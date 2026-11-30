@@ -122,6 +122,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         schemes: Sequence[str | ColorScheme] | None = None,
         password: PasswordHash | None = None,
     ) -> None:
+        """Hauptfenster aus der .ui-Datei laden; Module, Ergebnisliste, Darstellung einrichten."""
         super().__init__()
         self.preset_password = password
         uic.loadUi(str(UI_FILE), self)
@@ -207,6 +208,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @staticmethod
     def _switch_button(name: str, text: str, tooltip: str) -> QtWidgets.QPushButton:
+        """Kleine runde Umschalttaste mit Tooltip bauen."""
         button = QtWidgets.QPushButton(text)
         button.setObjectName(name)
         button.setProperty("role", "switch")
@@ -218,6 +220,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         return button
 
     def _build_collapsed_calculator(self) -> QtWidgets.QFrame:
+        """Schmale Leiste für den eingeklappten Grundrechner bauen."""
         frame = QtWidgets.QFrame()
         frame.setObjectName("frm_calc_collapsed")
         frame.setFixedWidth(COLLAPSED_WIDTH)
@@ -306,6 +309,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self.spl_main.splitterMoved.connect(self._save_splitter)
 
     def _save_splitter(self) -> None:
+        """Aufteilung der Spalten in den Einstellungen speichern."""
         self.settings.setValue(SETTING_SPLITTER, self.spl_main.saveState())
 
     def _setup_calc_pages(self) -> None:
@@ -335,6 +339,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @override
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Anzeige bei Größenänderung einpassen und Tastendrücke in der Anzeige weiterleiten."""
         if event.type() == QtCore.QEvent.Type.Resize and obj in (
             self.centralWidget(),
             self.te_calc_display,
@@ -369,61 +374,98 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         return super().eventFilter(obj, event)
 
     @pyqtSlot()
-    def on_btn_calc_0_clicked(self) -> None: self._insert("0")
+    def on_btn_calc_0_clicked(self) -> None:
+        """Ziffer 0 eingeben."""
+        self._insert("0")
 
     @pyqtSlot()
-    def on_btn_calc_1_clicked(self) -> None: self._insert("1")
+    def on_btn_calc_1_clicked(self) -> None:
+        """Ziffer 1 eingeben."""
+        self._insert("1")
 
     @pyqtSlot()
-    def on_btn_calc_2_clicked(self) -> None: self._insert("2")
+    def on_btn_calc_2_clicked(self) -> None:
+        """Ziffer 2 eingeben."""
+        self._insert("2")
 
     @pyqtSlot()
-    def on_btn_calc_3_clicked(self) -> None: self._insert("3")
+    def on_btn_calc_3_clicked(self) -> None:
+        """Ziffer 3 eingeben."""
+        self._insert("3")
 
     @pyqtSlot()
-    def on_btn_calc_4_clicked(self) -> None: self._insert("4")
+    def on_btn_calc_4_clicked(self) -> None:
+        """Ziffer 4 eingeben."""
+        self._insert("4")
 
     @pyqtSlot()
-    def on_btn_calc_5_clicked(self) -> None: self._insert("5")
+    def on_btn_calc_5_clicked(self) -> None:
+        """Ziffer 5 eingeben."""
+        self._insert("5")
 
     @pyqtSlot()
-    def on_btn_calc_6_clicked(self) -> None: self._insert("6")
+    def on_btn_calc_6_clicked(self) -> None:
+        """Ziffer 6 eingeben."""
+        self._insert("6")
 
     @pyqtSlot()
-    def on_btn_calc_7_clicked(self) -> None: self._insert("7")
+    def on_btn_calc_7_clicked(self) -> None:
+        """Ziffer 7 eingeben."""
+        self._insert("7")
 
     @pyqtSlot()
-    def on_btn_calc_8_clicked(self) -> None: self._insert("8")
+    def on_btn_calc_8_clicked(self) -> None:
+        """Ziffer 8 eingeben."""
+        self._insert("8")
 
     @pyqtSlot()
-    def on_btn_calc_9_clicked(self) -> None: self._insert("9")
+    def on_btn_calc_9_clicked(self) -> None:
+        """Ziffer 9 eingeben."""
+        self._insert("9")
 
     @pyqtSlot()
-    def on_btn_calc_comma_clicked(self) -> None: self._insert(",")
+    def on_btn_calc_comma_clicked(self) -> None:
+        """Dezimalkomma eingeben."""
+        self._insert(",")
 
     @pyqtSlot()
-    def on_btn_calc_add_clicked(self) -> None: self._insert("+", True)
+    def on_btn_calc_add_clicked(self) -> None:
+        """Pluszeichen eingeben, nach einem Ergebnis mit Ans davor."""
+        self._insert("+", True)
 
     @pyqtSlot()
-    def on_btn_calc_subtract_clicked(self) -> None: self._insert("−", True)
+    def on_btn_calc_subtract_clicked(self) -> None:
+        """Minuszeichen eingeben, nach einem Ergebnis mit Ans davor."""
+        self._insert("−", True)
 
     @pyqtSlot()
-    def on_btn_calc_multiply_clicked(self) -> None: self._insert("×", True)
+    def on_btn_calc_multiply_clicked(self) -> None:
+        """Malzeichen eingeben, nach einem Ergebnis mit Ans davor."""
+        self._insert("×", True)
 
     @pyqtSlot()
-    def on_btn_calc_divide_clicked(self) -> None: self._insert("÷", True)
+    def on_btn_calc_divide_clicked(self) -> None:
+        """Geteiltzeichen eingeben, nach einem Ergebnis mit Ans davor."""
+        self._insert("÷", True)
 
     @pyqtSlot()
-    def on_btn_calc_paren_open_clicked(self) -> None: self._insert("(")
+    def on_btn_calc_paren_open_clicked(self) -> None:
+        """Öffnende Klammer eingeben."""
+        self._insert("(")
 
     @pyqtSlot()
-    def on_btn_calc_paren_close_clicked(self) -> None: self._insert(")")
+    def on_btn_calc_paren_close_clicked(self) -> None:
+        """Schließende Klammer eingeben."""
+        self._insert(")")
 
     @pyqtSlot()
-    def on_btn_calc_ans_clicked(self) -> None: self._insert("Ans")
+    def on_btn_calc_ans_clicked(self) -> None:
+        """Platzhalter Ans für das letzte Ergebnis eingeben."""
+        self._insert("Ans")
 
     @pyqtSlot()
     def on_btn_calc_negate_clicked(self) -> None:
+        """Vorzeichen der letzten Zahl umschalten, nach einem Ergebnis −Ans beginnen."""
         self.showing_fraction = False
         if self.just_calculated:
             self.just_calculated = False
@@ -444,6 +486,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @pyqtSlot()
     def on_btn_calc_frac_toggle_clicked(self) -> None:
+        """Letzte Zahl bzw. das Ergebnis zwischen Bruch und Dezimalzahl umschalten."""
         if self.just_calculated or self.showing_fraction:
             self._toggle_result_fraction()
             return
@@ -458,18 +501,21 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @pyqtSlot()
     def on_btn_calc_clear_clicked(self) -> None:
+        """Eingabe vollständig löschen."""
         self.just_calculated = False
         self.showing_fraction = False
         self._set_input("")
 
     @pyqtSlot()
     def on_btn_calc_backspace_clicked(self) -> None:
+        """Letztes Zeichen der Eingabe löschen."""
         self.just_calculated = False
         self.showing_fraction = False
         self._set_input(self.input_text[:-1])
 
     @pyqtSlot()
     def on_btn_calc_equals_clicked(self) -> None:
+        """Letzte Zeile ausrechnen, Ans einsetzen und die Rechnung speichern."""
         if self.just_calculated:
             return
 
@@ -511,6 +557,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
     def _report_unexpected_error(
         self, kind: type[BaseException], error: BaseException, trace: TracebackType | None
     ) -> None:
+        """Unerwarteten Fehler ausgeben und in der Statuszeile melden."""
         traceback.print_exception(kind, error, trace)
         self.status_bar.showMessage(f"Unerwarteter Fehler: {kind.__name__}: {error}")
 
@@ -527,6 +574,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self.menu_view.addAction(self.act_appearance)
 
     def _stored_theme(self) -> str:
+        """Gespeichertes Farbthema, hell oder dunkel."""
         return LIGHT if self.settings.value(SETTING_THEME) == LIGHT else DARK
 
     def _stored_appearance(self) -> Appearance:
@@ -587,6 +635,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self._refresh_style()
 
     def _save_appearance(self) -> None:
+        """Schrift, Schriftgröße und Farbschema in den Einstellungen speichern."""
         self.settings.setValue(SETTING_FONT_FAMILY, self.appearance.family)
         self.settings.setValue(SETTING_FONT_SIZE, self.appearance.size)
         self.settings.setValue(SETTING_SCHEME, self.appearance.scheme)
@@ -599,6 +648,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
         self._refresh_style()
 
     def _refresh_style(self) -> None:
+        """Palette, Schrift und Stylesheet nach Thema und Darstellung neu setzen."""
         is_light = self.theme_name == LIGHT
         app = QtWidgets.QApplication.instance()
         palette = make_palette(PALETTE_LIGHT if is_light else PALETTE_DARK)
@@ -627,6 +677,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @override
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        """Beim Schließen Spaltenaufteilung speichern und Datenbank schließen."""
         self.closed = True
         self._save_splitter()
         self._close_db()

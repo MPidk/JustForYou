@@ -32,6 +32,7 @@ class SeriesChart(QtWidgets.QWidget):
     """
 
     def __init__(self, empty_text: str = EMPTY_TEXT, parent: QtWidgets.QWidget | None = None):
+        """Leeres Liniendiagramm mit Platzhaltertext anlegen."""
         super().__init__(parent)
         self.setObjectName("wdg_series_chart")
         self.setMinimumHeight(CHART_MIN_HEIGHT)
@@ -87,6 +88,7 @@ class SeriesChart(QtWidgets.QWidget):
         return ticks
 
     def _plot_rect(self, ticks: list[float]) -> QtCore.QRect:
+        """Zeichenfläche ohne Ränder für Achsenbeschriftung und Titel."""
         metrics = self.fontMetrics()
         widest_tick = max(metrics.horizontalAdvance(format_number(tick)) for tick in ticks)
         left = CHART_PADDING + widest_tick + 8
@@ -97,6 +99,7 @@ class SeriesChart(QtWidgets.QWidget):
         return QtCore.QRect(left, top, self.width() - left - right, self.height() - top - bottom)
 
     def _point(self, plot: QtCore.QRect, ticks: list[float], index: int) -> QtCore.QPointF:
+        """Bildschirmpunkt eines Werts im Diagramm."""
         value = self.history[index][1]
         x = plot.left() + plot.width() * index / (len(self.history) - 1)
         y = plot.bottom() - plot.height() * (value - ticks[0]) / (ticks[-1] - ticks[0])
@@ -104,6 +107,7 @@ class SeriesChart(QtWidgets.QWidget):
 
     @override
     def mouseMoveEvent(self, event: QtGui.QMouseEvent | None) -> None:
+        """Nächsten Datenpunkt unter der Maus hervorheben."""
         if event is None or not self.history:
             return
         plot = self._plot_rect(self.ticks())
@@ -115,11 +119,13 @@ class SeriesChart(QtWidgets.QWidget):
 
     @override
     def leaveEvent(self, _event: QtCore.QEvent | None) -> None:
+        """Hervorhebung entfernen, wenn die Maus das Diagramm verlässt."""
         self.hover_index = None
         self.update()
 
     @override
     def paintEvent(self, _event: QtGui.QPaintEvent | None) -> None:
+        """Diagramm mit Rahmen, Titel, Achsen, Linie und Hervorhebung zeichnen."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         base = self.palette().color(QPalette.ColorRole.Base)
@@ -149,6 +155,7 @@ class SeriesChart(QtWidgets.QWidget):
             self._draw_hover(painter, plot, points[self.hover_index], self.hover_index, colors)
 
     def _draw_title(self, painter: QPainter, color: QColor) -> None:
+        """Titel fett und bei Bedarf gekürzt zeichnen."""
         title_font = QFont(self.font())
         title_font.setBold(True)
         painter.setFont(title_font)
@@ -164,6 +171,7 @@ class SeriesChart(QtWidgets.QWidget):
     def _draw_axes(
         self, painter: QPainter, plot: QtCore.QRect, ticks: list[float], muted: QColor, grid: QColor
     ) -> None:
+        """Gitterlinien mit Wertbeschriftung und darunter die Monatsnamen zeichnen."""
         metrics = self.fontMetrics()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         last_label: int | None = None
@@ -203,6 +211,7 @@ class SeriesChart(QtWidgets.QWidget):
         base: QColor,
         text: QColor,
     ) -> None:
+        """Kurslinie mit Endpunkt und Beschriftung des letzten Werts zeichnen."""
         pen = QPen(line, 2)
         pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(QtCore.Qt.PenJoinStyle.RoundJoin)
@@ -226,6 +235,7 @@ class SeriesChart(QtWidgets.QWidget):
 
     @staticmethod
     def _draw_marker(painter: QPainter, point: QtCore.QPointF, line: QColor, base: QColor) -> None:
+        """Runden Punkt mit Rand an der Stelle zeichnen."""
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
         painter.setBrush(base)
         painter.drawEllipse(point, 6, 6)
@@ -240,6 +250,7 @@ class SeriesChart(QtWidgets.QWidget):
         index: int,
         colors: tuple[QColor, QColor, QColor, QColor],
     ) -> None:
+        """Senkrechte Linie, Punkt und Infokasten zum Datenpunkt unter der Maus zeichnen."""
         line, base, text, muted = colors
         painter.setPen(muted)
         painter.drawLine(
