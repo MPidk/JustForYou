@@ -159,3 +159,14 @@ Passwort die verschlüsselte Ergebnisliste damit an; eigene Passwörter sind nic
 Wartezeiten nach Fehlversuchen gelten weiter. `main.py` liest die Datei und reicht Module,
 Schemata und Hash weiter; ohne Datei (Quellcode, ältere .exe) bleibt alles wie bisher.
 `JFY_LIEFERUNG` stellt eine Lieferung im Quellcode nach.
+
+### 13. Konfigurator baut Installer mit NSIS
+Unser Kunde bekommt ein Klickprogramm (`src/konfigurator`, Oberfläche aus `ui/configurator.ui`)
+statt fertiger Installer je Endkunde. Es kopiert die Basis aus `dist/JustForYou`, nur die gewählten
+`.pyc` aus dem Modulpool und `lieferung.json` in einen temporären Arbeitsordner und baut daraus
+mit `makensis` und der Vorlage `ui/installer.nsi` den Installer (`konfigurator/build.py`, ohne Qt).
+**Grund:** Beim Kunden gibt es keinen Compiler und kein Python; NSIS braucht nur `makensis.exe`
+und baut einen Installer in etwa einer Minute. Der Installer arbeitet nur für den angemeldeten
+Benutzer (`RequestExecutionLevel user`, `%LOCALAPPDATA%\Programs`), prüft nach dem Kopieren die
+Module mit `--register-modules` und löscht beim Deinstallieren nur die eigenen Dateien, nicht den
+ganzen Zielordner und nicht die Ergebnisliste.
