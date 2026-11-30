@@ -74,4 +74,6 @@ neu dazukommen. Jede Zeile: Was wird gemacht → was wird erwartet.
 - .exe aus `justforyou.spec` → enthält keine Branchenmodule, `dist\branchenmodule` alle sechs als `.pyc`.
 - Zwei `.pyc` aus dem Pool in `JustForYou\branchenmodule` plus `lieferung.json` → `JustForYou.exe --register-modules` → Exit 0, `modules.db` mit zwei aktiven Modulen; ein in `lieferung.json` gewähltes, aber nicht ausgeliefertes Modul → Status „fehlt“, Exit 1.
 - `modules.db` löschen oder ändern → schaltet keine zusätzlichen Module frei.
+- Konfigurator: 3 Module angehakt → übrige gesperrt; 4 Schemata → übrige gesperrt; Passwörter verschieden → Meldung, kein Installer.
+- Installer aus dem Konfigurator mit `/S /D=<Ziel>` → nur die gewählten Module im Ziel, `modules.db` alle aktiv, Eintrag unter „Apps“; Deinstallieren → Ziel leer, Eintrag weg, Ergebnisliste bleibt.
 - Programmstart der .exe < 5 s (/L50/).

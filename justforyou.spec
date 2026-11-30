@@ -4,7 +4,8 @@ PyInstaller-Spezifikation für die Basis der Auslieferung.
 Aufruf im Projektordner:  pyinstaller justforyou.spec
 Ergebnis in dist/:
 - JustForYou/ mit JustForYou.exe und den Bibliotheken, aber ohne Branchenmodule,
-- branchenmodule/ mit allen Branchenmodulen als einzelne .pyc-Dateien (Modulpool).
+- branchenmodule/ mit allen Branchenmodulen als einzelne .pyc-Dateien (Modulpool)
+  und modules.json (Schlüssel, Titel, Reihenfolge für den Konfigurator).
 Der Konfigurator legt daraus nur die gewählten Module in den Ordner
 JustForYou/branchenmodule des Installers; nicht gewählte werden nicht ausgeliefert.
 Was die Module aus der Standardbibliothek brauchen (z. B. json, urllib), kommt
@@ -12,6 +13,7 @@ trotzdem in die .exe.
 """
 
 import ast
+import json
 import py_compile
 import sys
 from pathlib import Path
@@ -20,7 +22,7 @@ ROOT = Path(SPECPATH).resolve()
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
-from modulregister.registry import PACKAGE
+from modulregister.registry import PACKAGE, known_modules
 
 RESOURCE_PACKAGES = ("mainwindow", "db_encryption", "eingabemodul")
 RESOURCE_SUFFIXES = {".ui", ".qss", ".ttf", ".otf", ".svg", ".png", ".ico", ".txt"}
@@ -60,8 +62,13 @@ def resource_files():
 
 
 def build_module_pool(target):
-    """Alle Branchenmodule als .pyc (passend zu diesem Python) in den Modulpool."""
+    """Alle Branchenmodule als .pyc (passend zu diesem Python) und die Modulliste in den Pool."""
     target.mkdir(parents=True, exist_ok=True)
+    listing = [
+        {"key": spec.key, "title": spec.title, "order": spec.order} for spec in known_modules()
+    ]
+    text = json.dumps({"modules": listing}, ensure_ascii=False, indent=2)
+    (target / "modules.json").write_text(text + "\n", encoding="utf-8")
     for path in MODULE_FILES:
         py_compile.compile(
             str(path),

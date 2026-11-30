@@ -154,8 +154,8 @@ Das Ergebnis in `dist`:
 - `branchenmodule` mit allen sechs Modulen als `.pyc` (Modulpool).
 
 Für einen Kunden kommen nur die gewählten Moduldateien aus dem Pool in den
-Ordner `JustForYou\branchenmodule`, dazu `lieferung.json` (das übernimmt später
-der Konfigurator). Die `.pyc` passen nur zu der Python-Version, mit der gebaut
+Ordner `JustForYou\branchenmodule`, dazu `lieferung.json`. Das übernimmt der
+Konfigurator (siehe unten). Die `.pyc` passen nur zu der Python-Version, mit der gebaut
 wurde, deshalb stammen Basis und Pool immer aus demselben Build.
 
 Nach dem Kopieren auf den Zielrechner einmal die Module prüfen lassen:
@@ -166,6 +166,27 @@ Nach dem Kopieren auf den Zielrechner einmal die Module prüfen lassen:
 Exit-Code 0 bedeutet: alle gewählten Module sind vorhanden und rechnen richtig.
 Das Ergebnis steht zusätzlich in `modules.db` neben der .exe. Diese Datei ist nur
 ein Protokoll, sie schaltet keine Module frei.
+
+## Konfigurator (Installer für einen Endkunden)
+
+Der Konfigurator ist das Programm für unseren Kunden. Er wählt darin 1 bis 3
+Branchenmodule, 1 bis 4 Farbschemata (das zuerst angeklickte ist beim
+Endkunden das Start-Schema) und das Passwort der Ergebnisliste (zweimal
+eingeben). „Installer erstellen“ baut mit NSIS einen Installer, der nur diese
+Module enthält, das Passwort nur als Hash. Installiert wird ohne
+Administratorrechte nach `%LOCALAPPDATA%\Programs\JustForYou`, mit Verknüpfung
+auf dem Desktop und im Startmenü und einem Eintrag unter „Apps“ zum
+Deinstallieren. Die Ergebnisliste in `%APPDATA%\JustForYou` bleibt beim
+Deinstallieren erhalten.
+
+    pyinstaller justforyou.spec
+    python konfigurator_main.py
+
+Der Konfigurator erwartet den Build-Ordner `dist` (Basis und Modulpool) und
+NSIS (`makensis.exe`, über `JFY_MAKENSIS`, im Suchpfad oder im Fenster
+auswählen). Getestet wird der Installer ohne Bildschirm so:
+
+    JustForYou-Setup.exe /S /D=C:\Pfad\zum\Ziel
 
 ## Tests und Coverage
 

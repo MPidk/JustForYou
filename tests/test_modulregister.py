@@ -1,3 +1,4 @@
+import json
 import py_compile
 import shutil
 import sqlite3
@@ -534,6 +535,8 @@ def test_exe_spec_builds_a_base_without_branch_modules(source_mode, monkeypatch,
     pool = tmp_path / "dist" / "branchenmodule"
     assert sorted(path.stem for path in pool.glob("*.pyc")) == sorted(PLAN_MODULES)
     assert namespace["MODULE_POOL"] == sorted(f"{key}.pyc" for key in PLAN_MODULES)
+    listing = json.loads((pool / "modules.json").read_text(encoding="utf-8"))["modules"]
+    assert {item["key"]: item["title"] for item in listing} == PLAN_MODULES
 
 
 NO_EXAMPLE = GOOD.replace("example=((), 1),", "")
