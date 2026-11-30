@@ -1,11 +1,18 @@
 """
-PyInstaller-Spezifikation für die Auslieferung als Ordner mit JustForYou.exe.
+PyInstaller-Spezifikation für die Basis der Auslieferung.
 
 Aufruf im Projektordner:  pyinstaller justforyou.spec
-Eingebunden werden nur die Branchenmodule aus
-src/modulregister/build_config.py, alle anderen werden ausgeschlossen.
+Ergebnis in dist/:
+- JustForYou/ mit JustForYou.exe und den Bibliotheken, aber ohne Branchenmodule,
+- branchenmodule/ mit allen Branchenmodulen als einzelne .pyc-Dateien (Modulpool).
+Der Konfigurator legt daraus nur die gewählten Module in den Ordner
+JustForYou/branchenmodule des Installers; nicht gewählte werden nicht ausgeliefert.
+Was die Module aus der Standardbibliothek brauchen (z. B. json, urllib), kommt
+trotzdem in die .exe.
 """
 
+import ast
+import py_compile
 import sys
 from pathlib import Path
 
@@ -13,20 +20,31 @@ ROOT = Path(SPECPATH).resolve()
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
-from modulregister.build_config import CUSTOMER_MODULES
-from modulregister.registry import PACKAGE, validate_selection
+from modulregister.registry import PACKAGE
 
 RESOURCE_PACKAGES = ("mainwindow", "db_encryption", "eingabemodul")
 RESOURCE_SUFFIXES = {".ui", ".qss", ".ttf", ".otf", ".svg", ".png", ".ico", ".txt"}
 
-SELECTED = [spec.key for spec in validate_selection(CUSTOMER_MODULES)]
-AVAILABLE = sorted(path.stem for path in (SRC / PACKAGE).glob("mod_*.py"))
-MISSING = [key for key in SELECTED if key not in AVAILABLE]
-if MISSING:
-    raise SystemExit(f"Gewählte Branchenmodule fehlen: {', '.join(MISSING)}")
+MODULE_FILES = sorted((SRC / PACKAGE).glob("mod_*.py"))
+EXCLUDED = [f"{PACKAGE}.{path.stem}" for path in MODULE_FILES]
 
-HIDDEN_IMPORTS = [f"{PACKAGE}.{key}" for key in SELECTED]
-EXCLUDED = [f"{PACKAGE}.{key}" for key in AVAILABLE if key not in SELECTED]
+
+def imports_of(path):
+    """Alle Module, die eine Datei importiert (ohne relative Importe)."""
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            found.add(node.module)
+    return found
+
+
+HIDDEN_IMPORTS = sorted(
+    name
+    for name in set().union(*(imports_of(path) for path in MODULE_FILES))
+    if name.split(".")[0] != PACKAGE
+)
 
 
 def resource_files():
@@ -39,6 +57,19 @@ def resource_files():
             if path.is_file() and path.suffix.lower() in RESOURCE_SUFFIXES:
                 found.append((str(path), path.parent.relative_to(SRC).as_posix()))
     return found
+
+
+def build_module_pool(target):
+    """Alle Branchenmodule als .pyc (passend zu diesem Python) in den Modulpool."""
+    target.mkdir(parents=True, exist_ok=True)
+    for path in MODULE_FILES:
+        py_compile.compile(
+            str(path),
+            cfile=str(target / f"{path.stem}.pyc"),
+            doraise=True,
+            invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
+        )
+    return sorted(item.name for item in target.glob("*.pyc"))
 
 
 analysis = Analysis(
@@ -66,3 +97,4 @@ coll = COLLECT(
     upx=False,
     name="JustForYou",
 )
+MODULE_POOL = build_module_pool(Path(DISTPATH) / PACKAGE)
