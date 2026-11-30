@@ -90,6 +90,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
     """
 
     lay_modules: QtWidgets.QVBoxLayout
+    lbl_no_modules: QtWidgets.QLabel
     lay_schemes: QtWidgets.QGridLayout
     le_password: QtWidgets.QLineEdit
     le_password_confirm: QtWidgets.QLineEdit
@@ -111,7 +112,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
     btn_light_background: QtWidgets.QPushButton
     btn_light_accent: QtWidgets.QPushButton
     btn_custom_add: QtWidgets.QPushButton
-    lay_custom_list: QtWidgets.QVBoxLayout
+    lay_custom_list: QtWidgets.QGridLayout
 
     def __init__(self, dist: Path | None = None, makensis: Path | None = None) -> None:
         """Konfiguratorfenster aus der .ui-Datei laden und Module, Schemata, Pfade füllen."""
@@ -175,8 +176,9 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
             box.setToolTip(choice.key)
             box.toggled.connect(self._limit_modules)
             self.module_boxes[choice.key] = box
-            self.lay_modules.insertWidget(self.lay_modules.count(), box)
+            self.lay_modules.insertWidget(len(self.module_boxes), box)
             box.show()
+        self.lbl_no_modules.setVisible(not choices)
         if not choices:
             self.show_status(NO_MODULES, "error")
         self._limit_modules()
@@ -243,7 +245,8 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
         box.setIcon(scheme_icon(scheme, DARK))
         box.toggled.connect(lambda on, k=key: self._scheme_toggled(k, on))
         self.scheme_boxes[key] = box
-        self.lay_custom_list.addWidget(box)
+        index = len(self.custom_schemes) - 1
+        self.lay_custom_list.addWidget(box, index // SCHEME_COLUMNS, index % SCHEME_COLUMNS)
         box.show()
         full = len(self.scheme_order) >= MAX_SCHEMES
         box.setChecked(not full)

@@ -5,7 +5,7 @@
   <property name="minimumSize">
    <size>
     <width>720</width>
-    <height>640</height>
+    <height>0</height>
    </size>
   </property>
   <property name="windowTitle">
@@ -51,7 +51,34 @@
         <property name="title">
          <string>Branchenmodule (1 bis 3)</string>
         </property>
-        <layout class="QVBoxLayout" name="lay_modules"/>
+        <layout class="QVBoxLayout" name="lay_modules">
+         <item>
+          <widget class="QLabel" name="lbl_no_modules">
+           <property name="text">
+            <string>Keine Branchenmodule gefunden. Unten den Build-Ordner wählen (dist mit dem Ordner branchenmodule).</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="role" stdset="0">
+            <string>hint</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="spc_modules">
+           <property name="orientation">
+            <enum>Qt::Vertical</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>0</width>
+             <height>0</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
        </widget>
       </item>
       <item>
@@ -96,85 +123,113 @@
              </item>
              <item>
               <layout class="QGridLayout" name="lay_custom_colors">
-           <item row="0" column="0">
-            <widget class="QLabel" name="lbl_dark_background">
-             <property name="text">
-              <string>Dunkel – Hintergrund:</string>
-             </property>
-            </widget>
-           </item>
-           <item row="0" column="1">
-            <widget class="QPushButton" name="btn_dark_background">
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>30</height>
-              </size>
-             </property>
-            </widget>
-           </item>
-           <item row="1" column="0">
-            <widget class="QLabel" name="lbl_dark_accent">
-             <property name="text">
-              <string>Dunkel – Akzent:</string>
-             </property>
-            </widget>
-           </item>
-           <item row="1" column="1">
-            <widget class="QPushButton" name="btn_dark_accent">
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>30</height>
-              </size>
-             </property>
-            </widget>
-           </item>
-           <item row="2" column="0">
-            <widget class="QLabel" name="lbl_light_background">
-             <property name="text">
-              <string>Hell – Hintergrund:</string>
-             </property>
-            </widget>
-           </item>
-           <item row="2" column="1">
-            <widget class="QPushButton" name="btn_light_background">
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>30</height>
-              </size>
-             </property>
-            </widget>
-           </item>
-           <item row="3" column="0">
-            <widget class="QLabel" name="lbl_light_accent">
-             <property name="text">
-              <string>Hell – Akzent:</string>
-             </property>
-            </widget>
-           </item>
-           <item row="3" column="1">
-            <widget class="QPushButton" name="btn_light_accent">
-             <property name="minimumSize">
-              <size>
-               <width>0</width>
-               <height>30</height>
-              </size>
-             </property>
-            </widget>
-           </item>
+               <property name="horizontalSpacing">
+                <number>10</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
+               <item row="0" column="1">
+                <widget class="QLabel" name="lbl_custom_background">
+                 <property name="text">
+                  <string>Hintergrund</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="2">
+                <widget class="QLabel" name="lbl_custom_accent">
+                 <property name="text">
+                  <string>Akzent</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="0">
+                <widget class="QLabel" name="lbl_custom_dark">
+                 <property name="text">
+                  <string>Dunkel:</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="1">
+                <widget class="QPushButton" name="btn_dark_background">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="2">
+                <widget class="QPushButton" name="btn_dark_accent">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="lbl_custom_light">
+                 <property name="text">
+                  <string>Hell:</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="1">
+                <widget class="QPushButton" name="btn_light_background">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="2">
+                <widget class="QPushButton" name="btn_light_accent">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
               </layout>
              </item>
              <item>
               <widget class="QPushButton" name="btn_custom_add">
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>30</height>
+                </size>
+               </property>
                <property name="text">
                 <string>Eigenes Schema hinzufügen</string>
+               </property>
+               <property name="role" stdset="0">
+                <string>tool</string>
                </property>
               </widget>
              </item>
              <item>
-              <layout class="QVBoxLayout" name="lay_custom_list"/>
+              <layout class="QGridLayout" name="lay_custom_list"/>
+             </item>
+             <item>
+              <spacer name="spc_custom">
+               <property name="orientation">
+                <enum>Qt::Vertical</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
              </item>
             </layout>
            </widget>
