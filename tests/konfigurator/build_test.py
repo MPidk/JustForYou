@@ -1,4 +1,4 @@
-"""Konfigurator: Arbeitsordner, NSIS-Skript, Installer und Fenster."""
+"""Konfigurator: Arbeitsordner, NSIS-Skript, Installer und PyInstaller-Spec."""
 
 import json
 import os
@@ -6,10 +6,9 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from PyQt6 import QtCore, QtWidgets
 
 from auslieferung.delivery import DELIVERY_FILE, Delivery, hash_password, load_delivery
-from konfigurator import build, configurator
+from konfigurator import build
 from konfigurator.build import (
     BuildError,
     ModuleChoice,
@@ -18,7 +17,6 @@ from konfigurator.build import (
     pool_modules,
     stage,
 )
-from konfigurator.configurator import ConfiguratorWindow
 
 PASSWORD = "Kunde-2026"
 POOL = ("mod_percent", "mod_credit", "mod_it", "mod_grades")
@@ -216,157 +214,7 @@ def test_real_nsis_builds_an_installer(tmp_path):
     assert built.stat().st_size > 10_000
 
 
-@pytest.fixture(scope="module")
-def qt_app():
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-
-
-@pytest.fixture
-def window(qt_app, tmp_path):
-    dist = make_dist(tmp_path / "dist")
-    tool = tmp_path / "makensis.exe"
-    tool.write_bytes(b"")
-    created = ConfiguratorWindow(dist, tool)
-    created.le_output.setText(str(tmp_path / "Setup.exe"))
-    created.show()
-    yield created
-    created.close()
-    created.deleteLater()
-
-
-def fill(window, modules=("mod_percent",), schemes=("blau",), password=PASSWORD, repeat=None):
-    for key in modules:
-        window.module_boxes[key].setChecked(True)
-    for key in schemes:
-        window.scheme_boxes[key].setChecked(True)
-    window.le_password.setText(password)
-    window.le_password_confirm.setText(password if repeat is None else repeat)
-
-
-def test_progress_bar_is_hidden_until_building(window):
-    assert window.pgb_build.isHidden()
-
-
-def test_exe_hides_build_folder_and_nsis_fields(qt_app, monkeypatch, tmp_path):
-    dist = make_dist(tmp_path / "dist")
-    monkeypatch.setattr(configurator, "is_bundled", lambda: True)
-    monkeypatch.setattr(configurator, "default_dist", lambda: dist)
-    created = ConfiguratorWindow()
-    try:
-        assert created.le_dist.isHidden() and created.le_makensis.isHidden()
-        assert created.btn_dist.isHidden() and created.btn_makensis.isHidden()
-        assert list(created.module_boxes) == list(reversed(POOL))
-    finally:
-        created.deleteLater()
-
-
-def test_window_offers_pool_modules_and_all_schemes(window):
-    assert list(window.module_boxes) == list(reversed(POOL))
-    assert all(box.isVisible() for box in window.module_boxes.values())
-    assert len(window.scheme_boxes) == 10
-    assert window.le_makensis.text().endswith("makensis.exe")
-
-
-def test_at_most_three_modules_can_be_ticked(window):
-    for key in ("mod_percent", "mod_credit", "mod_it"):
-        window.module_boxes[key].setChecked(True)
-
-    assert window.module_boxes["mod_grades"].isEnabled() is False
-    window.module_boxes["mod_it"].setChecked(False)
-    assert window.module_boxes["mod_grades"].isEnabled() is True
-
-
-def test_at_most_four_schemes_and_click_order_counts(window):
-    for key in ("rot", "orange", "blau", "gruen"):
-        window.scheme_boxes[key].setChecked(True)
-
-    assert window.chosen_schemes() == ("rot", "orange", "blau", "gruen")
-    assert window.scheme_boxes["pink"].isEnabled() is False
-    window.scheme_boxes["rot"].setChecked(False)
-    assert window.chosen_schemes() == ("orange", "blau", "gruen")
-    assert window.scheme_boxes["pink"].isEnabled() is True
-
-
-@pytest.mark.parametrize(
-    ("changes", "message"),
-    [
-        ({"modules": ()}, "1 bis 3 Branchenmodule"),
-        ({"schemes": ()}, "1 bis 4"),
-        ({"password": "abc"}, "mindestens 4 Zeichen"),
-        ({"repeat": "anders"}, "stimmen nicht überein"),
-    ],
-)
-def test_problems_are_shown_and_nothing_is_built(window, monkeypatch, changes, message):
-    started = []
-    monkeypatch.setattr(configurator, "build_installer", lambda *args: started.append(args))
-    fill(window, **changes)
-
-    assert window.start_build() is False
-    assert message in window.lbl_status.text()
-    assert window.lbl_status.property("state") == "error"
-    assert started == []
-
-
-def wait_for(condition):
-    for _ in range(200):
-        QtWidgets.QApplication.processEvents()
-        if condition():
-            return
-        QtCore.QThread.msleep(10)
-    raise AssertionError("Hintergrundaufgabe nicht fertig")
-
-
-def test_build_runs_in_background_with_the_hashed_password(window, monkeypatch, tmp_path):
-    received = []
-
-    def fake_build(dist, chosen, output, makensis, progress):
-        received.append((dist, chosen, output, makensis))
-        progress(50, "Halbzeit")
-        return output
-
-    monkeypatch.setattr(configurator, "build_installer", fake_build)
-    fill(window, modules=("mod_it", "mod_percent"), schemes=("gruen", "orange"))
-
-    assert window.start_build() is True
-    assert window.le_password.text() == ""
-    wait_for(lambda: window.task is None)
-
-    dist, chosen, output, makensis = received[0]
-    assert chosen.modules == ("mod_it", "mod_percent")
-    assert chosen.schemes == ("gruen", "orange")
-    assert chosen.password.matches(PASSWORD)
-    assert output == tmp_path / "Setup.exe"
-    assert "Installer erstellt" in window.lbl_status.text()
-    assert window.btn_build.isEnabled()
-    assert window.pgb_build.isVisible()
-    assert window.pgb_build.value() == 100
-
-
-def test_build_errors_are_shown(window, monkeypatch):
-    def failing(*_args):
-        raise BuildError("NSIS meldet einen Fehler")
-
-    monkeypatch.setattr(configurator, "build_installer", failing)
-    fill(window)
-
-    window.start_build()
-    wait_for(lambda: window.task is None)
-
-    assert "NSIS meldet einen Fehler" in window.lbl_status.text()
-    assert window.lbl_status.property("state") == "error"
-
-
-def test_empty_pool_is_reported(qt_app, tmp_path):
-    created = ConfiguratorWindow(tmp_path / "leer", tmp_path / "makensis.exe")
-    try:
-        assert created.module_boxes == {}
-        assert "keine Branchenmodule" in created.lbl_status.text()
-    finally:
-        created.deleteLater()
-
-
-KONFIG_SPEC = build.Path(__file__).resolve().parents[1] / "konfigurator.spec"
+KONFIG_SPEC = build.Path(__file__).resolve().parents[2] / "konfigurator.spec"
 
 
 def run_spec(tmp_path, monkeypatch, nsis):
@@ -413,54 +261,3 @@ def test_konfigurator_spec_bundles_base_pool_and_nsis(tmp_path, monkeypatch):
 def test_konfigurator_spec_needs_nsis(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="NSIS fehlt"):
         run_spec(tmp_path, monkeypatch, None)
-
-
-def add_custom(window, name="Firmenfarben", dark_accent="#00C2A8"):
-    window.tab_schemes.setCurrentIndex(1)
-    window.le_custom_name.setText(name)
-    for color_name, color in (("dark_background", "#101820"), ("dark_accent", dark_accent),
-                              ("light_background", "#fafafa"), ("light_accent", "#007A6C")):
-        window.set_custom_color(color_name, color)
-    return window.add_custom_scheme()
-
-
-def test_custom_tab_offers_free_rgb_colors(window):
-    assert window.tab_schemes.tabText(1) == "Benutzerdefiniert"
-    assert window.btn_dark_accent.text() == "#FF9F0A"
-    window.set_custom_color("light_background", "#fafafa")
-    assert window.btn_light_background.text() == "#FAFAFA"
-
-
-def test_custom_scheme_is_added_ticked_and_delivered(window):
-    assert add_custom(window) is True
-
-    box = window.scheme_boxes["eigen_1"]
-    assert box.isChecked() and box.isVisible()
-    fill(window, schemes=("blau",))
-    assert window.chosen_schemes() == ("eigen_1", "blau")
-    delivered = window.delivery()
-    assert delivered.custom[0].dark_accent == "#00C2A8"
-    assert [scheme.key for scheme in delivered.color_schemes()] == ["eigen_1", "blau"]
-
-
-def test_custom_scheme_counts_toward_the_limit(window):
-    for key in ("orange", "blau", "rot", "gruen"):
-        window.scheme_boxes[key].setChecked(True)
-
-    assert add_custom(window) is True
-    assert window.scheme_boxes["eigen_1"].isChecked() is False
-    assert window.scheme_boxes["eigen_1"].isEnabled() is False
-
-
-@pytest.mark.parametrize(
-    ("name", "dark_accent", "message"),
-    [
-        ("Blau", "#00C2A8", "gibt es schon"),
-        ("Dunkel", "#151F28", "Kontrast"),
-        ("", "#00C2A8", "Name"),
-    ],
-)
-def test_bad_custom_schemes_are_refused(window, name, dark_accent, message):
-    assert add_custom(window, name, dark_accent) is False
-    assert message in window.lbl_status.text()
-    assert "eigen_1" not in window.scheme_boxes

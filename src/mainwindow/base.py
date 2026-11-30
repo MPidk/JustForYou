@@ -6,8 +6,7 @@ Gemeinsame Grundlage der Teile des Hauptfensters.
 zusammen. Hier steht der Zustand, den diese Teile gemeinsam nutzen; gesetzt
 wird er in ``Mainwindow.__init__``. Die Widgets aus ``ui/mainwindow.ui``
 (``btn_calc_*``, ``te_calc_display`` …) legt ``uic.loadUi`` an; die der Code
-anspricht, stehen unten mit Typ. ``tests/test_ui_widgets.py`` prüft, dass sie
-in der .ui-Datei mit genau dieser Klasse vorkommen.
+anspricht, stehen unten mit Typ.
 """
 
 from collections.abc import Sequence
