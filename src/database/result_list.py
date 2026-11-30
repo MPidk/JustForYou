@@ -17,27 +17,39 @@ from datetime import UTC, datetime
 
 from sqlcipher3 import dbapi2 as sqlite
 
-from database.storage import items_from_json, items_to_json
+from database.storage import (
+    CalculationInputs,
+    inputs_from_json,
+    inputs_to_json,
+    items_from_json,
+    items_to_json,
+)
 from grundrechner.mod_calcbase import ResultItem
 
 UNKNOWN_BRANCH = "Unbekannt"
 STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 SELECT_BRANCH = "SELECT ID FROM REF_BRANCHES WHERE BRANCH = ?;"
 INSERT = (
-    "INSERT INTO CALCULATIONS (calculation, result, branch_id, items, created_on) "
-    "VALUES (?, ?, ?, ?, ?);"
+    "INSERT INTO CALCULATIONS (calculation, result, branch_id, items, inputs, created_on) "
+    "VALUES (?, ?, ?, ?, ?, ?);"
 )
 
 
 @dataclass(frozen=True)
 class Entry:
-    """Ein Eintrag der Ergebnisliste; ``created_on`` ist Ortszeit „JJJJ-MM-TT hh:mm:ss“."""
+    """
+    Ein Eintrag der Ergebnisliste; ``created_on`` ist Ortszeit „JJJJ-MM-TT hh:mm:ss“.
+
+    ``inputs`` sind die Eingaben einer Modulrechnung, mit denen sie sich erneut
+    bearbeiten lässt; None beim Grundrechner und bei älteren Einträgen.
+    """
 
     calculation: str
     result: str
     created_on: str
     branch: str
     items: tuple[ResultItem, ...] = ()
+    inputs: CalculationInputs | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +58,7 @@ class _Pending:
     result: str
     branch: str
     items: str | None
+    inputs: str | None
     created_utc: str
 
 
@@ -83,6 +96,7 @@ class ResultList:
                 entry.result,
                 self._branch_id(connection, entry.branch),
                 entry.items,
+                entry.inputs,
                 entry.created_utc,
             )
             for entry in self._pending
@@ -98,26 +112,35 @@ class ResultList:
             self.connection = None
 
     def add(
-        self, calculation: str, result: str, branch: str, items: Sequence[ResultItem] = ()
+        self,
+        calculation: str,
+        result: str,
+        branch: str,
+        items: Sequence[ResultItem] = (),
+        inputs: CalculationInputs | None = None,
     ) -> Entry:
         """
         Neuer Eintrag mit Zeitstempel (/M20/); gesperrt wird er vorgemerkt.
 
-        ``items`` (Einzelwerte) landen als JSON in der Spalte ITEMS. Fehler der
+        ``items`` (Einzelwerte) landen als JSON in der Spalte ITEMS, ``inputs``
+        (Eingaben einer Modulrechnung) in der Spalte INPUTS. Fehler der
         Datenbank werden weitergereicht.
         """
         stored = items_to_json(items) if items else None
-        pending = _Pending(calculation, result, branch, stored, _utc_now())
+        stored_inputs = None if inputs is None else inputs_to_json(inputs)
+        pending = _Pending(calculation, result, branch, stored, stored_inputs, _utc_now())
         if self.connection is None:
             self._pending.append(pending)
         else:
             branch_id = self._branch_id(self.connection, branch)
             self.connection.execute(
-                INSERT, (calculation, result, branch_id, stored, pending.created_utc)
+                INSERT,
+                (calculation, result, branch_id, stored, stored_inputs, pending.created_utc),
             )
             self.connection.commit()
         local = datetime.now().strftime(STAMP_FORMAT)
-        return Entry(calculation, result, local, branch, tuple(items))
+        kept = None if stored_inputs is None else inputs
+        return Entry(calculation, result, local, branch, tuple(items), kept)
 
     def entries(self, result_length: int | None = None) -> list[Entry]:
         """
@@ -131,14 +154,21 @@ class ResultList:
             return []
         rows = self.connection.execute(
             "SELECT c.calculation, substr(c.result, 1, COALESCE(?, length(c.result))), "
-            "datetime(c.created_on, 'localtime'), COALESCE(b.branch, ?), c.items "
+            "datetime(c.created_on, 'localtime'), COALESCE(b.branch, ?), c.items, c.inputs "
             "FROM CALCULATIONS c LEFT JOIN REF_BRANCHES b ON c.branch_id = b.id "
             "ORDER BY c.id DESC;",
             (result_length, UNKNOWN_BRANCH),
         ).fetchall()
         return [
-            Entry(calculation, result, created_on, branch, items_from_json(items))
-            for calculation, result, created_on, branch, items in rows
+            Entry(
+                calculation,
+                result,
+                created_on,
+                branch,
+                items_from_json(items),
+                inputs_from_json(inputs),
+            )
+            for calculation, result, created_on, branch, items, inputs in rows
         ]
 
     def last(self) -> tuple[str, str] | None:

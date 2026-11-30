@@ -14,6 +14,7 @@ from PyQt6.QtGui import (
 from sqlcipher3 import dbapi2 as sqlite
 
 from database.result_list import Entry
+from database.storage import CalculationInputs
 from eingabemodul.side_calculator import NR_PREFIX
 from eingabemodul.widgets import confirm
 from grundrechner.mod_calcbase import (
@@ -38,9 +39,15 @@ DAY_ROLE = QtCore.Qt.ItemDataRole.UserRole + 4
 
 ITEMS_ROLE = QtCore.Qt.ItemDataRole.UserRole + 5
 
+INPUTS_ROLE = QtCore.Qt.ItemDataRole.UserRole + 6
+
 PLAIN_RESULT = re.compile(r"[-−]?[0-9]+(?:,[0-9]+)?(?:E[+-][0-9]+)?")
 
 NO_VALUE_MESSAGE = "Dieser Eintrag enthält keinen Zahlenwert zum Übernehmen."
+
+EDIT_CHOICE = "edit"
+
+NO_NUMBER_HINT = "Hier ist eine Auswahl gefragt, kein Zahlenwert."
 
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 
@@ -96,16 +103,22 @@ class HistoryMixin(MainwindowBase):
         self.refresh_list()
 
     def _save_calculation(
-        self, expression: str, value: str, branch: str, items: Sequence[ResultItem] = ()
+        self,
+        expression: str,
+        value: str,
+        branch: str,
+        items: Sequence[ResultItem] = (),
+        inputs: CalculationInputs | None = None,
     ) -> None:
         """
         Eintrag in der Ergebnisliste (``ResultList``).
 
         Ist die Ergebnisliste noch gesperrt, wird der Eintrag vorgemerkt und
-        beim Entsperren gespeichert; angezeigt wird er erst dann.
+        beim Entsperren gespeichert; angezeigt wird er erst dann. ``inputs``
+        machen eine Modulrechnung später wieder bearbeitbar.
         """
         try:
-            entry = self.results.add(expression, value, branch, items)
+            entry = self.results.add(expression, value, branch, items, inputs)
         except Exception as e:
             QtWidgets.QMessageBox.critical(
                 self, "Fehler", f"Speichern in der Datenbank fehlgeschlagen:\n{e}"
@@ -175,6 +188,7 @@ class HistoryMixin(MainwindowBase):
         item.setData(entry.created_on[11:16], TIME_ROLE)
         item.setData(entry.branch, BRANCH_ROLE)
         item.setData(tuple(entry.items), ITEMS_ROLE)
+        item.setData(entry.inputs, INPUTS_ROLE)
         if len(entry.calculation) + len(result) > TOOLTIP_FROM_LENGTH:
             item.setToolTip(f"<p>{escape(entry.calculation)}<br><b>{escape(shortened)}</b></p>")
         return item
@@ -201,11 +215,17 @@ class HistoryMixin(MainwindowBase):
         """
         Eintrag der Ergebnisliste übernehmen.
 
+        Eine Modulrechnung mit gespeicherten Eingaben fragt per Menü, ob die ganze
+        Rechnung bearbeitet (``_edit_or_take``) oder ein Wert übernommen werden soll.
         Während einer Parametereingabe kommt ein Wert des Eintrags ins Eingabefeld
         (geprüft wird mit „Weiter“). Sonst lädt ein Grundrechner-Eintrag (auch eine
         Nebenrechnung) seinen Ausdruck, alle anderen geben einen Wert ins Rechenfeld.
         Hat ein Eintrag mehrere Werte, fragt ein Menü, welcher gemeint ist.
         """
+        inputs = index.data(INPUTS_ROLE)
+        if isinstance(inputs, CalculationInputs) and self.editable_function(inputs) is not None:
+            self._edit_or_take(index, inputs)
+            return
         if self.input_panel.is_active():
             self._offer_history_value(index)
             return
@@ -222,6 +242,33 @@ class HistoryMixin(MainwindowBase):
             self.show_keypad()
             self._insert_value(item.value)
 
+    def _edit_or_take(self, index: QtCore.QModelIndex, inputs: CalculationInputs) -> None:
+        """
+        Menü zu einer Modulrechnung: ganze Rechnung bearbeiten oder einen Wert übernehmen.
+
+        „Rechnung bearbeiten“ öffnet das Modul, die früheren Eingaben stehen in den
+        Feldern. Ein Wert kommt wie bisher ins laufende Eingabefeld oder ins
+        Rechenfeld. Ist gerade eine Auswahl gefragt, gibt es keinen Wert zu übernehmen.
+        """
+        function = self.editable_function(inputs)
+        if function is None:
+            return
+        panel = self.input_panel
+        choosing = panel.is_active() and not panel.accepts_numbers()
+        items = [] if choosing else self._offered_items(index)
+        rect = self.tv_calc_history.visualRect(index)
+        position = self.tv_calc_history.viewport().mapToGlobal(rect.bottomLeft())
+        hint = NO_NUMBER_HINT if choosing else NO_VALUE_MESSAGE
+        picked = self.choose_item(items, position, function.title, hint)
+        if picked == EDIT_CHOICE:
+            self.edit_calculation(inputs)
+        elif isinstance(picked, ResultItem) and picked.value is not None:
+            if panel.is_active():
+                panel.offer_value(picked.value)
+            else:
+                self.show_keypad()
+                self._insert_value(picked.value)
+
     def _offer_history_value(self, index: QtCore.QModelIndex) -> None:
         panel = self.input_panel
         if not panel.accepts_numbers():
@@ -231,36 +278,60 @@ class HistoryMixin(MainwindowBase):
         if item is not None and item.value is not None:
             panel.offer_value(item.value)
 
-    def _history_value(self, index: QtCore.QModelIndex) -> ResultItem | None:
+    def _offered_items(self, index: QtCore.QModelIndex) -> list[ResultItem]:
         """
-        Der Wert, den ein Eintrag zum Übernehmen anbietet, oder None.
+        Die Werte, die ein Eintrag zum Übernehmen anbietet (leer, wenn keiner).
 
         Einträge ohne gespeicherte Einzelwerte (ältere Datenbanken, Grundrechner)
         bieten ihr Ergebnis an, wenn es eine reine Zahl ist.
         """
         items = [item for item in index.data(ITEMS_ROLE) or () if item.value is not None]
+        if items:
+            return items
+        value = self._plain_result(index.data(RESULT_ROLE))
+        if value is None:
+            return []
+        return [ResultItem("Ergebnis", index.data(RESULT_ROLE), value)]
+
+    def _history_value(self, index: QtCore.QModelIndex) -> ResultItem | None:
+        """Der Wert, den ein Eintrag zum Übernehmen anbietet, oder None (mit Meldung)."""
+        items = self._offered_items(index)
         if not items:
-            value = self._plain_result(index.data(RESULT_ROLE))
-            if value is None:
-                self.status_bar.showMessage(NO_VALUE_MESSAGE, STATUS_MESSAGE_TIME)
-                return None
-            return ResultItem("Ergebnis", index.data(RESULT_ROLE), value)
+            self.status_bar.showMessage(NO_VALUE_MESSAGE, STATUS_MESSAGE_TIME)
+            return None
         if len(items) == 1:
             return items[0]
         rect = self.tv_calc_history.visualRect(index)
         position = self.tv_calc_history.viewport().mapToGlobal(rect.bottomLeft())
-        return self.choose_item(items, position)
+        picked = self.choose_item(items, position)
+        return picked if isinstance(picked, ResultItem) else None
 
     def choose_item(
-        self, items: Sequence[ResultItem], position: QtCore.QPoint
-    ) -> ResultItem | None:
-        """Menü mit den Einzelwerten eines Eintrags; None, wenn nichts gewählt wurde."""
+        self,
+        items: Sequence[ResultItem],
+        position: QtCore.QPoint,
+        edit_title: str | None = None,
+        empty_hint: str = NO_VALUE_MESSAGE,
+    ) -> ResultItem | str | None:
+        """
+        Menü mit den Einzelwerten eines Eintrags; None, wenn nichts gewählt wurde.
+
+        Mit ``edit_title`` (Titel der Funktion) steht oben „Rechnung bearbeiten“;
+        gewählt liefert es ``EDIT_CHOICE``. Ohne Werte erscheint ``empty_hint``.
+        """
         menu = QtWidgets.QMenu(self)
         menu.setObjectName("menu_take_value")
         menu.setToolTipsVisible(True)
-        title = menu.addAction("Welcher Wert soll übernommen werden?")
+        if edit_title is not None:
+            edit = menu.addAction(f"Rechnung bearbeiten ({edit_title})")
+            edit.setObjectName("act_edit_calculation")
+            edit.setToolTip("Modul öffnen, die Eingaben der Rechnung stehen in den Feldern.")
+            edit.setData(EDIT_CHOICE)
+            menu.addSeparator()
+        title = menu.addAction("Welcher Wert soll übernommen werden?" if items else empty_hint)
         title.setEnabled(False)
-        menu.addSeparator()
+        if items:
+            menu.addSeparator()
         for position_in_list, item in enumerate(items):
             shown = item.text or format_number(item.value or 0)
             action = menu.addAction(f"{item.label}: {shown}")
@@ -270,6 +341,8 @@ class HistoryMixin(MainwindowBase):
             picked = None if chosen is None else chosen.data()
         finally:
             menu.deleteLater()
+        if picked == EDIT_CHOICE:
+            return EDIT_CHOICE
         return items[picked] if isinstance(picked, int) else None
 
     @staticmethod

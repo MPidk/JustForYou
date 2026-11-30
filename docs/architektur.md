@@ -176,3 +176,13 @@ ganzen Zielordner und nicht die Ergebnisliste. Ausgeliefert wird der Konfigurato
 Datei (`konfigurator.spec`, PyInstaller-onefile), die Basis, Modulpool und NSIS enthält; NSIS
 erzeugt den Installer immer in einem lokalen Temp-Ordner, erst danach wird er an das Ziel
 kopiert (Pfade mit `$`, z. B. Netzwerkfreigaben, gehen unverändert ins Skript).
+
+### 14. Rechnung aus der Ergebnisliste bearbeiten
+Zu jeder Rechnung eines Branchenmoduls speichert die Ergebnisliste in der Spalte `INPUTS`, womit
+gerechnet wurde: Modulschlüssel, Funktionsschlüssel, Modus und die Eingabewerte als exakter Text
+(`CalculationInputs` in `database/storage.py`). Ein Klick auf den Eintrag bietet „Rechnung
+bearbeiten“ an: Das Modul startet die Funktion erneut, und die Werte werden dem Eingabemodul als
+Vorschläge übergeben (`InputPanel.start(..., proposals)`), genau wie nach „Zurück“.
+**Grund:** Geprüft wird weiter nur im Eingabemodul („Weiter“), und Auswahl, Suche und Listen
+funktionieren ohne Sonderfall. Gespeichert werden Schlüssel statt Titel, damit der Eintrag ein
+Umbenennen übersteht; fehlt das Modul in einer Ausgabe, bleibt nur das Übernehmen einzelner Werte.

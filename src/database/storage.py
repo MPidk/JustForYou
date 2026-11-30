@@ -8,11 +8,17 @@ Die Ergebnisliste ist mit SQLCipher verschlüsselt (/F50/).
 Die Spalte ``CALCULATIONS.ITEMS`` enthält die Einzelwerte eines Ergebnisses
 als JSON-Liste aus ``[Bezeichnung, Text, Wert]`` (siehe ``items_to_json``);
 sie ist optional, ältere Einträge haben dort NULL.
+
+Die Spalte ``CALCULATIONS.INPUTS`` enthält bei Rechnungen eines Branchenmoduls,
+womit gerechnet wurde (Modul, Funktion, Modus, Eingabewerte; siehe
+``inputs_to_json``), damit sich die ganze Rechnung später wieder bearbeiten
+lässt. Auch sie ist optional (Grundrechner und ältere Einträge: NULL).
 """
 
 import json
 import os
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
@@ -34,11 +40,15 @@ CREATE TABLE IF NOT EXISTS CALCULATIONS (
     CREATED_ON ANY DEFAULT (current_timestamp) NOT NULL,
     BRANCH_ID INTEGER NOT NULL,
     RESULT TEXT NOT NULL,
-    ITEMS TEXT
+    ITEMS TEXT,
+    INPUTS TEXT
 );
 """
 
-ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (("CALCULATIONS", "ITEMS", "TEXT"),)
+ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("CALCULATIONS", "ITEMS", "TEXT"),
+    ("CALCULATIONS", "INPUTS", "TEXT"),
+)
 
 PRAGMA_CANDIDATES: tuple[tuple[str, ...], ...] = (
     (),
@@ -175,6 +185,64 @@ def items_from_json(text: str | None) -> tuple[ResultItem, ...]:
     if not isinstance(rows, list):
         return ()
     return tuple(item for item in map(_item_from_row, rows) if item is not None)
+
+
+@dataclass(frozen=True)
+class CalculationInputs:
+    """
+    Womit eine Funktion eines Branchenmoduls gerechnet hat (Spalte INPUTS).
+
+    ``module`` ist der Modulschlüssel (z. B. „mod_percent“), ``function`` der
+    Schlüssel der Funktion, ``mode`` ihr Modus (None bei Modulen ohne Modi) und
+    ``values`` die Eingabewerte in der Reihenfolge der Abfrage.
+    """
+
+    module: str
+    function: str
+    mode: str | None
+    values: tuple[Decimal, ...]
+
+
+def inputs_to_json(inputs: CalculationInputs) -> str | None:
+    """
+    Eingaben als JSON-Objekt für die Spalte INPUTS, Werte exakt als Text.
+
+    None, wenn ein Wert keine endliche Zahl ist (dann lässt sich nicht exakt speichern).
+    """
+    values = [_json_value(value) for value in inputs.values]
+    if any(value is None for value in values):
+        return None
+    data = {
+        "module": inputs.module,
+        "function": inputs.function,
+        "mode": inputs.mode,
+        "values": values,
+    }
+    return json.dumps(data, ensure_ascii=False, allow_nan=False)
+
+
+def inputs_from_json(text: str | None) -> CalculationInputs | None:
+    """Eingaben aus der Spalte INPUTS; None bei NULL oder unlesbarem Inhalt."""
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    keys = ("module", "function", "mode", "values")
+    module, function, mode, raw = (data.get(key) for key in keys)
+    if not isinstance(module, str) or not isinstance(function, str):
+        return None
+    if mode is not None and not isinstance(mode, str):
+        return None
+    if not isinstance(raw, list) or not all(isinstance(value, str) for value in raw):
+        return None
+    values = [_stored_number(value) for value in raw]
+    if any(value is None for value in values):
+        return None
+    return CalculationInputs(module, function, mode, tuple(v for v in values if v is not None))
 
 
 def create_database(path: Path, password: str) -> sqlite.Connection:
