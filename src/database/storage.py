@@ -13,6 +13,12 @@ Die Spalte ``CALCULATIONS.INPUTS`` enthält bei Rechnungen eines Branchenmoduls,
 womit gerechnet wurde (Modul, Funktion, Modus, Eingabewerte; siehe
 ``inputs_to_json``), damit sich die ganze Rechnung später wieder bearbeiten
 lässt. Auch sie ist optional (Grundrechner und ältere Einträge: NULL).
+
+Die Spalte ``CALCULATIONS.BRANCH_ID`` verweist per Fremdschlüssel auf
+``REF_BRANCHES.ID``; SQLite prüft ihn, weil ``migrate`` ``PRAGMA foreign_keys``
+einschaltet. Ältere Datenbanken ohne Fremdschlüssel baut ``migrate`` einmalig
+um (IDs und Einträge bleiben erhalten). Einträge, deren Bereich in
+``REF_BRANCHES`` fehlt, bekommen dabei den Bereich „Unbekannt“.
 """
 
 import json
@@ -31,18 +37,34 @@ DATA_DIR_ENV = "JFY_DATA_DIR"
 FALLBACK_DIR = ".justforyou"
 DATABASE_FILE = "ergebnisliste.db"
 SETTINGS_FILE = "einstellungen.ini"
+UNKNOWN_BRANCH = "Unbekannt"
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS REF_BRANCHES (ID INTEGER NOT NULL PRIMARY KEY, BRANCH TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS CALCULATIONS (
+CALCULATIONS_COLUMNS = """
     ID INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     CALCULATION TEXT NOT NULL,
     CREATED_ON ANY DEFAULT (current_timestamp) NOT NULL,
-    BRANCH_ID INTEGER NOT NULL,
+    BRANCH_ID INTEGER NOT NULL REFERENCES REF_BRANCHES (ID),
     RESULT TEXT NOT NULL,
     ITEMS TEXT,
     INPUTS TEXT
-);
+"""
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS REF_BRANCHES (ID INTEGER NOT NULL PRIMARY KEY, BRANCH TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS CALCULATIONS ({CALCULATIONS_COLUMNS});
+"""
+
+BRANCH_REFERENCE_MIGRATION = f"""
+BEGIN;
+INSERT INTO REF_BRANCHES (ID, BRANCH)
+    SELECT DISTINCT BRANCH_ID, '{UNKNOWN_BRANCH}' FROM CALCULATIONS
+    WHERE BRANCH_ID NOT IN (SELECT ID FROM REF_BRANCHES);
+CREATE TABLE CALCULATIONS_NEW ({CALCULATIONS_COLUMNS});
+INSERT INTO CALCULATIONS_NEW (ID, CALCULATION, CREATED_ON, BRANCH_ID, RESULT, ITEMS, INPUTS)
+    SELECT ID, CALCULATION, CREATED_ON, BRANCH_ID, RESULT, ITEMS, INPUTS FROM CALCULATIONS;
+DROP TABLE CALCULATIONS;
+ALTER TABLE CALCULATIONS_NEW RENAME TO CALCULATIONS;
+COMMIT;
 """
 
 ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
@@ -119,12 +141,21 @@ def _columns(connection: sqlite.Connection, table: str) -> set[str]:
     return {str(row[1]).upper() for row in rows}
 
 
+def _references_branches(connection: sqlite.Connection) -> bool:
+    """True, wenn ``CALCULATIONS.BRANCH_ID`` schon als Fremdschlüssel auf REF_BRANCHES zeigt."""
+    rows = connection.execute("PRAGMA foreign_key_list(CALCULATIONS);").fetchall()
+    return any(str(row[2]).upper() == "REF_BRANCHES" for row in rows)
+
+
 def migrate(connection: sqlite.Connection) -> None:
     """
     Bringt eine geöffnete Ergebnisliste auf das aktuelle Schema.
 
     Fehlende Tabellen werden angelegt, Spalten aus ``ADDED_COLUMNS``, die eine
     ältere Datenbank noch nicht hat, per ``ALTER TABLE … ADD COLUMN`` ergänzt.
+    Fehlt der Fremdschlüssel auf REF_BRANCHES, wird CALCULATIONS in einer
+    Transaktion neu aufgebaut (SQLite kann Fremdschlüssel nicht nachträglich
+    hinzufügen). Danach prüft SQLite den Fremdschlüssel bei jedem Eintrag.
     Vorhandene Einträge bleiben erhalten; ein erneuter Aufruf ändert nichts.
     """
     connection.executescript(SCHEMA)
@@ -132,6 +163,9 @@ def migrate(connection: sqlite.Connection) -> None:
         if column not in _columns(connection, table):
             connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind};")
     connection.commit()
+    if not _references_branches(connection):
+        connection.executescript(BRANCH_REFERENCE_MIGRATION)
+    connection.execute("PRAGMA foreign_keys = ON;")
 
 
 def _json_value(value: Decimal | None) -> str | None:

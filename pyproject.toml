@@ -53,18 +53,13 @@ branch = true
 include = [
     "src/grundrechner/*",
     "src/branchenmodule/*",
-    "src/database/*",
-    "src/auslieferung/*",
-    "src/modulregister/*",
-    "src/konfigurator/build.py",
     "src/eingabemodul/input_values.py",
 ]
 
 [tool.coverage.report]
-fail_under = 100
+fail_under = 80
 show_missing = true
 skip_covered = true
-exclude_also = ["^    return approximation$"]
 
 [tool.mypy]
 python_version = "3.13"

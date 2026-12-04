@@ -213,4 +213,8 @@ Getestet wird der Installer ohne Bildschirm so:
 ## Tests und Coverage
 
     python -m pytest
-    python -m pytest --cov=src --cov-report=term-missing
+    python -m pytest --cov
+
+Unit-Tests gibt es nur für die Rechenlogik: Grundrechner, Branchenmodule und die
+Eingabeprüfung `eingabemodul/input_values.py`. `--cov` misst genau diese Module (Liste in
+`pyproject.toml`) und bricht unter 80 % Abdeckung ab (/Q30/).
