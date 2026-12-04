@@ -67,15 +67,6 @@ class HistoryMixin(MainwindowBase):
         """Geöffnete Datenbank der Ergebnisliste, None solange sie gesperrt ist."""
         return self.results.connection
 
-    @property
-    def pending_entries(self) -> list[tuple[str, str]]:
-        """Berechnungen, die bei gesperrter Ergebnisliste vorgemerkt sind."""
-        return self.results.pending
-
-    def history_locked(self) -> bool:
-        """True, solange die Ergebnisliste nicht mit dem Passwort geöffnet ist."""
-        return self.results.locked
-
     def unlock_history(self, connection: sqlite.Connection) -> None:
         """
         Ergebnisliste entsperrt: Verbindung übernehmen.

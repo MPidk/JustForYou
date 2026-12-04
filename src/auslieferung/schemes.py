@@ -167,31 +167,6 @@ SCHEMES: tuple[ColorScheme, ...] = (
 )
 
 
-def scheme_keys() -> tuple[str, ...]:
-    """Schlüssel aller Farbschemata in fester Reihenfolge."""
-    return tuple(scheme.key for scheme in SCHEMES)
-
-
-def schemes_for(keys: Sequence[str] | None) -> tuple[ColorScheme, ...]:
-    """
-    Schlüssel in SCHEMES nachschlagen; ValueError bei unbekannten, doppelten oder zu vielen.
-
-    ``None`` bedeutet alle (Entwicklungsbetrieb). Unbekannte oder doppelte
-    Schlüssel und mehr als ``MAX_SCHEMES`` Schemata sind ein Fehler.
-    """
-    if keys is None:
-        return SCHEMES
-    known = {scheme.key: scheme for scheme in SCHEMES}
-    unknown = [key for key in keys if key not in known]
-    if unknown:
-        raise ValueError(f"Unbekannte Farbschemata: {', '.join(unknown)}.")
-    if len(set(keys)) != len(keys):
-        raise ValueError("Ein Farbschema ist doppelt gewählt.")
-    if not 1 <= len(keys) <= MAX_SCHEMES:
-        raise ValueError(f"Es sind 1 bis {MAX_SCHEMES} Farbschemata erlaubt, nicht {len(keys)}.")
-    return tuple(known[key] for key in keys)
-
-
 def custom_scheme(
     key: str,
     title: str,
@@ -236,8 +211,8 @@ def resolve_schemes(
     """
     Schlüssel in SCHEMES nachschlagen, eigene ColorScheme direkt; Unbekannte/Doppelte/Anzahl prüfen.
 
-    ``None`` bedeutet alle Vorlagen. Es gelten dieselben Regeln wie bei
-    ``schemes_for``: 1 bis ``MAX_SCHEMES``, kein Schlüssel doppelt.
+    ``None`` bedeutet alle Vorlagen (Entwicklungsbetrieb). Sonst sind es
+    1 bis ``MAX_SCHEMES`` Schemata, kein Schlüssel doppelt; sonst ValueError.
     """
     if items is None:
         return SCHEMES

@@ -250,13 +250,6 @@ class AppearanceDialog(QtWidgets.QDialog):
         self._family = family
         self._update_preview()
 
-    def set_scheme(self, key: str) -> None:
-        """Freigegebenes Farbschema auswählen; die Vorschau folgt über das Signal."""
-        index = self.cmb_scheme.findData(key)
-        if index < 0:
-            raise ValueError(f"Farbschema {key!r} ist nicht freigegeben.")
-        self.cmb_scheme.setCurrentIndex(index)
-
     def reset(self) -> None:
         """Felder auf die Standarddarstellung setzen; wirkt nur auf die Vorschau."""
         defaults = self._defaults

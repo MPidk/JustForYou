@@ -110,11 +110,6 @@ def settings_path() -> Path:
     return data_dir() / SETTINGS_FILE
 
 
-def database_exists(path: Path | None = None) -> bool:
-    """True, wenn die Ergebnisliste (Datenbankdatei) schon angelegt ist."""
-    return (path or database_path()).is_file()
-
-
 def _password_pragma(name: str, password: str) -> str:
     """
     PRAGMA mit dem Passwort als SQL-Zeichenkette.

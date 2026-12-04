@@ -306,20 +306,6 @@ def check_module(spec: ModuleSpec) -> str:
     return _instantiate(spec)[0]
 
 
-def load_branch_modules(
-    selection: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None = None
-) -> dict[str, BranchModule]:
-    """
-    Branchenmodule für das Hauptfenster.
-
-    Ohne ``selection`` gilt ``selected_keys()``, im Entwicklungsbetrieb also
-    alle Module. Geladen werden nur gewählte Module, die vorhanden sind und den
-    Selbsttest bestehen, in der Reihenfolge der Auswahl. ``modules.db`` wird
-    dabei weder gelesen noch geschrieben.
-    """
-    return load_modules(selection, specs).modules
-
-
 @dataclass(frozen=True)
 class LoadedModules:
     """Lauffähige Module für das Hauptfenster und gewählte Module, die nicht laufen."""
@@ -332,10 +318,14 @@ def load_modules(
     selection: Sequence[str] | None = None, specs: Sequence[ModuleSpec] | None = None
 ) -> LoadedModules:
     """
-    Wie ``load_branch_modules``, merkt sich aber jedes gewählte Modul, das nicht lädt.
+    Branchenmodule für das Hauptfenster und gewählte Module, die nicht laden.
 
-    ``failed`` enthält dazu den Status (``STATUS_MISSING`` oder ``STATUS_BROKEN``),
-    damit der Programmstart es melden kann, statt das Modul still wegzulassen.
+    Ohne ``selection`` gilt ``selected_keys()``, im Entwicklungsbetrieb also
+    alle Module. ``modules`` enthält die gewählten Module, die vorhanden sind und
+    den Selbsttest bestehen, in der Reihenfolge der Auswahl. ``failed`` enthält
+    die übrigen mit Status (``STATUS_MISSING`` oder ``STATUS_BROKEN``), damit der
+    Programmstart sie melden kann, statt sie still wegzulassen. ``modules.db``
+    wird dabei weder gelesen noch geschrieben.
     """
     modules: dict[str, BranchModule] = {}
     failed: list[tuple[ModuleSpec, str]] = []

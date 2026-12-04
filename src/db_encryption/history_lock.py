@@ -197,7 +197,6 @@ class HistoryLock(QtWidgets.QFrame):
     def _build(self) -> None:
         """Aufbau aus ``ui/history_lock.ui``; hier nur noch die Verbindungen."""
         uic.loadUi(str(UI_FILE), self)
-        self.icon = self.wdg_lock_icon
         for field in (self.le_password, self.le_password_confirm):
             field.returnPressed.connect(self.submit)
         self.cb_show.toggled.connect(self._toggle_password_visibility)

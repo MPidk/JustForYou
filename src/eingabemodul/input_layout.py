@@ -118,7 +118,6 @@ class InputLayoutMixin(PanelBase):
 
         layout.addWidget(self._build_keypad(), 1)
         self.grd_choices = ButtonGrid("grd_choices", CHOICE_COLUMNS)
-        self.frm_choices = self.grd_choices
         layout.addWidget(self.grd_choices)
         layout.addWidget(self._build_select())
         layout.addStretch(0)
@@ -163,10 +162,6 @@ class InputLayoutMixin(PanelBase):
         """Nach Schrift- oder Stiländerung Werteliste und Aktionstasten einpassen."""
         self._fit_values_list()
         self._place_actions()
-
-    def actions_pinned(self) -> bool:
-        """True, wenn die Schaltflächen fest unter dem scrollbaren Inhalt stehen."""
-        return self._actions_pinned
 
     def set_key_size(self, key: int, gap: int) -> None:
         """Tasten so groß wie im Grundrechner (``key`` Pixel, ``gap`` Abstand)."""
