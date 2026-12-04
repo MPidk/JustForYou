@@ -68,7 +68,7 @@ class ITModuleTest:
         with pytest.raises(ValidationError, match="Bildrate"):
             rechne("videodateigroesse", 24, 1920, 1080, 0, 10)
 
-    @pytest.mark.parametrize("werte", [pytest.param(("Dezimal (10)", 10), id="T60")])
+    @pytest.mark.parametrize("werte", [pytest.param(("Dezimal (10)", 10), id="T60 Pflichtenheft")])
     def test_zahlensysteme_should_convert_into_all_number_systems(self, werte):
         assert zahlensysteme(*werte).result == "1010₂; 101₃; 12₈; 10₁₀"
 
@@ -82,7 +82,7 @@ class ITModuleTest:
         with pytest.raises(ValidationError, match="Ziffern 0, 1"):
             zahlensysteme("Binär (2)", 102)
 
-    @pytest.mark.parametrize("werte", [pytest.param((1, "MiB"), id="T61")])
+    @pytest.mark.parametrize("werte", [pytest.param((1, "MiB"), id="T61 Pflichtenheft")])
     def test_datenmengen_should_show_bytes_with_binary_and_decimal_prefix(self, werte):
         assert datenmenge(*werte).result == "1.048.576 B; 1 MiB; 1,04858 MB"
 

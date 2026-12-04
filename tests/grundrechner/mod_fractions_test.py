@@ -9,7 +9,7 @@ from grundrechner.mod_fractions import fraction_text, fraction_to_decimal
 @pytest.mark.parametrize(
     ("zahl", "text"),
     [
-        pytest.param(0.125, "1/8", id="T47"),
+        pytest.param(0.125, "1/8", id="T47 Pflichtenheft"),
         pytest.param(-2.25, "-9/4 = -2 1/4", id="negativ und gemischt"),
         pytest.param(3, "3", id="ganze Zahl"),
     ],

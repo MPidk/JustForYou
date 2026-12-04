@@ -39,7 +39,7 @@ class CreditModuleTest:
             einmalige_rueckzahlung(betrag=0, zinssatz=12, laufzeit=12)
 
     @pytest.mark.parametrize(
-        ("betrag", "zinssatz", "laufzeit"), [pytest.param(12000, 10, 12, id="T30")]
+        ("betrag", "zinssatz", "laufzeit"), [pytest.param(12000, 10, 12, id="T30 Pflichtenheft")]
     )
     def test_ratenkredit_laufzeit_should_return_annuity_final_rate_and_interest(
         self, betrag, zinssatz, laufzeit
@@ -65,7 +65,7 @@ class CreditModuleTest:
         }
 
     @pytest.mark.parametrize(
-        ("betrag", "zinssatz", "laufzeit"), [pytest.param(12000, -5, 12, id="T31")]
+        ("betrag", "zinssatz", "laufzeit"), [pytest.param(12000, -5, 12, id="T31 Pflichtenheft")]
     )
     def test_ratenkredit_laufzeit_throws_validation_error_when_interest_negative(
         self, betrag, zinssatz, laufzeit
@@ -86,7 +86,8 @@ class CreditModuleTest:
             ratenkredit_laufzeit(betrag=1000, zinssatz=1000, laufzeit=1200)
 
     @pytest.mark.parametrize(
-        ("betrag", "zinssatz", "rate"), [pytest.param(12000, 10, Decimal("1054.99"), id="T30")]
+        ("betrag", "zinssatz", "rate"),
+        [pytest.param(12000, 10, Decimal("1054.99"), id="T30 Pflichtenheft")],
     )
     def test_ratenkredit_rate_should_return_term_final_rate_and_interest(
         self, betrag, zinssatz, rate

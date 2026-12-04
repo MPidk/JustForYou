@@ -22,7 +22,7 @@ def einzelwerte(ergebnis):
 
 
 class GradesModuleTest:
-    @pytest.mark.parametrize("werte", [pytest.param((1, 2, 2, 3), id="T50")])
+    @pytest.mark.parametrize("werte", [pytest.param((1, 2, 2, 3), id="T50 Pflichtenheft")])
     def test_notenauswertung_should_return_count_average_and_recommendation(self, werte):
         ergebnis = noten(*werte)
         assert ergebnis.result == "Anzahl 4; Durchschnitt 2,00; Empfehlung 2"

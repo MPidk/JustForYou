@@ -14,8 +14,8 @@ class BasicCalculatorTest:
     @pytest.mark.parametrize(
         ("ausdruck", "erwartet"),
         [
-            pytest.param("2 + 4 × 2,6 − 2 × (0,5 − 2)", Decimal("15.4"), id="T10"),
-            pytest.param("1 ÷ 3", Decimal("0.333333"), id="T11"),
+            pytest.param("2 + 4 × 2,6 − 2 × (0,5 − 2)", Decimal("15.4"), id="T10 Pflichtenheft"),
+            pytest.param("1 ÷ 3", Decimal("0.333333"), id="T11 Pflichtenheft"),
             pytest.param("10-2-3", 5, id="von links nach rechts"),
             pytest.param("2*-3", -6, id="Vorzeichen nach Operator"),
             pytest.param("3÷1/8", 24, id="Bruch als eine Zahl"),
@@ -29,10 +29,10 @@ class BasicCalculatorTest:
     @pytest.mark.parametrize(
         ("ausdruck", "meldung"),
         [
-            pytest.param("(2 + 3", "Klammer fehlt", id="T13"),
+            pytest.param("(2 + 3", "Klammer fehlt", id="T13 Pflichtenheft"),
             pytest.param("2++3", "Operatorfolge", id="zwei Operatoren"),
             pytest.param("", "nicht leer", id="leer"),
-            pytest.param("√25", "Mathematische Funktionen", id="Wurzel"),
+            pytest.param("√25", "Mathematische Funktionen", id="Wurzel nicht erlaubt"),
         ],
     )
     def test_calculate_throws_validation_error_when_expression_invalid(self, ausdruck, meldung):
@@ -42,7 +42,7 @@ class BasicCalculatorTest:
     @pytest.mark.parametrize(
         ("ausdruck", "meldung"),
         [
-            pytest.param("5 ÷ 0", "Division durch 0", id="T12"),
+            pytest.param("5 ÷ 0", "Division durch 0", id="T12 Pflichtenheft"),
             pytest.param("9" * 300 + "×" + "9" * 300, "zu groß", id="Überlauf"),
         ],
     )

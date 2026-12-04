@@ -66,7 +66,8 @@ def test_primes_between_should_return_primes_within_limits():
 
 class MathModuleTest:
     @pytest.mark.parametrize(
-        ("n", "erwartet"), [pytest.param(5, 120, id="T40"), pytest.param(0, 1, id="T41")]
+        ("n", "erwartet"),
+        [pytest.param(5, 120, id="T40 Pflichtenheft"), pytest.param(0, 1, id="T41 Pflichtenheft")],
     )
     def test_fakultaet_should_return_n_factorial(self, n, erwartet):
         assert rechne("fakultaet", n).value == erwartet
@@ -78,24 +79,25 @@ class MathModuleTest:
         assert funktion("fakultaet").parameter(0, []).allows_decimal is False
 
     @pytest.mark.parametrize(
-        "n", [pytest.param(Decimal("2.5"), id="T42"), pytest.param(171, id="über 170")]
+        "n",
+        [pytest.param(Decimal("2.5"), id="T42 Pflichtenheft"), pytest.param(171, id="über 170")],
     )
     def test_fakultaet_throws_validation_error_when_n_not_allowed(self, n):
         with pytest.raises(ValidationError, match="n:"):
             rechne("fakultaet", n)
 
-    @pytest.mark.parametrize("x", [pytest.param(2, id="T43")])
+    @pytest.mark.parametrize("x", [pytest.param(2, id="T43 Pflichtenheft")])
     def test_quadratwurzel_should_return_root_rounded_to_six_digits(self, x):
         assert rechne("quadratwurzel", x).value == Decimal("1.41421")
 
-    @pytest.mark.parametrize("x", [pytest.param(-4, id="T44")])
+    @pytest.mark.parametrize("x", [pytest.param(-4, id="T44 Pflichtenheft")])
     def test_quadratwurzel_throws_validation_error_when_radicand_negative(self, x):
         with pytest.raises(ValidationError, match="Radikand"):
             rechne("quadratwurzel", x)
 
     @pytest.mark.parametrize(
         ("basis", "exponent", "potenz"),
-        [pytest.param(2, -2, Decimal("0.25"), id="T45"), (-2, 3, -8)],
+        [pytest.param(2, -2, Decimal("0.25"), id="T45 Pflichtenheft"), (-2, 3, -8)],
     )
     def test_potenz_should_raise_base_to_exponent(self, basis, exponent, potenz):
         assert rechne("potenz", basis, exponent).value == potenz
@@ -116,7 +118,7 @@ class MathModuleTest:
         with pytest.raises(CalculationError, match="zu groß"):
             rechne("potenz", 10, exponent)
 
-    @pytest.mark.parametrize("grenzen", [pytest.param((10, 30), id="T46")])
+    @pytest.mark.parametrize("grenzen", [pytest.param((10, 30), id="T46 Pflichtenheft")])
     def test_primzahlen_should_list_primes_and_count_them(self, grenzen):
         ergebnis = rechne("primzahlen", *grenzen)
         assert ergebnis.result == "11, 13, 17, 19, 23, 29"
