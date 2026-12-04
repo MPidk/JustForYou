@@ -287,7 +287,7 @@ class HistoryLock(QtWidgets.QFrame):
         self.settings.sync()
 
     def _unlock(self) -> bool:
-        """Ergebnisliste mit dem Passwort öffnen; Fehlversuche zählen und ggf. sperren."""
+        """Sperre prüfen, DB mit Passwort öffnen; falsch: tries+1, Wartezeit sichern."""
         if self.remaining() > 0:
             self.tick()
             return False

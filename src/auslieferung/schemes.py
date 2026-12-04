@@ -174,7 +174,7 @@ def scheme_keys() -> tuple[str, ...]:
 
 def schemes_for(keys: Sequence[str] | None) -> tuple[ColorScheme, ...]:
     """
-    Farbschemata zu den Schlüsseln ``keys``, in deren Reihenfolge.
+    Schlüssel in SCHEMES nachschlagen; ValueError bei unbekannten, doppelten oder zu vielen.
 
     ``None`` bedeutet alle (Entwicklungsbetrieb). Unbekannte oder doppelte
     Schlüssel und mehr als ``MAX_SCHEMES`` Schemata sind ein Fehler.
@@ -234,7 +234,7 @@ def resolve_schemes(
     items: Sequence[str | ColorScheme] | None,
 ) -> tuple[ColorScheme, ...]:
     """
-    Freigegebene Farbschemata aus Schlüsseln (Vorlagen) und fertigen Schemata (eigene).
+    Schlüssel in SCHEMES nachschlagen, eigene ColorScheme direkt; Unbekannte/Doppelte/Anzahl prüfen.
 
     ``None`` bedeutet alle Vorlagen. Es gelten dieselben Regeln wie bei
     ``schemes_for``: 1 bis ``MAX_SCHEMES``, kein Schlüssel doppelt.

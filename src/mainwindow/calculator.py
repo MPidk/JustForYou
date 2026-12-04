@@ -155,7 +155,7 @@ class CalculatorMixin(MainwindowBase):
 
     def _fit_calculator(self) -> None:
         """
-        Tasten so groß wie möglich (``_key_size``), Display bekommt die restliche Höhe.
+        Tastengröße aus Platz, Min/Max-Breite des Gehäuses, Abstände, Display-Höhe und QSS setzen.
 
         Breiter als für die größten Tasten, die die Höhe erlaubt, wird das Gehäuse
         nicht; schmaler ziehen lässt es sich bis zur kleinsten Tastengröße. Beides
@@ -220,7 +220,7 @@ class CalculatorMixin(MainwindowBase):
             self.key_shortcuts.append(shortcut)
 
     def _toggled_fraction(self, text: str) -> str | None:
-        """Letzte Zahl zwischen Bruch und Dezimalzahl umschalten; None, wenn nicht möglich."""
+        """Letzte Zahl per Regex: a/b wird Dezimalzahl, Zahl/Ans per fraction_parts ein Bruch."""
         match = TRAILING_NUMBER.search(text)
         if match is None or (match.group() == "Ans" and self.last_result is None):
             return None
@@ -417,7 +417,7 @@ class CalculatorMixin(MainwindowBase):
         return BasicCalculator().calculate(expression)
 
     def _toggle_result_fraction(self) -> None:
-        """Letztes Ergebnis zwischen Dezimalzahl und gemischtem Bruch umschalten."""
+        """Per showing_fraction wechseln; mixed_parts gibt Ganzes, Rest, Nenner."""
         if self.last_result is None:
             QtWidgets.QMessageBox.warning(
                 self, "Hinweis", "Es gibt noch kein Ergebnis zum Umwandeln."

@@ -57,11 +57,23 @@ def format_number(value: NumberLike) -> str:
     sign = "-" if number < 0 else ""
     number = abs(number).normalize()
     exponent = number.adjusted()
-    if exponent >= 15 or exponent <= -10:
-        digits = "".join(str(digit) for digit in number.as_tuple().digits)
-        mantissa = digits[0] + ("," + digits[1:] if len(digits) > 1 else "")
-        return f"{sign}{mantissa}E{exponent:+d}"
-    return sign + format(number, "f").replace(".", ",")
+    too_large = exponent >= 15
+    too_small = exponent <= -10
+    if too_large or too_small:
+        return f"{sign}{_mantissa(number)}E{exponent:+d}"
+    plain = format(number, "f")
+    return sign + plain.replace(".", ",")
+
+
+def _mantissa(number: Decimal) -> str:
+    """Ziffern einer Zahl als Mantisse mit einer Vorkommastelle, z. B. „1,25“ für 125000."""
+    digits = ""
+    for digit in number.as_tuple().digits:
+        digits += str(digit)
+    first, rest = digits[0], digits[1:]
+    if rest:
+        return f"{first},{rest}"
+    return first
 
 
 def format_plain(value: NumberLike) -> str:
@@ -96,6 +108,7 @@ DECIMAL_DIGITS = "0123456789"
 CODE_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^="
 CODE_MAX_LENGTH = 16
 _CODE_BASE = len(CODE_CHARACTERS) + 1
+INVALID_CODE = "Der Wert ist kein gültiges Kürzel."
 
 
 def encode_code(code: str) -> Decimal:
@@ -106,26 +119,35 @@ def encode_code(code: str) -> Decimal:
     Umkehrung ``decode_code`` eindeutig. Höchstens ``CODE_MAX_LENGTH`` Zeichen aus
     ``CODE_CHARACTERS``; das Ergebnis hat dann höchstens 26 Stellen und bleibt exakt.
     """
-    if not 0 < len(code) <= CODE_MAX_LENGTH or any(char not in CODE_CHARACTERS for char in code):
+    length_ok = 0 < len(code) <= CODE_MAX_LENGTH
+    characters_ok = all(char in CODE_CHARACTERS for char in code)
+    if not (length_ok and characters_ok):
         raise ValidationError(f"„{code}“ ist kein gültiges Kürzel.")
     number = 0
     for char in code:
-        number = number * _CODE_BASE + CODE_CHARACTERS.index(char) + 1
+        digit = CODE_CHARACTERS.index(char) + 1
+        number = number * _CODE_BASE + digit
     return Decimal(number)
 
 
 def decode_code(value: Decimal) -> str:
     """Kürzel zu einem Wert aus ``encode_code``; ValidationError bei jedem anderen Wert."""
-    if not is_representable(value) or value <= 0 or value != value.to_integral_value():
-        raise ValidationError("Der Wert ist kein gültiges Kürzel.")
+    if not is_representable(value) or value <= 0 or not _is_whole(value):
+        raise ValidationError(INVALID_CODE)
     number = int(value)
     chars: list[str] = []
-    while number:
+    while number > 0:
         number, digit = divmod(number, _CODE_BASE)
         if digit == 0 or len(chars) == CODE_MAX_LENGTH:
-            raise ValidationError("Der Wert ist kein gültiges Kürzel.")
+            raise ValidationError(INVALID_CODE)
         chars.append(CODE_CHARACTERS[digit - 1])
-    return "".join(reversed(chars))
+    chars.reverse()
+    return "".join(chars)
+
+
+def _is_whole(value: Decimal) -> bool:
+    """True, wenn ``value`` keine Nachkommastellen hat."""
+    return value == value.to_integral_value()
 
 
 @dataclass(frozen=True)
@@ -183,55 +205,89 @@ class ParameterDef:
         return not self.is_choice and not self.integer
 
     def range_text(self) -> str:
-        """Lesbarer Definitionsbereich für Fehlermeldungen und Hilfetexte."""
+        """Satz aus minimum/maximum/exklusiv/integer/unit, z. B. „ganze Zahl von 1 bis 10“."""
         if self.search is not None:
             return "ein Treffer der Suche"
         if self.choices:
             return "eine der angebotenen Auswahlmöglichkeiten"
         kind = "ganze Zahl" if self.integer else "Zahl"
-        low = None if self.minimum is None else format_number(self.minimum)
-        high = None if self.maximum is None else format_number(self.maximum)
+        bounds = self._bounds_text()
+        if not bounds:
+            return kind
         unit = f" {self.unit}" if self.unit else ""
-        if low is not None and high is not None:
+        return f"{kind} {bounds}{unit}"
+
+    def _bounds_text(self) -> str:
+        """Grenzen als Text, z. B. „von 1 bis 10“ oder „größer als 0“; leer ohne Grenzen."""
+        has_low = self.minimum is not None
+        has_high = self.maximum is not None
+        low = format_number(self.minimum) if self.minimum is not None else ""
+        high = format_number(self.maximum) if self.maximum is not None else ""
+        if has_low and has_high:
             if self.minimum_exclusive:
-                return f"{kind} größer als {low} und höchstens {high}{unit}"
-            return f"{kind} von {low} bis {high}{unit}"
-        if low is not None:
+                return f"größer als {low} und höchstens {high}"
+            return f"von {low} bis {high}"
+        if has_low:
             if self.minimum_exclusive:
-                return f"{kind} größer als {low}{unit}"
-            return f"{kind} ab {low}{unit}"
-        if high is not None:
-            return f"{kind} bis {high}{unit}"
-        return kind
+                return f"größer als {low}"
+            return f"ab {low}"
+        if has_high:
+            return f"bis {high}"
+        return ""
 
     def check(self, value: Decimal) -> None:
-        """Prüft den Wert gegen den Definitionsbereich (/F130/)."""
+        """ValidationError: keine Zahl, kein Suchcode, falscher Index, außer Bereich, Ziffern."""
         if not is_representable(value):
             raise ValidationError(f"{self.name}: Bitte eine gültige Zahl eingeben.")
-        whole = value == value.to_integral_value()
         if self.search is not None:
-            try:
-                decode_code(value)
-            except ValidationError as error:
-                message = f"{self.name}: Bitte einen Treffer der Suche wählen."
-                raise ValidationError(message) from error
+            self._check_search_hit(value)
+        elif self.choices:
+            self._check_choice(value)
+        else:
+            self._check_range(value)
+            self._check_digits(value)
+
+    def _check_search_hit(self, value: Decimal) -> None:
+        """Fehler, wenn ``value`` kein verschlüsseltes Kürzel eines Suchtreffers ist."""
+        try:
+            decode_code(value)
+        except ValidationError as error:
+            message = f"{self.name}: Bitte einen Treffer der Suche wählen."
+            raise ValidationError(message) from error
+
+    def _check_choice(self, value: Decimal) -> None:
+        """Fehler, wenn ``value`` kein gültiger Index in ``choices`` ist."""
+        valid_index = _is_whole(value) and 0 <= value < len(self.choices)
+        if not valid_index:
+            raise ValidationError(f"{self.name}: Bitte eine Auswahl treffen.")
+
+    def _check_range(self, value: Decimal) -> None:
+        """Fehler, wenn ``value`` keine ganze Zahl ist (falls verlangt) oder außerhalb liegt."""
+        if self._is_in_range(value):
             return
-        if self.choices:
-            if not whole or not 0 <= value < len(self.choices):
-                raise ValidationError(f"{self.name}: Bitte eine Auswahl treffen.")
+        message = f"{self.name}: Erlaubt ist eine {self.range_text()}"
+        if not message.endswith("."):
+            message += "."
+        raise ValidationError(message)
+
+    def _is_in_range(self, value: Decimal) -> bool:
+        """True, wenn ``value`` Ganzzahl-Pflicht, Unter- und Obergrenze einhält."""
+        if self.integer and not _is_whole(value):
+            return False
+        if self.minimum is not None:
+            if value < self.minimum:
+                return False
+            if self.minimum_exclusive and value == self.minimum:
+                return False
+        return self.maximum is None or value <= self.maximum
+
+    def _check_digits(self, value: Decimal) -> None:
+        """Fehler, wenn ``value`` Ziffern außerhalb von ``digits`` enthält (z. B. bei Binär)."""
+        if self.digits == DECIMAL_DIGITS:
             return
-        problem = (
-            (self.integer and not whole)
-            or (self.minimum is not None and value < self.minimum)
-            or (self.minimum is not None and self.minimum_exclusive and value == self.minimum)
-            or (self.maximum is not None and value > self.maximum)
-        )
-        if problem:
-            message = f"{self.name}: Erlaubt ist eine {self.range_text()}"
-            raise ValidationError(message if message.endswith(".") else message + ".")
-        if self.digits != DECIMAL_DIGITS:
-            text = format_number(abs(value)).replace(",", "")
-            if any(digit not in self.digits for digit in text):
+        text = format_number(abs(value)).replace(",", "")
+        for digit in text:
+            if digit not in self.digits:
                 raise ValidationError(
                     f"{self.name}: Erlaubt sind nur die Ziffern {', '.join(self.digits)}."
                 )

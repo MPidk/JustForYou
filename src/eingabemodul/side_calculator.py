@@ -9,6 +9,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets, uic
 
 from eingabemodul.widgets import (
     DIALOG_STYLE,
+    is_printable,
     make_key,
     set_state,
     size_keypad,
@@ -186,22 +187,29 @@ class SideCalculatorDialog(QtWidgets.QDialog):
             self._type(char)
 
     def _type(self, char: str) -> None:
-        """Zeichen eintippen; „=“ rechnet, Operatoren setzen am letzten Ergebnis an."""
+        """„=“ rechnet; Operator setzt am Ergebnis an, Ziffer ersetzt es; sonst Fehler."""
         if char == "=":
             self.calculate()
-            return
-        if char in OPERATORS:
-            if self._just_calculated and self.result_value is not None:
-                self.le_expression.setText(format_plain(self.result_value))
-            self.le_expression.insert(OPERATORS[char])
-            return
-        if char in DIGITS or char in ",.()":
-            if self._just_calculated:
-                self.le_expression.clear()
-            self.le_expression.insert("," if char == "." else char)
-            return
-        if not char.isspace():
+        elif char in OPERATORS:
+            self._insert_operator(char)
+        elif char in DIGITS or char in ",.()":
+            self._insert_number_part(char)
+        elif not char.isspace():
             self._show_error(f"„{char}“ ist im Grundrechner nicht möglich.")
+
+    def _insert_operator(self, char: str) -> None:
+        """Rechenzeichen einfügen; direkt nach „=“ rechnet es mit dem Ergebnis weiter."""
+        if self._just_calculated and self.result_value is not None:
+            self.le_expression.setText(format_plain(self.result_value))
+        self.le_expression.insert(OPERATORS[char])
+
+    def _insert_number_part(self, char: str) -> None:
+        """Ziffer, Komma oder Klammer einfügen; direkt nach „=“ beginnt ein neuer Ausdruck."""
+        if self._just_calculated:
+            self.le_expression.clear()
+        if char == ".":
+            char = ","
+        self.le_expression.insert(char)
 
     def calculate(self) -> bool:
         """Rechnet den Ausdruck aus; Fehler erscheinen im Dialog, ohne Eintrag (/M120/)."""
@@ -232,7 +240,9 @@ class SideCalculatorDialog(QtWidgets.QDialog):
     def _check_result(self) -> None:
         """Sperrt „Übernehmen“, wenn das Ergebnis nicht in die laufende Eingabe passt."""
         value = self.result_value
-        self.problem = "" if value is None or self.validate is None else self.validate(value)
+        self.problem = ""
+        if value is not None and self.validate is not None:
+            self.problem = self.validate(value)
         self.btn_take.setEnabled(value is not None and not self.problem)
         if not self.problem:
             self.btn_take.setToolTip(TAKE_TIP)
@@ -261,17 +271,14 @@ class SideCalculatorDialog(QtWidgets.QDialog):
         if not self.isVisible():
             return
         words = self._error_message.split()
-        while len(words) > 1 and label.heightForWidth(label.width()) > label.height():
+        while len(words) > 1 and _is_too_tall(label):
             words.pop()
             label.setText(" ".join(words) + ELLIPSIS)
 
     def _reserve_message_rows(self) -> None:
         """Feste Höhe für Ergebnis- und Fehlerzeile aus der aktuellen Schrift."""
-        for label, lines in ((self.lbl_result, RESULT_LINES), (self.lbl_error, ERROR_LINES)):
-            label.ensurePolished()
-            margins = label.contentsMargins()
-            frame = margins.top() + margins.bottom() + 2 * (label.margin() + label.frameWidth())
-            label.setFixedHeight(lines * label.fontMetrics().lineSpacing() + frame)
+        _fix_line_height(self.lbl_result, RESULT_LINES)
+        _fix_line_height(self.lbl_error, ERROR_LINES)
         if self._error_message:
             self._fit_error_text()
 
@@ -347,7 +354,7 @@ class SideCalculatorDialog(QtWidgets.QDialog):
             self._paste()
             return True
         text = event.text()
-        if not text or not text.isprintable():
+        if not is_printable(text):
             return False
         self.type_text(text)
         return True
@@ -367,8 +374,22 @@ class SideCalculatorDialog(QtWidgets.QDialog):
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         """Getippte Zeichen ins Ausdrucksfeld leiten."""
         text = event.text()
-        if text and text.isprintable():
+        if is_printable(text):
             self.le_expression.setFocus()
             self.type_text(text)
             return
         super().keyPressEvent(event)
+
+
+def _is_too_tall(label: QtWidgets.QLabel) -> bool:
+    """True, wenn der Text bei der aktuellen Breite mehr Höhe braucht, als das Label hat."""
+    needed = label.heightForWidth(label.width())
+    return needed > label.height()
+
+
+def _fix_line_height(label: QtWidgets.QLabel, lines: int) -> None:
+    """Label genau ``lines`` Textzeilen hoch machen, samt Rand und Innenabstand."""
+    label.ensurePolished()
+    margins = label.contentsMargins()
+    frame = margins.top() + margins.bottom() + 2 * (label.margin() + label.frameWidth())
+    label.setFixedHeight(lines * label.fontMetrics().lineSpacing() + frame)

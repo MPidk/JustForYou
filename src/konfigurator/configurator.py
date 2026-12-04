@@ -115,7 +115,7 @@ class ConfiguratorWindow(QtWidgets.QMainWindow):
     lay_custom_list: QtWidgets.QGridLayout
 
     def __init__(self, dist: Path | None = None, makensis: Path | None = None) -> None:
-        """Konfiguratorfenster aus der .ui-Datei laden und Module, Schemata, Pfade füllen."""
+        """loadUi, dunkles Theme, Signale, Standardpfade, Listen bauen, Knöpfe verbinden."""
         super().__init__()
         uic.loadUi(str(UI_FILE), self)
         self.setProperty("theme", DARK)

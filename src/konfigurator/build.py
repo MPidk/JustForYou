@@ -124,7 +124,7 @@ def stage(
     dist: Path, delivery: Delivery, target: Path, progress: Progress | None = None
 ) -> Path:
     """
-    Arbeitsordner für einen Endkunden anlegen und zurückgeben.
+    Basis per copytree mit Fortschritt je Datei, nur gewählte Module in den Pool, lieferung.json.
 
     Inhalt: die Basis, nur die gewählten Moduldateien im Ordner
     ``branchenmodule`` und ``lieferung.json``. ``progress`` erhält beim
@@ -217,7 +217,7 @@ def build_installer(
     progress: Progress | None = None,
 ) -> Path:
     """
-    Installer ``output`` für ``delivery`` bauen und den Pfad zurückgeben.
+    Stage im Temp-Ordner, .nsi schreiben, makensis /V4 starten, Ausgabe als Fortschritt, kopieren.
 
     Arbeitsordner, Skript und der Installer selbst entstehen in einem lokalen
     temporären Ordner; erst der fertige Installer wird nach ``output`` kopiert

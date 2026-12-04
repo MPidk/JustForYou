@@ -64,7 +64,7 @@ class PasswordHash:
 
     @classmethod
     def from_json(cls, data: object) -> "PasswordHash":
-        """Eintrag ``password`` prüfen und lesen."""
+        """Prüft dict, Verfahren, Iterationen int ≥ 1 (kein bool), Salz/Hash als Hex."""
         if not isinstance(data, dict):
             raise DeliveryError("Der Eintrag „password“ fehlt oder ist kein Objekt.")
         if data.get("algorithm") != ALGORITHM:
@@ -240,7 +240,7 @@ def delivery_path() -> Path | None:
 
 def load_delivery(path: Path | None = None) -> Delivery | None:
     """
-    Lieferkonfiguration lesen.
+    Pfad: Argument oder delivery_path(); json.loads, from_json; Fehlen nur bei Vorgabe ein Fehler.
 
     Ohne ``path`` gilt ``delivery_path()``. None, wenn es keine Lieferung gibt
     (Quellcode, oder .exe ohne Datei). Eine über ``JFY_LIEFERUNG`` genannte,

@@ -102,7 +102,7 @@ class FlowLayout(QtWidgets.QLayout):
         )
 
     def _arrange(self, rect: QtCore.QRect, apply: bool) -> int:
-        """Elemente zeilenweise umbrechen, ggf. platzieren; gibt die Höhe zurück."""
+        """Füllt Zeilen nach sizeHint, zentriert sie; apply=False misst nur die Höhe."""
         margins = self.contentsMargins()
         area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
         spacing = self.spacing()

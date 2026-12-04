@@ -81,6 +81,18 @@ USER_AGENT = "Mozilla/5.0 (JustForYou-Rechner)"
 TIMEOUT = 5.0
 MAX_AMOUNT = Decimal("999999999999.99")
 HUNDRED = Decimal(100)
+NO_QUOTE = "Für diese Aktie wurde kein Kurs geliefert."
+NO_HISTORY = "Für diese Aktie liegt kein Kursverlauf vor."
+HISTORY_ERRORS = (
+    AttributeError,
+    KeyError,
+    IndexError,
+    TypeError,
+    ValueError,
+    OSError,
+    OverflowError,
+    ArithmeticError,
+)
 
 
 @dataclass(frozen=True)
@@ -130,37 +142,65 @@ def _yahoo(url: str) -> Request:
 
 def search_stocks(text: str, timeout: float = TIMEOUT) -> tuple[SearchHit, ...]:
     """
-    Aktien zu einem Namen oder Kürzel (z. B. „Apple“ oder „SAP“) über die Suche von Yahoo Finance.
+    Yahoo-Such-API per URL-Query; nur Aktien mit kodierbarem Kürzel, ohne Doppelte, als SearchHit.
 
     Nur Aktien, deren Kürzel sich verschlüsseln lässt; Anzeige „Name · Kürzel · Börse“.
     """
     query = text.strip()
     if not query:
         return ()
+    data = _fetch_json(_search_request(query), timeout, "Die Aktiensuche ist fehlgeschlagen")
+    quotes = _quotes_from(data)
+    hits: list[SearchHit] = []
+    known_symbols: set[str] = set()
+    for found in quotes:
+        hit = _stock_hit(found)
+        if hit is None or hit.code in known_symbols:
+            continue
+        known_symbols.add(hit.code)
+        hits.append(hit)
+    return tuple(hits)
+
+
+def _search_request(query: str) -> Request:
+    """Anfrage an die Yahoo-Suche: bis zu ``SEARCH_RESULTS`` Kurse, keine News und Listen."""
     parameters = urlencode(
         {"q": query, "quotesCount": SEARCH_RESULTS, "newsCount": 0, "listsCount": 0}
     )
-    data = _fetch_json(
-        _yahoo(f"{SEARCH_API_URL}?{parameters}"), timeout, "Die Aktiensuche ist fehlgeschlagen"
-    )
-    quotes = data.get("quotes") if isinstance(data, dict) else None
+    return _yahoo(f"{SEARCH_API_URL}?{parameters}")
+
+
+def _quotes_from(data: Any) -> list[Any]:
+    """Liste ``quotes`` aus der Suchantwort; Fehler, wenn die Antwort anders aufgebaut ist."""
+    quotes = None
+    if isinstance(data, dict):
+        quotes = data.get("quotes")
     if not isinstance(quotes, list):
         raise CalculationError("Die Aktiensuche ist fehlgeschlagen: Die Antwort ist ungültig.")
-    hits: list[SearchHit] = []
-    for found in quotes:
-        if not isinstance(found, dict) or found.get("quoteType") not in STOCK_TYPES:
-            continue
-        symbol = str(found.get("symbol", ""))
-        try:
-            encode_code(symbol)
-        except ValidationError:
-            continue
-        name = " ".join(str(found.get("longname") or found.get("shortname") or "").split())
-        place = str(found.get("exchDisp") or found.get("exchange") or "")
-        parts = [part for part in (name, symbol, place) if part]
-        if all(hit.code != symbol for hit in hits):
-            hits.append(SearchHit(symbol, " · ".join(parts)))
-    return tuple(hits)
+    return quotes
+
+
+def _stock_hit(found: Any) -> SearchHit | None:
+    """Treffer zu einem Eintrag der Suche; None bei Nicht-Aktien und unbrauchbarem Kürzel."""
+    if not isinstance(found, dict):
+        return None
+    if found.get("quoteType") not in STOCK_TYPES:
+        return None
+    symbol = str(found.get("symbol", ""))
+    try:
+        encode_code(symbol)
+    except ValidationError:
+        return None
+    name = _clean_spaces(found.get("longname") or found.get("shortname"))
+    place = str(found.get("exchDisp") or found.get("exchange") or "")
+    parts = [part for part in (name, symbol, place) if part]
+    return SearchHit(symbol, " · ".join(parts))
+
+
+def _clean_spaces(text: Any) -> str:
+    """Text ohne doppelte, führende und folgende Leerzeichen; leer bei None."""
+    words = str(text or "").split()
+    return " ".join(words)
 
 
 def _stock_chart(symbol: str, period: str, timeout: float) -> Any:
@@ -171,7 +211,7 @@ def _stock_chart(symbol: str, period: str, timeout: float) -> Any:
     try:
         return data["chart"]["result"][0]
     except (KeyError, IndexError, TypeError) as error:
-        raise CalculationError("Für diese Aktie wurde kein Kurs geliefert.") from error
+        raise CalculationError(NO_QUOTE) from error
 
 
 def _main_unit(currency: str) -> tuple[str, int]:
@@ -187,11 +227,11 @@ def stock_quote(symbol: str, timeout: float = TIMEOUT) -> StockQuote:
         currency, divisor = _main_unit(str(meta["currency"]))
         price = Decimal(str(meta["regularMarketPrice"])) / divisor
         previous = Decimal(str(meta["chartPreviousClose"])) / divisor
-        name = " ".join(str(meta.get("longName") or meta.get("shortName") or "").split())
+        name = _clean_spaces(meta.get("longName") or meta.get("shortName"))
     except (KeyError, TypeError, ValueError, ArithmeticError) as error:
-        raise CalculationError("Für diese Aktie wurde kein Kurs geliefert.") from error
+        raise CalculationError(NO_QUOTE) from error
     if not currency or previous <= 0 or not price.is_finite():
-        raise CalculationError("Für diese Aktie wurde kein Kurs geliefert.")
+        raise CalculationError(NO_QUOTE)
     return StockQuote(price, previous, currency, name)
 
 
@@ -199,30 +239,27 @@ def stock_history(symbol: str, timeout: float = TIMEOUT) -> list[tuple[date, Dec
     """Schlusskurse der letzten drei Monate in der Handelswährung für das Kursdiagramm."""
     chart = _stock_chart(symbol, "3mo", timeout)
     try:
-        meta = chart.get("meta") or {}
-        _currency, divisor = _main_unit(str(meta.get("currency", "")))
-        history = [
-            (datetime.fromtimestamp(stamp).date(), Decimal(str(close)) / divisor)
-            for stamp, close in zip(
-                chart["timestamp"],
-                chart["indicators"]["quote"][0]["close"],
-                strict=False,
-            )
-            if close is not None
-        ]
-    except (
-        AttributeError,
-        KeyError,
-        IndexError,
-        TypeError,
-        ValueError,
-        OSError,
-        OverflowError,
-        ArithmeticError,
-    ) as error:
-        raise CalculationError("Für diese Aktie liegt kein Kursverlauf vor.") from error
+        history = _closing_prices(chart)
+    except HISTORY_ERRORS as error:
+        raise CalculationError(NO_HISTORY) from error
     if len(history) < 2:
-        raise CalculationError("Für diese Aktie liegt kein Kursverlauf vor.")
+        raise CalculationError(NO_HISTORY)
+    return history
+
+
+def _closing_prices(chart: Any) -> list[tuple[date, Decimal]]:
+    """Paare (Tag, Schlusskurs) aus den Kursdaten; Tage ohne Schlusskurs fehlen."""
+    meta = chart.get("meta") or {}
+    _currency, divisor = _main_unit(str(meta.get("currency", "")))
+    stamps = chart["timestamp"]
+    closes = chart["indicators"]["quote"][0]["close"]
+    history: list[tuple[date, Decimal]] = []
+    for stamp, close in zip(stamps, closes, strict=False):
+        if close is None:
+            continue
+        day = datetime.fromtimestamp(stamp).date()
+        price = Decimal(str(close)) / divisor
+        history.append((day, price))
     return history
 
 
@@ -274,29 +311,23 @@ def _euro_rate(currency: str, timeout: float) -> Decimal:
 
 
 def _aktienkurs(values: Sequence[Decimal]) -> FunctionResult:
-    """Aktuellen Kurs, Tagesänderung und Kursverlauf einer Aktie abrufen, wahlweise in Euro."""
+    """Yahoo-Kurs mit gemeinsamer Frist, ggf. in Euro, Änderung zum Vortag, 3-Monats-Reihe."""
     symbol = decode_code(values[0])
     deadline = monotonic() + TIMEOUT
     stock = stock_quote(symbol, deadline - monotonic())
-    currency, rate = stock.currency, Decimal(1)
-    if int(values[1]) == SHOW_EURO and currency != "EUR":
+    currency = stock.currency
+    rate = Decimal(1)
+    wants_euro = int(values[1]) == SHOW_EURO
+    if wants_euro and currency != "EUR":
         rate = _euro_rate(currency, deadline - monotonic())
         currency = "EUR"
     unit = _unit(currency)
     label = f"{stock.name} ({symbol})" if stock.name else symbol
     price = round_cents(stock.price * rate)
     change = round_cents((stock.price / stock.previous - 1) * HUNDRED)
-    try:
-        history = stock_history(symbol, deadline - monotonic())
-    except CalculatorError:
-        series = None
-    else:
-        points = tuple(
-            history if rate == 1 else ((day, round_cents(close * rate)) for day, close in history)
-        )
-        series = Series(f"{symbol} · Schlusskurs in {unit}, letzte 3 Monate", points, unit)
+    series = _history_series(symbol, rate, unit, deadline - monotonic())
     price_text = f"{format_cents(price)} {unit}"
-    change_text = f"{'+' if change > 0 else ''}{format_cents(change)} %"
+    change_text = _change_text(change)
     items = [
         ResultItem("Kurs", price_text, price),
         ResultItem("Tagesentwicklung", change_text, change),
@@ -311,6 +342,25 @@ def _aktienkurs(values: Sequence[Decimal]) -> FunctionResult:
         items=tuple(items),
         series=series,
     )
+
+
+def _history_series(symbol: str, rate: Decimal, unit: str, timeout: float) -> Series | None:
+    """Kursverlauf als Zeitreihe, mit ``rate`` umgerechnet; None, wenn es keinen gibt."""
+    try:
+        history = stock_history(symbol, timeout)
+    except CalculatorError:
+        return None
+    if rate == 1:
+        points = tuple(history)
+    else:
+        points = tuple((day, round_cents(close * rate)) for day, close in history)
+    return Series(f"{symbol} · Schlusskurs in {unit}, letzte 3 Monate", points, unit)
+
+
+def _change_text(change: Decimal) -> str:
+    """Tagesänderung in Prozent mit Vorzeichen, z. B. „+1,25 %“."""
+    sign = "+" if change > 0 else ""
+    return f"{sign}{format_cents(change)} %"
 
 
 QUELLWAEHRUNG = ParameterDef("Quellwährung", choices=CURRENCY_LABELS)

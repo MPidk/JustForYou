@@ -70,7 +70,7 @@ class SeriesChart(QtWidgets.QWidget):
         return f"{format_cents(value)} {self.unit}".rstrip()
 
     def ticks(self) -> list[float]:
-        """Runde Teilstriche der Werteachse, die alle Werte einschließen."""
+        """Schritt 1/2/2,5/5/10·10^n aus Spanne/Tickzahl, Ticks bis über das Maximum."""
         values = [value for _day, value in self.history]
         low, high = min(values), max(values)
         rough = (high - low or abs(high) or 1) / CHART_TICK_COUNT
@@ -171,7 +171,7 @@ class SeriesChart(QtWidgets.QWidget):
     def _draw_axes(
         self, painter: QPainter, plot: QtCore.QRect, ticks: list[float], muted: QColor, grid: QColor
     ) -> None:
-        """Gitterlinien mit Wertbeschriftung und darunter die Monatsnamen zeichnen."""
+        """Je Tick Gitterlinie und Wert (ohne Überlappung), Monatsnamen beim Monatswechsel."""
         metrics = self.fontMetrics()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         last_label: int | None = None

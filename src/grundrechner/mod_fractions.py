@@ -35,7 +35,7 @@ def fraction_parts(value: NumberLike) -> tuple[bool, int, int]:
     if not number.is_finite():
         raise ValidationError("Der Wert muss eine gültige Zahl sein.")
 
-    negative, digits, exponent = number.as_tuple()
+    sign, digits, exponent = number.as_tuple()
     numerator = 0
     for digit in digits:
         numerator = numerator * 10 + digit
@@ -43,12 +43,13 @@ def fraction_parts(value: NumberLike) -> tuple[bool, int, int]:
     shift = int(exponent)
     denominator = 1
     if shift > 0:
-        numerator *= 10**shift
+        numerator = numerator * 10**shift
     else:
-        denominator = 10**-shift
+        denominator = 10 ** (-shift)
 
     divisor = gcd(numerator, denominator)
-    return bool(negative) and numerator != 0, numerator // divisor, denominator // divisor
+    is_negative = sign == 1 and numerator != 0
+    return is_negative, numerator // divisor, denominator // divisor
 
 
 def mixed_parts(value: NumberLike) -> tuple[bool, int, int, int]:
