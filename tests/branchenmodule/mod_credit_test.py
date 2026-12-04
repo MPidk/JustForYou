@@ -87,7 +87,7 @@ class CreditModuleTest:
 
     @pytest.mark.parametrize(
         ("betrag", "zinssatz", "rate"),
-        [pytest.param(12000, 10, Decimal("1054.99"), id="T30 Pflichtenheft")],
+        [pytest.param(12000, 10, Decimal("1054.99"), id="Umkehrung von T30")],
     )
     def test_ratenkredit_rate_should_return_term_final_rate_and_interest(
         self, betrag, zinssatz, rate

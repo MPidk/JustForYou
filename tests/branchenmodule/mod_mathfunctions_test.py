@@ -75,16 +75,15 @@ class MathModuleTest:
     def test_fakultaet_should_round_170_factorial_to_six_significant_digits(self):
         assert rechne("fakultaet", 170).value == Decimal("7.25742E+306")
 
-    def test_fakultaet_should_lock_comma_key_for_n(self):
+    @pytest.mark.parametrize("n", [pytest.param(Decimal("2.5"), id="T42 Pflichtenheft")])
+    def test_fakultaet_should_lock_comma_key_and_reject_decimal_n(self, n):
         assert funktion("fakultaet").parameter(0, []).allows_decimal is False
-
-    @pytest.mark.parametrize(
-        "n",
-        [pytest.param(Decimal("2.5"), id="T42 Pflichtenheft"), pytest.param(171, id="über 170")],
-    )
-    def test_fakultaet_throws_validation_error_when_n_not_allowed(self, n):
         with pytest.raises(ValidationError, match="n:"):
             rechne("fakultaet", n)
+
+    def test_fakultaet_throws_validation_error_when_n_above_170(self):
+        with pytest.raises(ValidationError, match="n:"):
+            rechne("fakultaet", 171)
 
     @pytest.mark.parametrize("x", [pytest.param(2, id="T43 Pflichtenheft")])
     def test_quadratwurzel_should_return_root_rounded_to_six_digits(self, x):
