@@ -220,14 +220,14 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         """True, wenn der wiederholte letzte Parameter als Liste eingegeben werden darf."""
         function = self.function
         parameter = self.current_parameter()
-        return (
-            function is not None
-            and function.list_input
-            and function.repeat_last
-            and parameter is not None
-            and not parameter.is_choice
-            and len(self._values) >= len(function.parameters) - 1
-        )
+        if function is None or parameter is None:
+            return False
+        if not (function.list_input and function.repeat_last):
+            return False
+        if parameter.is_choice:
+            return False
+        at_last_parameter = len(self._values) >= len(function.parameters) - 1
+        return at_last_parameter
 
     def _progress_text(self, index: int, parameter: ParameterDef) -> str:
         """Fortschrittstext, z. B. „Parameter 2 von 3“."""
@@ -247,58 +247,93 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         count = len(function.parameters)
         if function.repeat_last and index >= count - 1:
             name = f"{name} {index - count + 2}"
-        shown = self.selection_text(value) if parameter.search is not None else None
-        return f"{name}: {shown or format_value(parameter, value)}"
+        if parameter.search is not None:
+            hit_text = self.selection_text(value)
+            if hit_text:
+                return f"{name}: {hit_text}"
+        return f"{name}: {format_value(parameter, value)}"
 
     def _show_parameter(self) -> None:
-        """Nächsten Parameter mit Titel, Hinweis und passendem Eingabeweg zeigen."""
+        """
+        Nächsten Parameter abfragen: Texte setzen, passende Eingabe zeigen, Fokus setzen.
+
+        Je nach Parameter gibt es drei Eingabewege: Zahlenfeld mit Tasten, eine
+        Reihe Auswahlknöpfe (bis ``CHOICE_BUTTON_LIMIT`` Einträge) oder eine
+        Auswahlliste zum Tippen (lange Listen und Suchen, „Dropdown“).
+        """
         function = self._require_function()
         index = len(self._values)
         parameter = function.parameter(index, self._values)
         self._parameter = parameter
         listing = self._list_mode()
         former = self._former_value(index, parameter)
+        dropdown = self._uses_dropdown(parameter)
+
         self.lbl_progress.setText(self._progress_text(index, parameter))
         self.lbl_parameter.setText(parameter_title(parameter))
-        if parameter.search is not None:
-            self.lbl_range.setText("Name oder Kürzel eingeben und einen Treffer wählen.")
-        elif parameter.choices and former is not None:
-            self.lbl_range.setText(
-                f"Bitte eine der Möglichkeiten wählen. Bisher: {parameter.choices[former]}."
-            )
-        elif parameter.choices:
-            self.lbl_range.setText("Bitte eine der Möglichkeiten wählen.")
-        elif listing:
-            self.lbl_range.setText(
-                f"Erlaubt: {parameter.range_text()} · mehrere Werte mit Komma trennen"
-            )
-        else:
-            self.lbl_range.setText(f"Erlaubt: {parameter.range_text()}")
+        self.lbl_range.setText(self._range_hint(parameter, former, listing))
         self.lbl_unit.setText(parameter.unit)
         self.le_value.clear()
         self.le_value.setPlaceholderText(LIST_PLACEHOLDER if listing else "")
         self._hide_error()
 
-        choosing = parameter.is_choice
-        dropdown = parameter.search is not None or len(parameter.choices) > CHOICE_BUTTON_LIMIT
-        self.le_value.setVisible(not choosing)
-        self.lbl_unit.setVisible(not choosing and bool(parameter.unit))
-        self.frm_keypad.setVisible(not choosing)
-        self.grd_choices.setVisible(choosing and not dropdown)
-        self.frm_select.setVisible(dropdown)
-        self.btn_side.setEnabled(not choosing)
-        self.btn_side.setVisible(not choosing)
+        self._show_input_way(parameter, dropdown)
         self._lock_keys(parameter, listing)
-        self._build_choices(() if dropdown else parameter.choices)
-        raw = self._former[index] if index < len(self._former) else None
-        self._prepare_select(parameter if dropdown else None, raw if dropdown else None)
+        self._prepare_choices(parameter, index, dropdown)
         self._update_done()
         self.scr_input.verticalScrollBar().setValue(0)
+        self._focus_input(index, former, dropdown)
+
+    @staticmethod
+    def _uses_dropdown(parameter: ParameterDef) -> bool:
+        """True bei einer Suche oder bei mehr Auswahlen, als als Knöpfe Platz haben."""
+        if parameter.search is not None:
+            return True
+        return len(parameter.choices) > CHOICE_BUTTON_LIMIT
+
+    @staticmethod
+    def _range_hint(parameter: ParameterDef, former: int | None, listing: bool) -> str:
+        """Hinweiszeile unter dem Parameternamen: was erlaubt ist bzw. was zu tun ist."""
+        if parameter.search is not None:
+            return "Name oder Kürzel eingeben und einen Treffer wählen."
+        if parameter.choices:
+            if former is not None:
+                return f"Bitte eine der Möglichkeiten wählen. Bisher: {parameter.choices[former]}."
+            return "Bitte eine der Möglichkeiten wählen."
+        if listing:
+            return f"Erlaubt: {parameter.range_text()} · mehrere Werte mit Komma trennen"
+        return f"Erlaubt: {parameter.range_text()}"
+
+    def _show_input_way(self, parameter: ParameterDef, dropdown: bool) -> None:
+        """Zahlenfeld mit Tasten, Auswahlknöpfe oder Auswahlliste ein- bzw. ausblenden."""
+        typing = not parameter.is_choice
+        buttons = parameter.is_choice and not dropdown
+        self.le_value.setVisible(typing)
+        self.lbl_unit.setVisible(typing and bool(parameter.unit))
+        self.frm_keypad.setVisible(typing)
+        self.grd_choices.setVisible(buttons)
+        self.frm_select.setVisible(dropdown)
+        self.btn_side.setEnabled(typing)
+        self.btn_side.setVisible(typing)
+
+    def _prepare_choices(self, parameter: ParameterDef, index: int, dropdown: bool) -> None:
+        """Auswahlknöpfe anlegen oder die Auswahlliste mit dem früheren Wert vorbereiten."""
+        if not dropdown:
+            self._build_choices(parameter.choices)
+            self._prepare_select(None, None)
+            return
+        self._build_choices(())
+        former_raw = self._former[index] if index < len(self._former) else None
+        self._prepare_select(parameter, former_raw)
+
+    def _focus_input(self, index: int, former: int | None, dropdown: bool) -> None:
+        """Fokus auf Auswahlliste, früher gewählten Knopf oder das vorbelegte Zahlenfeld."""
         buttons = self.grd_choices.buttons()
         if dropdown:
             self.cmb_choice.setFocus()
         elif buttons:
-            buttons[former or 0].setFocus()
+            chosen = former if former is not None else 0
+            buttons[chosen].setFocus()
         else:
             self._prefill(index)
             self.le_value.setFocus()
@@ -320,8 +355,9 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         """Nach einem Zurückspringen steht der frühere Wert markiert im Feld (bei Listen alle)."""
         if index >= len(self._former):
             return
-        later = self._former[index:] if self._list_mode() else self._former[index : index + 1]
-        self.le_value.setText(", ".join(format_number(value) for value in later))
+        shown = self._former[index:] if self._list_mode() else [self._former[index]]
+        texts = [format_number(value) for value in shown]
+        self.le_value.setText(", ".join(texts))
         self.le_value.selectAll()
 
     def go_back(self, index: int | None = None) -> bool:
@@ -338,23 +374,36 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         target = len(self._values) - 1 if index is None else index
         if not 0 <= target < len(self._values):
             return False
-        later = self._former[len(self._values) :]
-        typed = self._typed_values()
-        if typed is not None:
-            later = typed if self._list_mode() else [*typed, *later[1:]]
-        self._former = [*self._values, *later]
+        self._former = self._values + self._proposals_after_current()
         self._values = self._values[:target]
         self._entries = self._entries[:target]
         self._refresh_values()
         self._show_parameter()
         return True
 
+    def _proposals_after_current(self) -> list[Decimal]:
+        """
+        Vorschläge ab der aktuellen Eingabe: frühere Werte, Getipptes hat Vorrang.
+
+        Im Listenmodus ersetzt die getippte Liste alle späteren Vorschläge, sonst
+        nur den Vorschlag für die aktuelle Eingabe.
+        """
+        later = self._former[len(self._values) :]
+        typed = self._typed_values()
+        if typed is None:
+            return later
+        if self._list_mode():
+            return typed
+        return typed + later[1:]
+
     def _typed_values(self) -> list[Decimal] | None:
         """Gültig lesbare Zahlen im Feld; None bei leerem Feld, Auswahl oder Tippfehler."""
         text = self.le_value.text()
         if not self.accepts_numbers() or not text.strip():
             return None
-        texts = [entry for _start, entry in list_entries(text)] if self._list_mode() else [text]
+        texts = [text]
+        if self._list_mode():
+            texts = [entry for _start, entry in list_entries(text)]
         try:
             return [parse_number(entry) for entry in texts]
         except ValidationError:
@@ -396,11 +445,19 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         function = self.function
         if function is None or not function.repeat_last:
             return
-        typed = 0
-        if self.accepts_numbers():
-            text = self.le_value.text()
-            typed = len(list_entries(text)) if self._list_mode() else int(bool(text.strip()))
-        self.btn_done.setEnabled(function.is_complete(len(self._values) + typed))
+        typed_count = self._typed_count()
+        self.btn_done.setEnabled(function.is_complete(len(self._values) + typed_count))
+
+    def _typed_count(self) -> int:
+        """Anzahl der Werte, die gerade im Feld stehen (Liste: Einträge, sonst 0 oder 1)."""
+        if not self.accepts_numbers():
+            return 0
+        text = self.le_value.text()
+        if self._list_mode():
+            return len(list_entries(text))
+        if text.strip():
+            return 1
+        return 0
 
     def clear_input(self) -> None:
         """Eingabefeld leeren (Taste „C“)."""
@@ -409,7 +466,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         self.le_value.setFocus()
 
     def confirm(self) -> bool:
-        """Weiter: Wert oder Liste lesen, prüfen, zum nächsten Parameter (/F130/, /F140/)."""
+        """le_value lesen: Liste → _commit_list, sonst parse_number und _commit."""
         parameter = self.current_parameter()
         if parameter is None or parameter.is_choice:
             return False
@@ -450,8 +507,11 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
         if not self._active:
             return False
         function = self._require_function()
-        if self.le_value.text().strip() and self.accepts_numbers() and not self.confirm():
-            return False
+        has_typed_number = bool(self.le_value.text().strip()) and self.accepts_numbers()
+        if has_typed_number:
+            confirmed = self.confirm()
+            if not confirmed:
+                return False
         if not self._active:
             return True
         if not function.is_complete(len(self._values)):
@@ -545,37 +605,39 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
     def help_text(self) -> str:
         """Hilfetext zum Berechnungsweg plus aktuellem Definitionsbereich (/F160/)."""
         function = self._require_function()
-        parameter = self._parameter
         parts = []
         if function.help_text.strip():
             parts.append(function.help_text.strip())
-        if parameter is None:
-            return "\n\n".join(parts)
+        if self._parameter is not None:
+            parts.extend(self._parameter_help(self._parameter))
+        return "\n\n".join(parts)
+
+    def _parameter_help(self, parameter: ParameterDef) -> list[str]:
+        """Hilfeabsätze zur aktuellen Eingabe, je nach Suche, Auswahl oder Zahl."""
+        title = f"Aktuelle Eingabe: {parameter_title(parameter)}"
         if parameter.search is not None:
-            parts.append(
-                f"Aktuelle Eingabe: {parameter_title(parameter)}\n"
+            return [
+                f"{title}\n"
                 "Name oder Kürzel ins Suchfeld tippen; die Treffer erscheinen in der Liste "
                 "darunter. Mit den Pfeiltasten oder der Liste wählen, „Weiter“ übernimmt."
-            )
-            return "\n\n".join(parts)
+            ]
         if parameter.choices:
             allowed = ", ".join(parameter.choices)
-            parts.append(f"Aktuelle Eingabe: {parameter_title(parameter)}\nAuswahl: {allowed}")
-            return "\n\n".join(parts)
-        parts.append(
-            f"Aktuelle Eingabe: {parameter_title(parameter)}\n"
+            return [f"{title}\nAuswahl: {allowed}"]
+        paragraphs = [
+            f"{title}\n"
             f"Erlaubt: {parameter.range_text()}\n\n"
             "Zahlen mit Komma als Dezimaltrennzeichen eingeben (Punkt geht auch). "
             "Mit „Nebenrechnung“ lässt sich ein Wert vorher mit dem Grundrechner ausrechnen. "
             "„Zurück“ oder ein Klick auf eine bisherige Eingabe ändert diese Eingabe."
-        )
+        ]
         if self._list_mode():
-            parts.append(
+            paragraphs.append(
                 "Mehrere Werte lassen sich auf einmal eingeben, getrennt durch Komma, "
                 "Semikolon oder Leerzeichen, z. B. „1, 2, 2, 3“. „Weiter“ übernimmt alle, "
                 "„Fertig“ rechnet."
             )
-        return "\n\n".join(parts)
+        return paragraphs
 
     def show_help(self) -> None:
         """Hilfetext zur Funktion in einem Hinweisfenster zeigen."""
@@ -585,7 +647,7 @@ class InputPanel(InputKeysMixin, InputSelectMixin, InputLayoutMixin, PanelBase):
             )
 
     def open_side_calculation(self) -> None:
-        """Nebenrechnung im eigenen Fenster; Ergebnis übernehmen oder verwerfen (/F150/)."""
+        """SideCalculatorDialog modal mit Prüffunktion; bei OK Wert per _put_value."""
         parameter = self.current_parameter()
         if parameter is None or parameter.is_choice:
             return

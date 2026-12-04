@@ -78,14 +78,22 @@ def format_grouped(value: Decimal) -> str:
     text = str(int(value)) if _whole(value) else format_number(round_significant(value))
     if "E" in text:
         return text
-    sign = "-" if text.startswith("-") else ""
-    whole, comma, fraction = text.lstrip("-").partition(",")
+    sign = ""
+    if text.startswith("-"):
+        sign = "-"
+        text = text[1:]
+    whole, comma, fraction = text.partition(",")
+    return sign + _group_thousands(whole) + comma + fraction
+
+
+def _group_thousands(digits: str) -> str:
+    """Ziffern von hinten in Dreiergruppen mit Punkten, z. B. „1234567“ → „1.234.567“."""
     groups: list[str] = []
-    while len(whole) > 3:
-        groups.insert(0, whole[-3:])
-        whole = whole[:-3]
-    groups.insert(0, whole)
-    return sign + ".".join(groups) + comma + fraction
+    while len(digits) > 3:
+        groups.insert(0, digits[-3:])
+        digits = digits[:-3]
+    groups.insert(0, digits)
+    return ".".join(groups)
 
 
 def shown_value(value: Decimal) -> Decimal:

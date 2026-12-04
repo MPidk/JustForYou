@@ -339,7 +339,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @override
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        """Anzeige bei Größenänderung einpassen und Tastendrücke in der Anzeige weiterleiten."""
+        """Resize/LayoutRequest startet fit_timer; Tasten im Display gehen ans Panel oder Feld."""
         if event.type() == QtCore.QEvent.Type.Resize and obj in (
             self.centralWidget(),
             self.te_calc_display,
@@ -515,7 +515,7 @@ class Mainwindow(CalculatorMixin, HistoryMixin, ModuleAreaMixin):
 
     @pyqtSlot()
     def on_btn_calc_equals_clicked(self) -> None:
-        """Letzte Zeile ausrechnen, Ans einsetzen und die Rechnung speichern."""
+        """Letzte Zeile, Ans durch (Wert) ersetzen, ausrechnen, anzeigen, speichern."""
         if self.just_calculated:
             return
 

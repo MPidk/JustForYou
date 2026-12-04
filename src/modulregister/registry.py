@@ -97,7 +97,7 @@ class ModuleSpec:
 
 def module_keys() -> tuple[str, ...]:
     """
-    Schlüssel aller Moduldateien ``mod_*.py`` im Paket, alphabetisch.
+    .exe: mod_*.py/.pyc im Modulordner neben der .exe; Quellcode: pkgutil.iter_modules des Pakets.
 
     In der .exe zählen die Dateien ``mod_*.py``/``mod_*.pyc`` im Ordner
     ``module_folder()`` neben der .exe, also genau die ausgelieferten Module.
@@ -220,7 +220,7 @@ def validate_selection(
     limit: int | None = MAX_BRANCH_MODULES,
 ) -> tuple[ModuleSpec, ...]:
     """
-    Prüft die Auswahl und liefert die Module in derselben Reihenfolge.
+    Schlüssel in den ModuleSpecs nachschlagen; Fehler bei unbekannten, doppelten, zu vielen Modulen.
 
     ``limit`` ist die Höchstzahl der Module, None bedeutet keine Grenze.
     """

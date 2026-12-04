@@ -6,6 +6,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 
 from eingabemodul.input_base import PanelBase
 from eingabemodul.input_values import LIST_SEPARATORS
+from eingabemodul.widgets import is_printable
 from grundrechner.mod_calcbase import (
     DECIMAL_DIGITS,
 )
@@ -35,7 +36,7 @@ class InputKeysMixin(PanelBase):
                 self._type(char)
 
     def _type(self, char: str) -> None:
-        """Getipptes Zeichen an die passende Eingabeaktion weitergeben."""
+        """Ziffer, Listentrenner, Komma, Vorzeichen, Plus an ihre Aktion; Rest als gesperrt."""
         if char in DECIMAL_DIGITS:
             self._digit(char)
         elif char in LIST_SEPARATORS and self._list_mode():
@@ -54,7 +55,10 @@ class InputKeysMixin(PanelBase):
         if not self._list_mode():
             return 0
         before = self.le_value.text()[: self.le_value.cursorPosition()]
-        return max(before.rfind(separator) for separator in LIST_SEPARATORS) + 1
+        last_separator = -1
+        for separator in LIST_SEPARATORS:
+            last_separator = max(last_separator, before.rfind(separator))
+        return last_separator + 1
 
     def _digit(self, digit: str) -> None:
         """Erlaubte Ziffer einfügen, bei führendem Minus dahinter."""
@@ -149,20 +153,17 @@ class InputKeysMixin(PanelBase):
             self._paste()
             return True
         text = event.text()
-        if not text or not text.isprintable():
+        if not is_printable(text):
             return False
         self.type_text(text)
         return True
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        """Tasten im Eingabefeld abfangen: Esc bricht ab, sonst eigene Behandlung."""
-        if (
-            watched is self.le_value
-            and event.type() == QtCore.QEvent.Type.KeyPress
-            and isinstance(event, QtGui.QKeyEvent)
-            and self._active
-        ):
+        """KeyPress in le_value bei aktiver Eingabe: Esc bricht ab, sonst _handle_key."""
+        in_field = watched is self.le_value
+        is_key_press = event.type() == QtCore.QEvent.Type.KeyPress
+        if in_field and is_key_press and isinstance(event, QtGui.QKeyEvent) and self._active:
             if event.key() == QtCore.Qt.Key.Key_Escape:
                 self.cancel()
                 return True
@@ -174,30 +175,30 @@ class InputKeysMixin(PanelBase):
         """Tasten, die das Feld selbst braucht und die keine Tastenkürzel auslösen sollen."""
         if event.modifiers() & COMMAND_MODIFIERS:
             return False
-        text = event.text()
-        return event.key() in OWN_KEYS or (bool(text) and text.isprintable())
+        if event.key() in OWN_KEYS:
+            return True
+        return is_printable(event.text())
 
     @override
     def event(self, event: QtCore.QEvent) -> bool:
         """Eigene Tastenkürzel vor den Kürzeln des Fensters beanspruchen."""
-        if (
-            event.type() == QtCore.QEvent.Type.ShortcutOverride
-            and isinstance(event, QtGui.QKeyEvent)
-            and self._active
-            and self._own_key(event)
-        ):
+        is_shortcut_check = event.type() == QtCore.QEvent.Type.ShortcutOverride
+        is_key = isinstance(event, QtGui.QKeyEvent)
+        if is_shortcut_check and is_key and self._active and self._own_key(event):
             event.accept()
             return True
         return bool(super().event(event))
 
     def handle_key(self, event: QtGui.QKeyEvent) -> bool:
         """
-        Verarbeitet eine Taste, die nicht im Eingabefeld gedrückt wurde (z. B. im Hauptfenster).
+        Taste von außen: Esc bricht ab, Enter bestätigt, Ziffern/Rücktaste ins Feld, Text in Suche.
 
         Esc bricht ab, die Eingabetaste bestätigt, Ziffern und Rücktaste gehen ins
         Feld. True, wenn die Taste verarbeitet wurde.
         """
-        if not self._active or event.modifiers() & COMMAND_MODIFIERS:
+        if not self._active:
+            return False
+        if event.modifiers() & COMMAND_MODIFIERS:
             return False
         if event.key() == QtCore.Qt.Key.Key_Escape:
             self.cancel()
@@ -205,18 +206,23 @@ class InputKeysMixin(PanelBase):
         if event.key() in ENTER_KEYS:
             self._press_enter()
             return True
-        text = event.text()
         if self.accepts_numbers():
-            if event.key() == QtCore.Qt.Key.Key_Backspace:
-                self.le_value.setFocus()
-                self.le_value.backspace()
-                return True
-            if text and text.isprintable():
-                self.le_value.setFocus()
-                self.type_text(text)
-                return True
-        elif not self.frm_select.isHidden() and text and text.isprintable():
-            self.type_search(text)
+            return self._key_into_field(event)
+        if not self.frm_select.isHidden() and is_printable(event.text()):
+            self.type_search(event.text())
+            return True
+        return False
+
+    def _key_into_field(self, event: QtGui.QKeyEvent) -> bool:
+        """Rücktaste oder Zeichen ins Zahlenfeld geben; True, wenn die Taste passte."""
+        if event.key() == QtCore.Qt.Key.Key_Backspace:
+            self.le_value.setFocus()
+            self.le_value.backspace()
+            return True
+        text = event.text()
+        if is_printable(text):
+            self.le_value.setFocus()
+            self.type_text(text)
             return True
         return False
 

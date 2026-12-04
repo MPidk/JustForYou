@@ -176,6 +176,11 @@ def make_button(name: str, text: str, role: str = "", tooltip: str = "") -> QtWi
     return button
 
 
+def is_printable(text: str) -> bool:
+    """True, wenn eine Taste sichtbaren Text liefert (keine Steuertaste wie Pfeil oder F1)."""
+    return bool(text) and text.isprintable()
+
+
 def plain(label: str) -> str:
     """Beschriftung ohne weiche Trennstellen, so wie sie in einer Zeile erscheint."""
     return label.replace(SOFT_HYPHEN, "")
@@ -196,7 +201,7 @@ def needed_size(button: QtWidgets.QPushButton, text: str) -> QtCore.QSize:
 
 def _pieces(label: str) -> list[tuple[str, str]]:
     """
-    Zerlegt ``label`` in umbrechbare Stücke mit ihrer Verbindung zum nächsten Stück.
+    Zeichenweise je Wort: an weichem Trennstrich und Bindestrich in (Stück, Verbindung) schneiden.
 
     Die Verbindung ist ein Leerzeichen, nichts (nach einem Bindestrich) oder eine
     weiche Trennstelle, die am Zeilenende als „-“ erscheint.
@@ -217,7 +222,8 @@ def _pieces(label: str) -> list[tuple[str, str]]:
         if current:
             pieces.append((current, " "))
         elif pieces:
-            pieces[-1] = (pieces[-1][0], " ")
+            last_piece, _joiner = pieces[-1]
+            pieces[-1] = (last_piece, " ")
     return pieces
 
 
@@ -251,7 +257,7 @@ def _split_word(word: str, fits: Callable[[str], bool]) -> list[str]:
 
 def wrap_label(label: str, fits: Callable[[str], bool], split_words: bool = False) -> str | None:
     """
-    Bricht ``label`` an Leerzeichen, Bindestrichen und weichen Trennstellen um.
+    Greedy: Stücke aus _pieces anhängen, solange fits() gilt; zu lange Wörter trennen oder None.
 
     Jede Zeile soll ``fits`` erfüllen. Passt ein einzelnes Wort nicht, wird es
     mit ``split_words`` hart getrennt, sonst ist das Ergebnis None.
@@ -259,17 +265,19 @@ def wrap_label(label: str, fits: Callable[[str], bool], split_words: bool = Fals
     lines: list[str] = []
     current: list[tuple[str, str]] = []
     for piece in _pieces(label):
-        if current and fits(_line([*current, piece])):
+        if current and fits(_line(current + [piece])):
             current.append(piece)
             continue
         if current:
             lines.append(_line(current))
         current = [piece]
-        if not fits(_line(current)):
-            if not split_words:
-                return None
-            lines.extend(_split_word(_line(current), fits))
-            current = []
+        piece_text = _line(current)
+        if fits(piece_text):
+            continue
+        if not split_words:
+            return None
+        lines.extend(_split_word(piece_text, fits))
+        current = []
     if current:
         lines.append(_line(current))
     return "\n".join(lines)
@@ -373,43 +381,81 @@ class ButtonGrid(QtWidgets.QWidget):
         ]
 
     def _make_plan(self, width: int) -> GridPlan:
-        """Spaltenzahl und Umbruch mit der geringsten Höhe für die Breite finden."""
+        """
+        Niedrigste Anordnung für die Breite ``width`` suchen.
+
+        Probiert wird jede Spaltenzahl von ``max_columns`` abwärts, erst ohne,
+        dann mit Zeilenumbruch in den Tasten. Gewinnt der Plan mit der geringsten
+        Höhe; bei Gleichstand bleibt der zuerst gefundene (ohne Umbruch, mehr
+        Spalten). Passt nichts, kommt jede Taste in eine eigene Zeile, lange
+        Wörter werden hart getrennt.
+        """
         entries = self._visible()
         if not entries:
             return GridPlan(1, (), ())
-        count = len(entries)
         best: GridPlan | None = None
         for wrap in (False, True):
-            for most in range(min(self.max_columns, count), 0, -1):
-                rows = -(-count // most)
-                columns = -(-count // rows)
-                cell = (width - (columns - 1) * GRID_SPACING) // columns
-                texts = [_fit(button, label, cell, wrap) for button, label in entries]
-                fitted = [text for text in texts if text is not None]
-                if len(fitted) == count:
-                    plan = self._finish(entries, columns, fitted)
-                    if best is None or plan.height < best.height:
-                        best = plan
+            for most_columns in range(min(self.max_columns, len(entries)), 0, -1):
+                plan = self._plan_with_columns(entries, most_columns, width, wrap)
+                if plan is None:
+                    continue
+                if best is None or plan.height < best.height:
+                    best = plan
         if best is not None:
             return best
-        forced = [
-            wrap_label(label, _fits_in(button, width), split_words=True) or plain(label)
-            for button, label in entries
-        ]
-        return self._finish(entries, 1, forced)
+        return self._one_column_plan(entries, width)
+
+    def _plan_with_columns(
+        self,
+        entries: list[tuple[QtWidgets.QPushButton, str]],
+        most_columns: int,
+        width: int,
+        wrap: bool,
+    ) -> GridPlan | None:
+        """
+        Plan mit höchstens ``most_columns`` Spalten; None, wenn ein Text nicht passt.
+
+        Die Zeilen werden gleichmäßig gefüllt: 5 Tasten bei höchstens 4 Spalten
+        ergeben 2 Zeilen zu je 3 Spalten statt 4 + 1.
+        """
+        count = len(entries)
+        rows = _divide_round_up(count, most_columns)
+        columns = _divide_round_up(count, rows)
+        cell_width = (width - (columns - 1) * GRID_SPACING) // columns
+        texts: list[str] = []
+        for button, label in entries:
+            text = _fit(button, label, cell_width, wrap)
+            if text is None:
+                return None
+            texts.append(text)
+        return self._finish(entries, columns, texts)
+
+    def _one_column_plan(
+        self, entries: list[tuple[QtWidgets.QPushButton, str]], width: int
+    ) -> GridPlan:
+        """Notlösung: eine Spalte, Texte umbrochen und zu lange Wörter hart getrennt."""
+        texts: list[str] = []
+        for button, label in entries:
+            wrapped = wrap_label(label, _fits_in(button, width), split_words=True)
+            texts.append(wrapped or plain(label))
+        return self._finish(entries, 1, texts)
 
     def _finish(
         self, entries: list[tuple[QtWidgets.QPushButton, str]], columns: int, texts: list[str]
     ) -> GridPlan:
         """Plan mit Zeilenhöhen für Spaltenzahl und Beschriftungen erstellen."""
-        rows = []
+        row_heights = []
         for start in range(0, len(entries), columns):
-            row = range(start, min(start + columns, len(entries)))
-            rows.append(max(needed_size(entries[index][0], texts[index]).height() for index in row))
-        return GridPlan(columns, tuple(texts), tuple(rows))
+            end = min(start + columns, len(entries))
+            tallest = 0
+            for index in range(start, end):
+                button = entries[index][0]
+                tallest = max(tallest, needed_size(button, texts[index]).height())
+            row_heights.append(tallest)
+        return GridPlan(columns, tuple(texts), tuple(row_heights))
 
     def _arrange(self) -> None:
-        """Tasten nach dem Plan für die aktuelle Breite platzieren."""
+        """plan(width) holen, je Taste Text und Geometrie im Raster setzen, Höhe melden."""
         entries = self._visible()
         width = self.width()
         plan = self.plan(width)
@@ -422,8 +468,7 @@ class ButtonGrid(QtWidgets.QWidget):
                 button = entries[index][0]
                 if button.text() != plan.texts[index]:
                     button.setText(plan.texts[index])
-                left = column * (width + GRID_SPACING) // plan.columns
-                right = (column + 1) * (width + GRID_SPACING) // plan.columns - GRID_SPACING
+                left, right = _column_bounds(column, plan.columns, width)
                 button.setGeometry(left, top, right - left, height)
             top += height + GRID_SPACING
         if plan.height != self.height():
@@ -477,8 +522,8 @@ class ButtonGrid(QtWidgets.QWidget):
         entries = self._visible()
         if not entries:
             return QtCore.QSize(0, 0)
-        rows = -(-len(entries) // min(self.max_columns, len(entries)))
-        columns = -(-len(entries) // rows)
+        rows = _divide_round_up(len(entries), min(self.max_columns, len(entries)))
+        columns = _divide_round_up(len(entries), rows)
         widest = max(needed_size(button, plain(label)).width() for button, label in entries)
         width = columns * widest + (columns - 1) * GRID_SPACING
         return QtCore.QSize(width, self.heightForWidth(width))
@@ -496,6 +541,22 @@ class ButtonGrid(QtWidgets.QWidget):
             return QtCore.QSize(0, 0)
         width = max(needed_size(button, MIN_PIECE).width() for button, _label in entries)
         return QtCore.QSize(width, self.heightForWidth(width))
+
+
+def _divide_round_up(total: int, size: int) -> int:
+    """Ganzzahlige Division mit Aufrunden, z. B. 7 Tasten in Gruppen zu 3 → 3 Gruppen."""
+    groups = total // size
+    if total % size != 0:
+        groups += 1
+    return groups
+
+
+def _column_bounds(column: int, columns: int, width: int) -> tuple[int, int]:
+    """Linker und rechter Rand der Spalte ``column``; Rundungsreste verteilen sich gleichmäßig."""
+    step = width + GRID_SPACING
+    left = column * step // columns
+    right = (column + 1) * step // columns - GRID_SPACING
+    return left, right
 
 
 def _fits_in(button: QtWidgets.QPushButton, width: int) -> Callable[[str], bool]:

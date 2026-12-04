@@ -221,7 +221,7 @@ class HistoryMixin(MainwindowBase):
 
     def _load_history_entry(self, index: QtCore.QModelIndex) -> None:
         """
-        Eintrag der Ergebnisliste übernehmen.
+        Nach Rolle: Eingaben → _edit_or_take, Panel aktiv → Wert, Grundrechner → Ausdruck.
 
         Eine Modulrechnung mit gespeicherten Eingaben fragt per Menü, ob die ganze
         Rechnung bearbeitet (``_edit_or_take``) oder ein Wert übernommen werden soll.
@@ -252,7 +252,7 @@ class HistoryMixin(MainwindowBase):
 
     def _edit_or_take(self, index: QtCore.QModelIndex, inputs: CalculationInputs) -> None:
         """
-        Menü zu einer Modulrechnung: ganze Rechnung bearbeiten oder einen Wert übernehmen.
+        Menü per choose_item: EDIT_CHOICE öffnet edit_calculation, sonst Wert ins Panel/Feld.
 
         „Rechnung bearbeiten“ öffnet das Modul, die früheren Eingaben stehen in den
         Feldern. Ein Wert kommt wie bisher ins laufende Eingabefeld oder ins
@@ -323,7 +323,7 @@ class HistoryMixin(MainwindowBase):
         empty_hint: str = NO_VALUE_MESSAGE,
     ) -> ResultItem | str | None:
         """
-        Menü mit den Einzelwerten eines Eintrags; None, wenn nichts gewählt wurde.
+        QMenu: Bearbeiten-Eintrag, Titel, je Wert eine Action mit Index; exec, Ergebnis per data().
 
         Mit ``edit_title`` (Titel der Funktion) steht oben „Rechnung bearbeiten“;
         gewählt liefert es ``EDIT_CHOICE``. Ohne Werte erscheint ``empty_hint``.

@@ -24,6 +24,7 @@ from grundrechner.mod_calcbase import (
 MAX_FACTORIAL = 170
 MAX_PRIME_LIMIT = 1_000_000
 HERON_TOLERANCE = Decimal("1E-25")
+MAX_HERON_STEPS = 2000
 WORK_DIGITS = 40
 SERIES_EPSILON = Decimal(10) ** -(WORK_DIGITS + 2)
 NEAR_ONE = Decimal("0.1")
@@ -47,32 +48,44 @@ def factorial(number: int) -> int:
 
 
 def square_root(value: Decimal) -> Decimal:
-    """Quadratwurzel nach dem Heron-Verfahren."""
+    """
+    Quadratwurzel nach dem Heron-Verfahren.
+
+    Jeder Schritt nimmt den Mittelwert aus Näherung und ``value / Näherung``.
+    Schluss ist, wenn sich die Näherung relativ kaum noch ändert.
+    """
     if value < 0:
         raise ValidationError("Die Quadratwurzel einer negativen Zahl ist nicht definiert.")
     if value == 0:
         return Decimal(0)
 
     approximation = value if value >= 1 else Decimal(1)
-    for _ in range(2000):
+    for _ in range(MAX_HERON_STEPS):
         next_value = (approximation + value / approximation) / 2
-        if abs(next_value - approximation) <= HERON_TOLERANCE * next_value:
+        change = abs(next_value - approximation)
+        if change <= HERON_TOLERANCE * next_value:
             return next_value
         approximation = next_value
     return approximation
 
 
 def integer_power(base: Decimal, exponent: int) -> Decimal:
-    """Potenz mit ganzzahligem Exponenten durch Quadrieren und Multiplizieren."""
+    """
+    Potenz mit ganzzahligem Exponenten durch schnelles Potenzieren.
+
+    Der Exponent wird binär gelesen: Ist das letzte Bit 1, kommt der aktuelle
+    Faktor ins Ergebnis; danach wird der Faktor quadriert und das Bit entfernt.
+    Beispiel: x^5 = x^4 · x^1, weil 5 binär 101 ist.
+    """
     if exponent < 0:
         return 1 / integer_power(base, -exponent)
     result = Decimal(1)
     factor = base
-    while exponent:
-        if exponent % 2:
+    while exponent > 0:
+        if exponent % 2 == 1:
             result *= factor
         exponent //= 2
-        if exponent:
+        if exponent > 0:
             factor *= factor
     return result
 
@@ -87,21 +100,33 @@ def natural_log(value: Decimal) -> Decimal:
     """
     with localcontext() as context:
         context.prec = WORK_DIGITS
-        halvings = 0
-        number = +value
-        while abs(number - 1) > NEAR_ONE:
-            number = square_root(number)
-            halvings += 1
-        ratio = (number - 1) / (number + 1)
-        square = ratio * ratio
-        term = ratio
-        total = ratio
-        denominator = 1
-        while abs(term) > SERIES_EPSILON:
-            term *= square
-            denominator += 2
-            total += term / denominator
-        return 2 * total * integer_power(Decimal(2), halvings)
+        near_one, halvings = _root_until_near_one(value)
+        log_near_one = _log_series(near_one)
+        return log_near_one * integer_power(Decimal(2), halvings)
+
+
+def _root_until_near_one(value: Decimal) -> tuple[Decimal, int]:
+    """Wurzel ziehen, bis der Wert nahe 1 liegt; liefert Wert und Anzahl der Wurzeln."""
+    number = +value
+    halvings = 0
+    while abs(number - 1) > NEAR_ONE:
+        number = square_root(number)
+        halvings += 1
+    return number, halvings
+
+
+def _log_series(number: Decimal) -> Decimal:
+    """ln(x) für x nahe 1 über die Reihe 2·(z + z³/3 + z⁵/5 + …) mit z = (x − 1)/(x + 1)."""
+    ratio = (number - 1) / (number + 1)
+    ratio_squared = ratio * ratio
+    term = ratio
+    total = ratio
+    denominator = 1
+    while abs(term) > SERIES_EPSILON:
+        term *= ratio_squared
+        denominator += 2
+        total += term / denominator
+    return 2 * total
 
 
 def exponential(power: Decimal) -> Decimal:
@@ -109,30 +134,42 @@ def exponential(power: Decimal) -> Decimal:
     Exponentialfunktion: e hoch ``power`` über die Taylor-Reihe 1 + y + y²/2! + ….
 
     Große Exponenten werden zuerst halbiert, bis die Reihe schnell konvergiert;
-    das Ergebnis wird danach entsprechend oft quadriert.
+    das Ergebnis wird danach entsprechend oft quadriert, denn e^y = (e^(y/2))².
     """
     with localcontext() as context:
         context.prec = WORK_DIGITS
-        squarings = 0
-        reduced = +power
-        while abs(reduced) > SMALL_POWER:
-            reduced /= 2
-            squarings += 1
-        term = Decimal(1)
-        total = Decimal(1)
-        count = 0
-        while abs(term) > SERIES_EPSILON:
-            count += 1
-            term = term * reduced / count
-            total += term
-        for _ in range(squarings):
+        reduced, halvings = _halve_until_small(power)
+        total = _taylor_series(reduced)
+        for _ in range(halvings):
             total *= total
         return total
 
 
+def _halve_until_small(power: Decimal) -> tuple[Decimal, int]:
+    """``power`` halbieren, bis der Betrag höchstens 0,5 ist; liefert Wert und Anzahl."""
+    reduced = +power
+    halvings = 0
+    while abs(reduced) > SMALL_POWER:
+        reduced /= 2
+        halvings += 1
+    return reduced, halvings
+
+
+def _taylor_series(power: Decimal) -> Decimal:
+    """e^y = 1 + y + y²/2! + y³/3! + …, jeder Summand aus dem vorigen: · y / n."""
+    term = Decimal(1)
+    total = Decimal(1)
+    count = 0
+    while abs(term) > SERIES_EPSILON:
+        count += 1
+        term = term * power / count
+        total += term
+    return total
+
+
 def power_value(base: Decimal, exponent: Decimal) -> Decimal:
     """
-    Potenz mit Prüfung des Definitionsbereichs, ohne Rechenbibliothek (/M140/).
+    Bereich prüfen; ganzzahlig per integer_power, sonst exp(Exponent · ln Basis); zu groß: Fehler.
 
     Ganzzahlige Exponenten über ``integer_power``; gebrochene Exponenten bei
     positiver Basis über Basis^Exponent = e^(Exponent · ln Basis).
@@ -140,19 +177,27 @@ def power_value(base: Decimal, exponent: Decimal) -> Decimal:
     _check_power((base, exponent))
     if exponent == 0:
         return Decimal(1)
-    whole = exponent == exponent.to_integral_value()
     try:
-        if whole:
-            result = integer_power(base, int(exponent))
-        elif base == 0:
-            result = Decimal(0)
-        else:
-            result = exponential(exponent * natural_log(base))
+        result = _power(base, exponent)
     except ArithmeticError as error:
         raise CalculationError(TOO_LARGE) from error
     if not is_representable(result):
         raise CalculationError(TOO_LARGE)
     return result
+
+
+def _power(base: Decimal, exponent: Decimal) -> Decimal:
+    """Basis^Exponent je nach Fall: ganzer Exponent, Basis 0 oder über e und ln."""
+    if _is_whole(exponent):
+        return integer_power(base, int(exponent))
+    if base == 0:
+        return Decimal(0)
+    return exponential(exponent * natural_log(base))
+
+
+def _is_whole(value: Decimal) -> bool:
+    """True, wenn ``value`` keine Nachkommastellen hat."""
+    return value == value.to_integral_value()
 
 
 def primes_between(lower: int, upper: int) -> list[int]:
@@ -184,14 +229,23 @@ def primes_between(lower: int, upper: int) -> list[int]:
     if upper < 2:
         return []
     sieve = bytearray([1]) * (upper + 1)
-    sieve[0] = sieve[1] = 0
+    sieve[0] = 0
+    sieve[1] = 0
     candidate = 2
     while candidate * candidate <= upper:
-        if sieve[candidate]:
-            multiples = range(candidate * candidate, upper + 1, candidate)
-            sieve[multiples.start:multiples.stop:multiples.step] = bytes(len(multiples))
+        if sieve[candidate] == 1:
+            _strike_multiples(sieve, candidate)
         candidate += 1
-    return [number for number in range(max(lower, 2), upper + 1) if sieve[number]]
+    start = max(lower, 2)
+    return [number for number in range(start, upper + 1) if sieve[number]]
+
+
+def _strike_multiples(sieve: bytearray, prime: int) -> None:
+    """Alle Vielfachen von ``prime`` ab ``prime²`` in einem Schritt auf 0 setzen."""
+    first = prime * prime
+    end = len(sieve)
+    count = len(range(first, end, prime))
+    sieve[first:end:prime] = bytes(count)
 
 
 def whole_limits(lower: Decimal, upper: Decimal) -> tuple[int, int]:
@@ -212,10 +266,11 @@ def _check_power(values: Sequence[Decimal]) -> None:
     """Potenz vorab prüfen: 0 hoch negativ und negative Basis hoch Bruch ablehnen."""
     if len(values) < 2:
         return
-    base, exponent = values[0], values[1]
+    base = values[0]
+    exponent = values[1]
     if base == 0 and exponent < 0:
         raise ValidationError("0 kann nicht mit einem negativen Exponenten potenziert werden.")
-    if base < 0 and exponent != exponent.to_integral_value():
+    if base < 0 and not _is_whole(exponent):
         raise ValidationError(
             "Eine negative Basis ist nur mit ganzzahligem Exponenten definiert."
         )

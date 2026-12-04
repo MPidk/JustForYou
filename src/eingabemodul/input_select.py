@@ -106,34 +106,45 @@ class InputSelectMixin(PanelBase):
         edit.installEventFilter(self)
 
     def _prepare_select(self, parameter: ParameterDef | None, former: Decimal | None) -> None:
-        """Auswahlliste für ``parameter`` vorbereiten; None leert sie."""
+        """Suchgeneration +1, Completer-Modus und Platzhalter setzen, Liste/Vorwert füllen."""
         self._search_timer.stop()
         self._search_generation += 1
         self._search_hits_for = ""
         self._show_search_status("")
-        edit = self.cmb_choice.lineEdit()
         if parameter is None:
             self._set_items([])
-            return
-        if parameter.search is not None:
-            self.cmp_choice.setCompletionMode(
-                QtWidgets.QCompleter.CompletionMode.UnfilteredPopupCompletion
-            )
-            edit.setPlaceholderText(SEARCH_PLACEHOLDER)
-            code = self._former_code(former)
-            hits = [] if code is None else [(self._hit_texts.get(code, code), code)]
-            self._set_items(hits)
-            if code is None:
-                self.cmb_choice.setEditText("")
-            else:
-                self._search_hits_for = self.cmb_choice.currentText()
-            edit.selectAll()
-            return
+        elif parameter.search is not None:
+            self._prepare_search(former)
+        else:
+            self._prepare_fixed_list(parameter, former)
+
+    def _prepare_search(self, former: Decimal | None) -> None:
+        """Suchmodus: leere Liste oder nur der früher gewählte Treffer, Suchtext markiert."""
+        self.cmp_choice.setCompletionMode(
+            QtWidgets.QCompleter.CompletionMode.UnfilteredPopupCompletion
+        )
+        edit = self.cmb_choice.lineEdit()
+        edit.setPlaceholderText(SEARCH_PLACEHOLDER)
+        code = self._former_code(former)
+        if code is None:
+            self._set_items([])
+            self.cmb_choice.setEditText("")
+        else:
+            shown_text = self._hit_texts.get(code, code)
+            self._set_items([(shown_text, code)])
+            self._search_hits_for = self.cmb_choice.currentText()
+        edit.selectAll()
+
+    def _prepare_fixed_list(self, parameter: ParameterDef, former: Decimal | None) -> None:
+        """Feste Liste: alle Auswahlen mit ihrem Index als Wert, frühere Auswahl gewählt."""
         self.cmp_choice.setCompletionMode(QtWidgets.QCompleter.CompletionMode.PopupCompletion)
+        edit = self.cmb_choice.lineEdit()
         edit.setPlaceholderText(FILTER_PLACEHOLDER)
-        self._set_items([(choice, index) for index, choice in enumerate(parameter.choices)])
+        items = [(choice, index) for index, choice in enumerate(parameter.choices)]
+        self._set_items(items)
         if former is not None:
-            self.cmb_choice.setCurrentIndex(self.cmb_choice.findData(int(former)))
+            row = self.cmb_choice.findData(int(former))
+            self.cmb_choice.setCurrentIndex(row)
         edit.selectAll()
 
     @staticmethod
@@ -159,7 +170,8 @@ class InputSelectMixin(PanelBase):
                 combo.addItem(label, data)
             longest = max((len(label) for label, _data in items), default=1)
             combo.setMinimumContentsLength(min(longest, MAX_CONTENTS_LENGTH))
-            combo.setCurrentIndex(-1 if keep_text or not items else 0)
+            select_first = bool(items) and not keep_text
+            combo.setCurrentIndex(0 if select_first else -1)
             if keep_text:
                 combo.setEditText(text)
                 edit.setCursorPosition(cursor)
@@ -217,19 +229,22 @@ class InputSelectMixin(PanelBase):
         QtCore.QThreadPool.globalInstance().start(task)
 
     def _search_done(self, generation: int, text: str, hits: object, error: str) -> None:
-        """Suchergebnis speichern und, falls noch aktuell, anzeigen oder Fehler melden."""
-        self._search_tasks = {
-            task for task in self._search_tasks if task.generation != generation
-        }
+        """
+        Antwort einer Suche aus dem Thread-Pool verarbeiten.
+
+        Erfolgreiche Antworten kommen immer in den Speicher. Angezeigt wird die
+        Antwort nur, wenn ``generation`` noch die aktuelle Suche ist; der Benutzer
+        hat sonst inzwischen weitergetippt und die Antwort ist veraltet.
+        """
+        self._forget_tasks(generation)
         parameter = self.current_parameter()
         if parameter is None or parameter.search is None:
             return
-        found: tuple[SearchHit, ...] = ()
-        if isinstance(hits, tuple):
-            found = tuple(hit for hit in hits if isinstance(hit, SearchHit))
+        found = self._valid_hits(hits)
         if not error:
             self._remember(self._cache_key(parameter, text), found)
-        if generation != self._search_generation:
+        is_outdated = generation != self._search_generation
+        if is_outdated:
             return
         if error:
             self._set_items([], keep_text=True)
@@ -237,10 +252,26 @@ class InputSelectMixin(PanelBase):
             return
         self._show_hits(text, found)
 
+    def _forget_tasks(self, generation: int) -> None:
+        """Erledigte Suchaufträge der Generation ``generation`` aus der Merkliste nehmen."""
+        remaining: set[SearchTask] = set()
+        for task in self._search_tasks:
+            if task.generation != generation:
+                remaining.add(task)
+        self._search_tasks = remaining
+
+    @staticmethod
+    def _valid_hits(hits: object) -> tuple[SearchHit, ...]:
+        """Nur echte ``SearchHit``-Objekte aus der Antwort (das Signal transportiert object)."""
+        if not isinstance(hits, tuple):
+            return ()
+        return tuple(hit for hit in hits if isinstance(hit, SearchHit))
+
     def _remember(self, key: str, hits: tuple[SearchHit, ...]) -> None:
         """Treffer speichern; bei vollem Speicher den ältesten Eintrag verwerfen."""
         if len(self._search_cache) >= SEARCH_CACHE_SIZE:
-            self._search_cache.pop(next(iter(self._search_cache)))
+            oldest_key = next(iter(self._search_cache))
+            del self._search_cache[oldest_key]
         self._search_cache[key] = hits
 
     def _show_hits(self, text: str, hits: tuple[SearchHit, ...]) -> None:
@@ -271,13 +302,14 @@ class InputSelectMixin(PanelBase):
 
     def search_pending(self) -> bool:
         """True, solange auf eine Antwort der Suche gewartet wird."""
-        return self._search_timer.isActive() or any(
-            task.generation == self._search_generation for task in self._search_tasks
-        )
+        if self._search_timer.isActive():
+            return True
+        current = self._search_generation
+        return any(task.generation == current for task in self._search_tasks)
 
     def _selected_row(self) -> int:
         """
-        Gewählte Zeile: der Eintrag mit genau dem getippten Text.
+        Exakt per findText; bei Suche Zeile 0, wenn Treffer zum Text gehören, sonst _matches[0].
 
         Sonst bei einer festen Liste der erste passende Eintrag, bei einer Suche der
         erste Treffer zum aktuellen Text; -1, wenn nichts passt.
@@ -289,10 +321,15 @@ class InputSelectMixin(PanelBase):
             return exact
         parameter = self.current_parameter()
         if parameter is not None and parameter.search is not None:
-            current = bool(text.strip()) and text.strip() == self._search_hits_for
-            return 0 if current and combo.count() else -1
+            searched = text.strip()
+            hits_belong_to_text = searched != "" and searched == self._search_hits_for
+            if hits_belong_to_text and combo.count() > 0:
+                return 0
+            return -1
         matches = self._matches(text)
-        return matches[0] if matches else -1
+        if matches:
+            return matches[0]
+        return -1
 
     def selected_value(self) -> Decimal | None:
         """Wert des gewählten Eintrags (Index oder verschlüsseltes Kürzel); None ohne Auswahl."""
@@ -309,7 +346,9 @@ class InputSelectMixin(PanelBase):
     def selection_text(self, value: Decimal) -> str | None:
         """Angezeigter Text eines gewählten Suchtreffers (für „Bisherige Eingaben“)."""
         code = self._former_code(value)
-        return None if code is None else self._hit_texts.get(code)
+        if code is None:
+            return None
+        return self._hit_texts.get(code)
 
     def _choice_key(self, event: QtGui.QKeyEvent) -> bool:
         """Tasten in der Auswahlliste: Enter wählt (oder sucht sofort), Esc bricht ab."""

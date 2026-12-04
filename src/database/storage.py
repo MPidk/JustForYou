@@ -224,7 +224,7 @@ def inputs_to_json(inputs: CalculationInputs) -> str | None:
 
 
 def inputs_from_json(text: str | None) -> CalculationInputs | None:
-    """Eingaben aus der Spalte INPUTS; None bei NULL oder unlesbarem Inhalt."""
+    """json.loads, Schlüssel und Typen prüfen, Werte über _stored_number; sonst None."""
     if not text:
         return None
     try:
@@ -282,7 +282,7 @@ def _open_with(path: Path, pragmas: tuple[str, ...]) -> sqlite.Connection | None
 
 def open_database(path: Path, password: str) -> sqlite.Connection | None:
     """
-    Öffnet die Ergebnisliste und passt das Schema an (``migrate``).
+    PRAGMA key aus dem Passwort, PRAGMA_CANDIDATES nacheinander probieren, dann migrate; sonst None.
 
     None bei falschem Passwort oder fehlender Datei. Scheitert die Anpassung
     (z. B. schreibgeschützte Datei), wird der Fehler weitergereicht, damit er

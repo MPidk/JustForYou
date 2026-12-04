@@ -28,6 +28,7 @@ MAX_INTEREST = 1000
 HALF_CENT = Decimal("0.005")
 MONTHS_PER_YEAR = 12
 HUNDRED = Decimal(100)
+MAX_FINAL_INSTALLMENT = MAX_AMOUNT * 1000
 
 KREDITBETRAG = ParameterDef(
     "Kreditbetrag", unit="€", minimum=0, minimum_exclusive=True, maximum=MAX_AMOUNT
@@ -55,22 +56,19 @@ def _credit_task(title: str, amount: Decimal, interest: Decimal, last: str) -> s
 def _installment_plan(
     amount: Decimal, interest: Decimal, months: int
 ) -> tuple[Decimal, Decimal]:
-    """Rate (auf Cent) und Schlussrate bei vorgegebener Laufzeit."""
+    """
+    Rate (auf Cent) und Schlussrate bei vorgegebener Laufzeit.
+
+    Die genaue Annuität wird auf Cent gerundet. Danach wird der Kredit Monat für
+    Monat mit dieser Rate abbezahlt; was im letzten Monat samt Zinsen offen ist,
+    wird die Schlussrate.
+    """
     if months < 1:
         raise ValidationError("Die Laufzeit muss mindestens 1 Monat betragen.")
     monthly = _monthly_rate(interest)
-    exact = (
-        amount / months
-        if monthly == 0
-        else amount * monthly / (1 - (1 + monthly) ** -months)
-    )
-    rate = round_cents(exact)
-
-    balance = amount
-    for _ in range(months - 1):
-        balance = balance * (1 + monthly) - rate
-    remaining = balance * (1 + monthly)
-    if not abs(remaining) <= MAX_AMOUNT * 1000:
+    rate = round_cents(_exact_annuity(amount, monthly, months))
+    remaining = _last_month_balance(amount, monthly, rate, months)
+    if not abs(remaining) <= MAX_FINAL_INSTALLMENT:
         raise ValidationError(
             "Bei diesem Zinssatz und dieser Laufzeit wird die Schlussrate zu groß. "
             "Bitte eine kürzere Laufzeit oder einen niedrigeren Zinssatz wählen."
@@ -83,6 +81,23 @@ def _installment_plan(
             "Bitte eine kürzere Laufzeit oder einen höheren Kreditbetrag wählen."
         )
     return rate, final
+
+
+def _exact_annuity(amount: Decimal, monthly: Decimal, months: int) -> Decimal:
+    """Ungerundete Annuität K · q / (1 − (1 + q)^−n); ohne Zinsen einfach K / n."""
+    if monthly == 0:
+        return amount / months
+    discount = 1 - (1 + monthly) ** -months
+    return amount * monthly / discount
+
+
+def _last_month_balance(amount: Decimal, monthly: Decimal, rate: Decimal, months: int) -> Decimal:
+    """Offener Betrag samt Zinsen im letzten Monat, wenn vorher ``months − 1`` Raten liefen."""
+    growth = 1 + monthly
+    balance = amount
+    for _ in range(months - 1):
+        balance = balance * growth - rate
+    return balance * growth
 
 
 def _term_plan(amount: Decimal, interest: Decimal, rate: Decimal) -> tuple[int, Decimal]:
@@ -105,14 +120,16 @@ def _term_plan(amount: Decimal, interest: Decimal, rate: Decimal) -> tuple[int, 
             f"({format_euro(amount * monthly)}) sein, sonst wird der Kredit nie getilgt."
         )
 
+    growth = 1 + monthly
     balance = amount
     rounding = Decimal(0)
     for month in range(1, MAX_MONTHS + 1):
-        due = round_cents(balance * (1 + monthly))
-        if round_cents(due - rate) <= round_cents(rounding):
+        due = round_cents(balance * growth)
+        overshoot = round_cents(due - rate)
+        if overshoot <= round_cents(rounding):
             return month, due
-        balance = balance * (1 + monthly) - rate
-        rounding = rounding * (1 + monthly) + HALF_CENT
+        balance = balance * growth - rate
+        rounding = rounding * growth + HALF_CENT
 
     raise ValidationError(
         f"Mit dieser Rate dauert die Tilgung länger als {MAX_MONTHS} Monate. "
