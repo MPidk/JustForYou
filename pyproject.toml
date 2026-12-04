@@ -6,18 +6,21 @@ build-backend = "hatchling.build"
 name = "JustForYou"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["PyQt6 >= 6.7"]
+dependencies = ["PyQt6 >= 6.7", "sqlcipher3-wheels >= 0.5"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/branchenmodule"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = [".", "src"]
+addopts = ["--import-mode=importlib"]
+python_classes = ["*Test"]
 
 # Statische Codeanalyse + Typprüfung
 [project.optional-dependencies]
-dev = ["ruff >= 0.6"]
+dev = ["ruff >= 0.6", "mypy >= 1.11", "pytest >= 8", "pytest-cov >= 5"]
+build = ["pyinstaller >= 6"]
 
 [tool.ruff]
 line-length = 100
@@ -25,11 +28,57 @@ target-version = "py312"
 src = ["src"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "N", "UP", "B", "SIM"]
-ignore = ["N818"]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "D", "TID251"]
+ignore = ["N818", "D107", "D212"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"math".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"cmath".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"statistics".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"fractions".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"numpy".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"scipy".msg = "Rechnen nur mit eigenen Verfahren auf Decimal (/M140/)"
+"PyQt6".msg = "Kernpakete bleiben ohne Oberfläche (docs/architektur.md)"
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+ignore-decorators = ["typing.override", "PyQt6.QtCore.pyqtSlot"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+"!src/{grundrechner,branchenmodule,database,modulregister,auslieferung}/*" = ["TID251"]
+
+[tool.coverage.run]
+branch = true
+include = [
+    "src/grundrechner/*",
+    "src/branchenmodule/*",
+    "src/eingabemodul/input_values.py",
+]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
 
 [tool.mypy]
 python_version = "3.13"
 files = ["src"]
 mypy_path = "src"
 explicit_package_bases = true
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["PyQt6.*"]
+follow_imports = "skip"
+follow_imports_for_stubs = true
+
+[[tool.mypy.overrides]]
+module = ["sqlcipher3.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["mainwindow.*", "eingabemodul.*", "db_encryption.*", "konfigurator.*"]
+disallow_subclassing_any = false
+warn_return_any = false
+disallow_untyped_decorators = false

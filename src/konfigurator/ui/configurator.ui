@@ -1,0 +1,421 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ConfiguratorWindow</class>
+ <widget class="QMainWindow" name="win_configurator">
+  <property name="minimumSize">
+   <size>
+    <width>720</width>
+    <height>0</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>JustForYou – Konfigurator</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="lay_main">
+    <property name="spacing">
+     <number>14</number>
+    </property>
+    <property name="leftMargin">
+     <number>20</number>
+    </property>
+    <property name="topMargin">
+     <number>20</number>
+    </property>
+    <property name="rightMargin">
+     <number>20</number>
+    </property>
+    <property name="bottomMargin">
+     <number>20</number>
+    </property>
+    <item>
+     <widget class="QLabel" name="lbl_intro">
+      <property name="text">
+       <string>Stellen Sie zusammen, was Ihr Endkunde erhält. Der Installer enthält nur die gewählten Module.</string>
+      </property>
+      <property name="wordWrap">
+       <bool>true</bool>
+      </property>
+      <property name="role" stdset="0">
+       <string>hint</string>
+      </property>
+     </widget>
+    </item>
+    <item>
+     <layout class="QHBoxLayout" name="lay_choices">
+      <property name="spacing">
+       <number>14</number>
+      </property>
+      <item>
+       <widget class="QGroupBox" name="grp_modules">
+        <property name="title">
+         <string>Branchenmodule (1 bis 3)</string>
+        </property>
+        <layout class="QVBoxLayout" name="lay_modules">
+         <item>
+          <widget class="QLabel" name="lbl_no_modules">
+           <property name="text">
+            <string>Keine Branchenmodule gefunden. Unten den Build-Ordner wählen (dist mit dem Ordner branchenmodule).</string>
+           </property>
+           <property name="wordWrap">
+            <bool>true</bool>
+           </property>
+           <property name="role" stdset="0">
+            <string>hint</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="spc_modules">
+           <property name="orientation">
+            <enum>Qt::Vertical</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>0</width>
+             <height>0</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QGroupBox" name="grp_schemes">
+        <property name="title">
+         <string>Farbschemata (1 bis 4, das erste ist der Start)</string>
+        </property>
+        <layout class="QVBoxLayout" name="lay_scheme_group">
+         <item>
+          <widget class="QTabWidget" name="tab_schemes">
+           <widget class="QWidget" name="page_templates">
+            <attribute name="title">
+             <string>Vorlagen</string>
+            </attribute>
+            <layout class="QGridLayout" name="lay_schemes"/>
+           </widget>
+           <widget class="QWidget" name="page_custom">
+            <attribute name="title">
+             <string>Benutzerdefiniert</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="lay_custom">
+             <item>
+              <layout class="QFormLayout" name="lay_custom_form">
+               <item row="0" column="0">
+                <widget class="QLabel" name="lbl_custom_name">
+                 <property name="text">
+                  <string>Name:</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="QLineEdit" name="le_custom_name">
+                 <property name="maxLength">
+                  <number>30</number>
+                 </property>
+                 <property name="placeholderText">
+                  <string>z. B. Firmenfarben</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <layout class="QGridLayout" name="lay_custom_colors">
+               <property name="horizontalSpacing">
+                <number>10</number>
+               </property>
+               <property name="verticalSpacing">
+                <number>6</number>
+               </property>
+               <item row="0" column="1">
+                <widget class="QLabel" name="lbl_custom_background">
+                 <property name="text">
+                  <string>Hintergrund</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="2">
+                <widget class="QLabel" name="lbl_custom_accent">
+                 <property name="text">
+                  <string>Akzent</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="0">
+                <widget class="QLabel" name="lbl_custom_dark">
+                 <property name="text">
+                  <string>Dunkel:</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="1">
+                <widget class="QPushButton" name="btn_dark_background">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="2">
+                <widget class="QPushButton" name="btn_dark_accent">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="lbl_custom_light">
+                 <property name="text">
+                  <string>Hell:</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="1">
+                <widget class="QPushButton" name="btn_light_background">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="2">
+                <widget class="QPushButton" name="btn_light_accent">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_custom_add">
+               <property name="minimumSize">
+                <size>
+                 <width>0</width>
+                 <height>30</height>
+                </size>
+               </property>
+               <property name="text">
+                <string>Eigenes Schema hinzufügen</string>
+               </property>
+               <property name="role" stdset="0">
+                <string>tool</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <layout class="QGridLayout" name="lay_custom_list"/>
+             </item>
+             <item>
+              <spacer name="spc_custom">
+               <property name="orientation">
+                <enum>Qt::Vertical</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </widget>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+     </layout>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="grp_password">
+      <property name="title">
+       <string>Passwort der Ergebnisliste (Endkunde kann es nicht ändern)</string>
+      </property>
+      <layout class="QFormLayout" name="lay_password">
+       <item row="0" column="0">
+        <widget class="QLabel" name="lbl_password">
+         <property name="text">
+          <string>Passwort:</string>
+         </property>
+         <property name="buddy">
+          <cstring>le_password</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QLineEdit" name="le_password">
+         <property name="echoMode">
+          <enum>QLineEdit::Password</enum>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="lbl_password_confirm">
+         <property name="text">
+          <string>Wiederholen:</string>
+         </property>
+         <property name="buddy">
+          <cstring>le_password_confirm</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QLineEdit" name="le_password_confirm">
+         <property name="echoMode">
+          <enum>QLineEdit::Password</enum>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="grp_files">
+      <property name="title">
+       <string>Dateien</string>
+      </property>
+      <layout class="QGridLayout" name="lay_files">
+       <item row="0" column="0">
+        <widget class="QLabel" name="lbl_output">
+         <property name="text">
+          <string>Installer speichern als:</string>
+         </property>
+         <property name="buddy">
+          <cstring>le_output</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QLineEdit" name="le_output"/>
+       </item>
+       <item row="0" column="2">
+        <widget class="QPushButton" name="btn_output">
+         <property name="text">
+          <string>Ändern …</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="lbl_dist">
+         <property name="text">
+          <string>Build-Ordner:</string>
+         </property>
+         <property name="buddy">
+          <cstring>le_dist</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QLineEdit" name="le_dist"/>
+       </item>
+       <item row="1" column="2">
+        <widget class="QPushButton" name="btn_dist">
+         <property name="text">
+          <string>Ändern …</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="lbl_makensis">
+         <property name="text">
+          <string>NSIS (makensis.exe):</string>
+         </property>
+         <property name="buddy">
+          <cstring>le_makensis</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="1">
+        <widget class="QLineEdit" name="le_makensis"/>
+       </item>
+       <item row="2" column="2">
+        <widget class="QPushButton" name="btn_makensis">
+         <property name="text">
+          <string>Ändern …</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QLabel" name="lbl_status">
+      <property name="wordWrap">
+       <bool>true</bool>
+      </property>
+      <property name="textInteractionFlags">
+       <set>Qt::TextSelectableByMouse</set>
+      </property>
+     </widget>
+    </item>
+    <item>
+     <widget class="QProgressBar" name="pgb_build">
+      <property name="minimumSize">
+       <size>
+        <width>0</width>
+        <height>26</height>
+       </size>
+      </property>
+      <property name="maximum">
+       <number>100</number>
+      </property>
+      <property name="value">
+       <number>0</number>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignCenter</set>
+      </property>
+      <property name="format">
+       <string>%p %</string>
+      </property>
+     </widget>
+    </item>
+    <item>
+     <spacer name="spc_bottom">
+      <property name="orientation">
+       <enum>Qt::Vertical</enum>
+      </property>
+      <property name="sizeHint" stdset="0">
+       <size>
+        <width>0</width>
+        <height>0</height>
+       </size>
+      </property>
+     </spacer>
+    </item>
+    <item>
+     <widget class="QPushButton" name="btn_build">
+      <property name="minimumSize">
+       <size>
+        <width>0</width>
+        <height>48</height>
+       </size>
+      </property>
+      <property name="text">
+       <string>Installer erstellen</string>
+      </property>
+      <property name="role" stdset="0">
+       <string>primary</string>
+      </property>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

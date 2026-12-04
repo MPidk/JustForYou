@@ -1,3 +1,5 @@
+"""Farbpaletten für hell/dunkel und Grenzwerte für Passwort und Fehlversuche."""
+
 from PyQt6.QtGui import QPalette
 
 PALETTE_LIGHT = {
@@ -11,12 +13,7 @@ PALETTE_DARK = {
     QPalette.ColorRole.Button: "#3C3F41", QPalette.ColorRole.ButtonText: "#EEEEEE",
 }
 
-##Prüfen ob ungespeicherte Berechnungen
-CHECK_IF_UNSAVED=True
-
-##Passwort DB initial zu verschlüsseln
-INIT_DB_PASSWORD= "123"
-##Nach welchem falschen Versuch soll Info über Löschung kommen
+MIN_PASSWORD_LENGTH = 4
 NOTIFY_MAX_DECRYPT_TRY=2
-##Nach welchem falschen Versuch soll DB gelöscht werden
 MAX_DECRYPT_TRYS=3
+DECRYPT_WAIT_SECONDS = (30, 60, 300)
