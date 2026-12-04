@@ -23,6 +23,15 @@ from modulregister.registry import (
 
 REGISTER_FLAG = "--register-modules"
 QT_TRANSLATION = "qtbase_de"
+WINDOWS_APP_ID = "KWD.JustForYou"
+
+
+def use_own_taskbar_entry() -> None:
+    """Unter Windows einen eigenen Taskleisten-Eintrag anmelden."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(WINDOWS_APP_ID)
 
 
 def delivered_modules(delivery: Delivery | None) -> tuple[str, ...] | None:
@@ -47,12 +56,7 @@ def register() -> int:
 
 
 def install_german(app: QtWidgets.QApplication) -> QtCore.QTranslator | None:
-    """
-    Deutsche Texte für alles, was Qt selbst beschriftet.
-
-    Betrifft OK/Abbrechen, Ja/Nein und die Kontextmenüs der Eingabefelder.
-    None, wenn die Übersetzung fehlt.
-    """
+    """Deutsche Texte für alles, was Qt selbst beschriftet; None, wenn die Übersetzung fehlt."""
     translator = QtCore.QTranslator(app)
     folder = QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.LibraryPath.TranslationsPath)
     if not translator.load(QT_TRANSLATION, folder):
@@ -64,11 +68,7 @@ def install_german(app: QtWidgets.QApplication) -> QtCore.QTranslator | None:
 def report_failed_modules(
     parent: QtWidgets.QWidget | None, failed: Sequence[tuple[ModuleSpec, str]]
 ) -> bool:
-    """
-    Hinweisfenster, wenn gewählte Module fehlen oder fehlerhaft sind.
-
-    Das Programm läuft mit den übrigen Modulen weiter. True, wenn gewarnt wurde.
-    """
+    """Hinweisfenster, wenn gewählte Module fehlen oder fehlerhaft sind."""
     message = failure_message(failed)
     if not message:
         return False
@@ -81,8 +81,13 @@ def main():
     if REGISTER_FLAG in sys.argv[1:]:
         sys.exit(register())
 
+    use_own_taskbar_entry()
     app = QtWidgets.QApplication(sys.argv)
     install_german(app)
+
+    from mainwindow.theme import app_icon
+
+    app.setWindowIcon(app_icon())
 
     try:
         delivery = load_delivery()

@@ -25,6 +25,7 @@ sys.path.insert(0, str(SRC))
 from modulregister.registry import PACKAGE, known_modules
 
 RESOURCE_PACKAGES = ("mainwindow", "db_encryption", "eingabemodul")
+APP_ICON = SRC / "mainwindow" / "ui" / "icons" / "app-icon.ico"
 RESOURCE_SUFFIXES = {".ui", ".qss", ".ttf", ".otf", ".svg", ".png", ".ico", ".txt"}
 
 MODULE_FILES = sorted((SRC / PACKAGE).glob("mod_*.py"))
@@ -94,6 +95,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="JustForYou",
+    icon=str(APP_ICON),
     console=False,
     upx=False,
 )

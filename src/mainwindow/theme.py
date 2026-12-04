@@ -5,7 +5,7 @@ from functools import cache
 from pathlib import Path
 
 from PyQt6 import QtWidgets
-from PyQt6.QtGui import QFontDatabase
+from PyQt6.QtGui import QFontDatabase, QIcon
 
 from auslieferung.schemes import (
     ColorScheme,
@@ -21,6 +21,7 @@ UI_DIR = Path(__file__).resolve().parent / "ui"
 STYLE_FILE = UI_DIR / "retro.qss"
 FONT_DIR = UI_DIR / "fonts"
 ICON_DIR = UI_DIR / "icons"
+APP_ICON = ICON_DIR / "app-icon.ico"
 BASE_FONT_SIZE = 10
 FONT_PIXELS = re.compile(r"(font-size:\s*)([0-9]+)px")
 ICON_URL = re.compile(r"url\(icons/([A-Za-z0-9_.-]+)\)")
@@ -46,6 +47,18 @@ def load_fonts() -> tuple[str, ...]:
         font_id = QFontDatabase.addApplicationFont(str(path))
         families.extend(QFontDatabase.applicationFontFamilies(font_id))
     return tuple(dict.fromkeys(families))
+
+
+def app_icon() -> QIcon:
+    """
+    Programmsymbol für Fenster, Dialoge und Taskleiste (``ui/icons/app-icon.ico``).
+
+    Die .ico enthält jede Größe von 16 bis 256 px einzeln pixelgenau gezeichnet;
+    aus dem SVG müsste Qt kleine Größen herunterrechnen, dann wirkt das Symbol
+    unscharf. Dieselbe Datei ist das Dateisymbol der .exe (``justforyou.spec``),
+    ``app-icon.svg`` daneben ist nur die Vorlage in groß.
+    """
+    return QIcon(str(APP_ICON))
 
 
 @cache
