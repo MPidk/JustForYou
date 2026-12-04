@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from sqlcipher3 import dbapi2 as sqlite
 
 from database.storage import (
+    UNKNOWN_BRANCH,
     CalculationInputs,
     inputs_from_json,
     inputs_to_json,
@@ -26,7 +27,6 @@ from database.storage import (
 )
 from grundrechner.mod_calcbase import ResultItem
 
-UNKNOWN_BRANCH = "Unbekannt"
 STAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 SELECT_BRANCH = "SELECT ID FROM REF_BRANCHES WHERE BRANCH = ?;"
 INSERT = (

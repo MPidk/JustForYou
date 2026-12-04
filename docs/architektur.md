@@ -59,7 +59,9 @@ genau die eingebauten Module. Jedes Modul bringt Titel, Namen für die Ergebnisl
 - Jedes `example` seiner Funktionen muss stimmen, und mindestens eines muss es geben.
 
 In der Ergebnisliste wird der Bereich über seinen Namen in `REF_BRANCHES` gefunden oder
-neu angelegt. Bestehende Datenbanken behalten ihre IDs. Liefert eine Funktion eine
+neu angelegt. `CALCULATIONS.BRANCH_ID` verweist per Fremdschlüssel auf `REF_BRANCHES.ID`.
+Ältere Datenbanken ohne Fremdschlüssel werden beim Öffnen einmalig umgebaut. Sie behalten
+ihre IDs, und Einträge ohne passenden Bereich erscheinen unter „Unbekannt“. Liefert eine Funktion eine
 Zeitreihe (`FunctionResult.series`), zeigt die Modulseite automatisch ein
 Verlaufsdiagramm. Anleitung: README, Abschnitt „Neues Branchenmodul hinzufügen“.
 
